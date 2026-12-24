@@ -212,6 +212,7 @@ rounded up to the grid.
 | gain | 60 |
 | quantizer, `1/s` | 80 |
 | `tf_z`, `tf_dac`, a wider fraction | 120 |
+| `block` | half of its `--size` |
 | port (its pin is its edge) | 0 |
 
 So gain to sum is 280, sum to `tf_z` 320, gain to `tf_z` 360. Rows follow the
@@ -231,6 +232,19 @@ above a part (a sampler's, a quantizer's) counts as part of its height.
 
 A wire that passes a part stays 2 cells away from its drawn edge. A feedback
 wire has two bends, one at its tap's x and one at its sum's x.
+
+**System diagrams** of captioned `block` parts keep the same gaps, with:
+
+- A size that fits the caption: width 30 per letter of the longest line + 40,
+  rounded up to a multiple of 80. `\n` in `--value` breaks a line. `eval`
+  reports a caption larger than its block.
+- One size per function; a tall block where many signals enter, a wide bar
+  for what many blocks share (supplies, a bus), its ends on the edges of the
+  row's end blocks.
+- Pins by place: `B1.left`, `B1.top+80` (offset from the side's middle).
+- Wire in the direction of the signal, source first: the arrowhead goes into
+  the block where the wire ends. Add one for a two-way link (`arrow
+  B1.right`), and remove those of supply lines (`arrow B2.bottom off`).
 
 ---
 
@@ -303,7 +317,7 @@ Notes:
   the body remains an obstacle for overlap and wire-through checks. Resize a
   selected block with the same eight resize handles as a box annotation; the
   opposite edges stay fixed (hold Ctrl to resize symmetrically about the
-  center), touched managed nets are rerouted atomically,
+  center) or with `resize B1 W H`; touched managed nets are rerouted atomically,
   and the size is persisted per instance. Each side is an even number of grid
   cells, so the block's center origin and every perimeter pin stay on the grid
   after a move or rotation; a resize steps two cells at a time. Connected pins keep their authored

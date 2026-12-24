@@ -41,6 +41,7 @@ import { wireRunAt } from '../core/wireedit.js';
 import { managedEndpointMeta as coreManagedEndpointMeta, managedWireBreaks, moveManagedWireRun as coreMoveManagedWireRun } from '../core/wire-move.js';
 import { crossNetOverlaps, pointOnPath } from '../core/wiring.js';
 import { unroutedPins, unroutedText } from '../core/unrouted-pins.js';
+import { wireDirection } from '../core/pin-arrowheads.js';
 import { StrokeWiring, applyStrokePlan } from '../core/stroke-wiring.js';
 import { selectedSetMoveSource, completeSelectedNetIds as selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection, hitKeyOf, wireKeyOf } from './selection.js';
 import { buildWireHitIndex, queryWireHitIndex } from './wire-index.js';
@@ -4073,7 +4074,9 @@ function cursorWorld(point) {
 
 function connectTwo(src, dst, points, before = snapshot()) {
   const meet = circuit.components.get(dst.refdes).terminalWorld(dst.term);
+  const direct = wireDirection(circuit, `${src.refdes}.${src.term}`, `${dst.refdes}.${dst.term}`);
   const net = circuit.wireTo(`${src.refdes}.${src.term}`, meet, points, wireRouteOptions());
+  direct();
   markModelChanged(); // wireTo grew / spliced a net
   recordHistoryEntry(before);
   // Stay in wiring mode so the next click can start another connection.
@@ -4100,7 +4103,9 @@ function finishWireStroke(stroke) {
     nets = applyStrokePlan(circuit, plan, (from, to) => {
       const end = { x: to.x, y: to.y };
       const path = draftRoutePath({ ...newWireDraft(), source: { refdes: from.comp, term: from.term } }, end);
+      const direct = wireDirection(circuit, from, to);
       circuit.wireTo(`${from.comp}.${from.term}`, end, path?.length >= 2 ? path.slice(1, -1) : [], wireRouteOptions());
+      direct();
     });
   } catch (err) {
     circuit = reloadedCircuit(before);
@@ -4349,7 +4354,9 @@ export function connectWireToTerminal(dst, before = null) {
     return;
   }
   const start = before || snapshot();
+  const direct = wireDirection(circuit, null, `${dst.refdes}.${dst.term}`);
   const net = circuit.wirePointTo({ x: src.x, y: src.y }, end, points, src.netId, wireRouteOptions());
+  direct();
   markModelChanged(); // a draft spliced into the target net
   recordHistoryEntry(start);
   wire = newWireDraft();
@@ -4410,9 +4417,11 @@ function joinWireToNet(wireHit, selectedTarget = null) {
     return;
   }
   const points = draftPath.slice(1, -1);
+  const direct = wireDirection(circuit, src.refdes ? `${src.refdes}.${src.term}` : null, null);
   const net = src.refdes
     ? circuit.wireTo(`${src.refdes}.${src.term}`, P, points, wireRouteOptions(targetIdentity))
     : circuit.wirePointTo(src, P, points, src.netId, wireRouteOptions(targetIdentity));
+  direct();
   markModelChanged(); // a draft joined into an existing net
   recordHistoryEntry(before);
   wire = newWireDraft();

@@ -58,7 +58,7 @@ const REFERENCE_MARKER_LEGACY_GLOBAL_NAMES = Object.freeze({ ground: Object.free
 // A schematic block's origin is its center. An even number of cells per side
 // keeps that center, and so each perimeter terminal after a snapped move or
 // rotation, on the grid.
-function blockSpan(value) {
+export function blockSpan(value) {
   return Math.max(2 * GRID, Math.ceil(snap(Number(value)) / (2 * GRID)) * 2 * GRID);
 }
 
@@ -340,6 +340,18 @@ function charWidth(c) {
   if (_NARROW_SET.has(c)) return _UNIT * 0.5;
   if (_WIDE_SET.has(c) || (c >= 'A' && c <= 'Z')) return _UNIT * 1.1;
   return _UNIT;
+}
+
+/** Whether a block's caption goes past its body: `{ w, h }` of the text, by the
+ *  model's own estimate, or null where it fits. Math has no estimate here. */
+export function captionOverflow(component) {
+  const text = String(component.value ?? '');
+  if (component.type !== 'block' || !text.trim() || text.includes('$')) return null;
+  const lines = text.split('\n');
+  const w = Math.max(...lines.map((line) => [...line].reduce((sum, c) => sum + charWidth(c), 0)));
+  const h = lines.length * LABEL_FONT_SIZE;
+  const body = component.bboxWorld();
+  return w > body.w || h > body.h ? { w: Math.ceil(w), h } : null;
 }
 
 /** Parse label source into rich-text runs for subscript and superscript markup. */
@@ -2722,6 +2734,27 @@ export class ComponentInstance {
     this.blockSize = next;
     this.blockTerminals = keep;
     return this;
+  }
+
+  /** The pin of a block by its place: `left`, `right`, `top`, or `bottom` is
+   * the middle of that drawn side, and `left-40` or `top+80` the pin that far
+   * from the middle (up and left are negative). Null for a different name, or
+   * where a pin has that name. */
+  sideTerminal(name) {
+    const match = /^(left|right|top|bottom)([+-]\d+)?$/.exec(name);
+    if (!match || this.terminalDefs.some((t) => t.name === name)) return null;
+    const { x, y, w, h } = this.bboxWorld();
+    const along = Number(match[2] || 0);
+    const upright = match[1] === 'left' || match[1] === 'right';
+    const at = upright
+      ? { x: match[1] === 'left' ? x : x + w, y: y + h / 2 + along }
+      : { x: x + w / 2 + along, y: match[1] === 'top' ? y : y + h };
+    const pin = this.worldTerminals().find((t) => samePoint(t, at));
+    if (!pin) {
+      const reach = (upright ? h : w) / 2 - GRID;
+      throw new Error(`${this.refdes} has no pin at "${name}". The offset is a multiple of ${GRID}, from ${-reach} to ${reach}.`);
+    }
+    return pin.name;
   }
 
   localTerminal(name) {
@@ -5868,6 +5901,8 @@ export class Circuit {
   resolveTerm(ref) {
     const { comp, term } = typeof ref === 'string' ? parseTermRef(ref) : ref;
     const c = this.getComponent(comp);
+    const side = c.type === 'block' && c.sideTerminal(term);
+    if (side) return { comp: c.refdes, term: side };
     c.localTerminal(term);
     return { comp: c.refdes, term };
   }

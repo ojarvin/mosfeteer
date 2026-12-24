@@ -43,6 +43,7 @@ function evaluationText(report) {
     report.gridViolations?.length && `${report.gridViolations.length} grid violation(s)`,
     report.crossNetOverlaps?.length && `${report.crossNetOverlaps.length} cross-net overlap(s)`,
     report.labelComponentOverlaps?.length && `${report.labelComponentOverlaps.length} label/component overlap(s)`,
+    report.wideCaptions?.length && `${report.wideCaptions.length} caption(s) larger than the block`,
     report.labelOverlaps?.length && `${report.labelOverlaps.length} label overlap(s)`,
     report.netNameWarnings?.length && `${report.netNameWarnings.length} merged net name conflict(s)`,
     report.brokenLinks?.length && `${report.brokenLinks.length} broken link(s)`,
@@ -60,6 +61,7 @@ const CHECK_CATEGORIES = [
   ['crossNetOverlaps', 'Cross-net wire overlaps'],
   ['labelComponentOverlaps', 'Label/component overlaps'],
   ['labelOverlaps', 'Label overlaps'],
+  ['wideCaptions', 'Captions larger than their blocks'],
   ['brokenLinks', 'Broken links'],
 ];
 
@@ -73,6 +75,7 @@ const CHECK_ISSUE_KINDS = {
   crossNetOverlaps: 'cross-net-overlap',
   labelComponentOverlaps: 'label-component-overlap',
   labelOverlaps: 'label-overlap',
+  wideCaptions: 'caption-overflow',
   brokenLinks: 'broken-link',
 };
 
@@ -139,7 +142,7 @@ function checkIssueTargets(category, value, structuredIssue) {
     if (structuredIssue?.componentRef && editor.circuit.components.has(structuredIssue.componentRef)) components.add(structuredIssue.componentRef);
   } else if (category === 'labelOverlaps') {
     for (const id of structuredIssue?.labelIds || []) if (editor.circuit.labels.has(id)) labels.add(id);
-  } else if (category === 'brokenLinks') {
+  } else if (category === 'brokenLinks' || category === 'wideCaptions') {
     for (const ref of structuredIssue?.refs || []) if (editor.circuit.components.has(ref)) components.add(ref);
   } else if (category === 'unconnectedTerminals' || category === 'unroutedPins') {
     if (editor.circuit.nets.has(structuredIssue?.netId)) nets.add(structuredIssue.netId);

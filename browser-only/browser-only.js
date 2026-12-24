@@ -20928,6 +20928,7 @@ let partValues; __bind(() => { ({ partValues } = __require("src/core/mention-val
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
 let normalizeNotes; __bind(() => { ({ normalizeNotes } = __require("src/core/notes.js")); });
+let hasPinArrowhead; __bind(() => { ({ hasPinArrowhead } = __require("src/core/pin-arrowheads.js")); });
 let isCoefficientBlock, isTransferFunction; __bind(() => { ({ isCoefficientBlock, isTransferFunction } = __require("src/core/transfer-function.js")); });
 let checkNotesAnswer, NOTES_SYNTAX, notesFingerprint, notesOfBlock; __bind(() => { ({ checkNotesAnswer, NOTES_SYNTAX, notesFingerprint, notesOfBlock } = __require("src/core/notes-prompt.js")); });
 const MAX_SCRIPT_LINES = 2000;
@@ -20959,6 +20960,7 @@ return `- ${part.refdes}: ${[
 rotation ? `rot ${rotation}` : null,
 mirrorX ? 'mirrorX' : null,
 mirrorY ? 'mirrorY' : null,
+part.type === 'block' ? `size ${part.blockSize.w} ${part.blockSize.h}; caption ${JSON.stringify(part.value ?? '')}` : null,
 label && label !== part.refdes ? `label ${label}` : null,
 ...partValues(part).filter(({ field }) => field === 'size' || field === 'value').map(({ field, text }) => `${field} ${text}`),
 isTransferFunction(part) || isCoefficientBlock(part) ? `value ${part.value || 'none'}` : null,
@@ -20973,7 +20975,8 @@ return [...circuit.nets.values()].filter((net) => net.terminals.length || net.ro
 const pins = net.terminals.map(({ comp, term }) => `${comp}.${term}`).join(' ');
 const runs = (net.branches?.length ? net.branches : net.route ? [net.route] : []).filter((run) => run.length > 1);
 const wires = runs.map((run) => run.map(point).join('-')).join(', ');
-return `- ${net.id}${net.name ? ` "${net.name}"` : ''}: pins ${pins || 'none'}${wires ? `; wires ${wires}` : ''}`;
+const arrows = net.terminals.filter((pin) => hasPinArrowhead(circuit, pin)).map(({ comp, term }) => `${comp}.${term}`).join(' ');
+return `- ${net.id}${net.name ? ` "${net.name}"` : ''}: pins ${pins || 'none'}${wires ? `; wires ${wires}` : ''}${arrows ? `; arrowheads into ${arrows}` : ''}`;
 });
 }
 function textLines(circuit) {
@@ -21060,6 +21063,32 @@ const BLOCK_DIAGRAMS = `Use this for a signal-flow diagram, for example a filter
 - An example of the lists and the places, with the wires:
 ${BLOCK_DIAGRAM_EXAMPLE}
 - Before you answer, make sure that each gain has its coefficient, that each subtracted input has a polarity command, and that each x and each y is in your lists.`;
+const SYSTEM_DIAGRAM_EXAMPLE = `# columns: 0 sensor | 400 front end | 760 ADC | 1160 controller | 1480 output
+# rows: 0 main path | 320 power
+add block B1 --at 0 0 --size 240 160 --value Sensor
+add block B2 --at 400 0 --size 240 160 --value "Analog\\nfront end"
+add block B3 --at 760 0 --size 160 160 --value ADC
+add block B4 --at 1160 0 --size 320 240 --value Controller
+add output DATA --at 1480 0
+add block B5 --at 800 320 --size 1040 80 --value "Power management"
+connect B1.right B2.left
+connect B2.right B3.left
+connect B3.right B4.left
+connect B4.right DATA.p
+connect B5.top-400 B2.bottom
+connect B5.top-40 B3.bottom
+connect B5.top+360 B4.bottom
+arrow B2.bottom,B3.bottom,B4.bottom off`;
+const SYSTEM_DIAGRAMS = `Use this for a diagram of a system, for example a radio receiver or a sensor node. Each function is a block with a caption. The blocks are only a drawing: no analysis reads them.
+- Set the size and the caption when you add a block: add block B1 --at X Y --size 240 160 --value "Analog\\nfront end". Each side is a multiple of ${2 * GRID}. \\n starts a new line.
+- Make each block fit its caption. The width is 30 units for each letter of the longest line + ${GRID}, rounded up to a multiple of ${2 * GRID}: 3 letters need 160, 6 letters need 240, 9 letters need 320. Divide a long caption into two lines.
+- A height of 160 is normal, and ${2 * GRID} is for a small block with one line. Blocks with the same function have the same size.
+- A block that many signals go into is tall. A block that many others use, for example a supply or a bus, is a wide bar below or above them. Its ends are on the edges of the blocks at the ends of the row.
+- The rules for equal gaps, columns, rows, and taps are the same as for a signal-flow diagram. Half of a block is half of its --size: gap ${4 * GRID} between the edges, for all sizes.
+- Connect a block by the place of its pin: B1.left, B1.right, B1.top, and B1.bottom are the middles of the sides. B1.left-${2 * GRID} is ${2 * GRID} units above the middle, B1.left+${2 * GRID} is below it, and B1.top+${2 * GRID} is to the right. Each offset is a multiple of ${GRID}. Use an offset to keep a wire straight, or to give each signal of a tall block its own pin.
+- Write each connection in the direction of its signal, with the source first: connect B1.right B2.left puts an arrowhead into B2. A wire from a block to a point on a wire (--at) is a branch, and its arrowhead goes into the block. For a connection that goes in the two directions, add the second arrowhead: arrow B1.right. Supply lines have no arrowheads: remove them after the wires, arrow B2.bottom,B3.bottom off.
+- An example:
+${SYSTEM_DIAGRAM_EXAMPLE}`;
 const ANSWER_FORMAT = (id, notesId) => `Answer with one code block. Use a fence of four backticks. The block has the script between the mark "%%% COMMANDS ${id}" and the mark "${END_MARK}". Write one command on each line. A line that starts with # is a comment. Do not join commands with ";". If the notes change too, add the complete new notes after the script, between the mark "%%% NOTES ${notesId}" and the mark "${END_MARK}". If the notes do not change, leave the notes out.
 
 ${FENCE}
@@ -21091,6 +21120,8 @@ String(request).trim(),
 DRAWING,
 '## Block diagrams',
 BLOCK_DIAGRAMS,
+'## System diagrams',
+SYSTEM_DIAGRAMS,
 '## Part types',
 `Each pin and the body are at a turn of 0 with the origin at (0,0). Pin names: ip and im are the + and - inputs; op and om are the + and - outputs; pin a of a diode is the anode; pin a of a voltage source is its + side; the arrow of a current source points from a to b.\n${symbolLines().join('\n')}`,
 ...(empty ? [] : [
@@ -21155,6 +21186,7 @@ function circuitCorrectionPrompt(circuit, problems) {
 return `I cannot use your answer as it is:\n\n${problems.map((problem) => `- ${problem}`).join('\n')}\n\nCorrect this. The editor applied nothing: write the complete script again for the drawing as it was. ${ANSWER_FORMAT(circuitFingerprint(circuit), notesFingerprint(circuit.notes))}\n`;
 }
 __exports.BLOCK_DIAGRAM_EXAMPLE = BLOCK_DIAGRAM_EXAMPLE;
+__exports.SYSTEM_DIAGRAM_EXAMPLE = SYSTEM_DIAGRAM_EXAMPLE;
 };
 
 __modules["src/core/commands.js"] = function (__require, __exports) {
@@ -21178,7 +21210,7 @@ let logicEquations, logicTable, signalFlowTable, smallSignalTable, switchedCapTa
 let addTable, writeMathFigure; __bind(() => { ({ addTable, writeMathFigure } = __require("src/core/math-figure.js")); });
 let siResult; __bind(() => { ({ siResult } = __require("src/core/calculator.js")); });
 let moveWireSegment; __bind(() => { ({ moveWireSegment } = __require("src/core/wire-move.js")); });
-let Circuit, canonicalNetName, componentNameIdentity, isShapeKind, isSignalFlowComponent, muxInputCount, normalizeTags, parseTermRef, transformComponentWorld; __bind(() => { ({ Circuit, canonicalNetName, componentNameIdentity, isShapeKind, isSignalFlowComponent, muxInputCount, normalizeTags, parseTermRef, transformComponentWorld } = __require("src/core/model.js")); });
+let Circuit, canonicalNetName, componentNameIdentity, isShapeKind, isSignalFlowComponent, muxInputCount, normalizeTags, parseTermRef, blockSpan, captionOverflow, transformComponentWorld; __bind(() => { ({ Circuit, canonicalNetName, componentNameIdentity, isShapeKind, isSignalFlowComponent, muxInputCount, normalizeTags, parseTermRef, blockSpan, captionOverflow, transformComponentWorld } = __require("src/core/model.js")); });
 let captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, rerouteTouchedNets, setPartValue; __bind(() => { ({ captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, rerouteTouchedNets, setPartValue } = __require("src/core/part-moves.js")); });
 let TRANSFER_FUNCTION_ROLE, isTransferFunction; __bind(() => { ({ TRANSFER_FUNCTION_ROLE, isTransferFunction } = __require("src/core/transfer-function.js")); });
 let getSymbol, symbolTypeNames; __bind(() => { ({ getSymbol, symbolTypeNames } = __require("src/core/components/index.js")); });
@@ -21188,6 +21220,7 @@ let balancedCrossCoupling, gateBodyCrossingAllowed, segThroughInterior, smartRou
 let crossNetOverlaps; __bind(() => { ({ crossNetOverlaps } = __require("src/core/wiring.js")); });
 let unroutedPins, unroutedText; __bind(() => { ({ unroutedPins, unroutedText } = __require("src/core/unrouted-pins.js")); });
 let plainTexText, svgString; __bind(() => { ({ plainTexText, svgString } = __require("src/core/render.js")); });
+let drawsOwnArrowhead, setPinArrowhead, wireDirection; __bind(() => { ({ drawsOwnArrowhead, setPinArrowhead, wireDirection } = __require("src/core/pin-arrowheads.js")); });
 let plainNameText; __bind(() => { ({ plainNameText } = __require("src/core/tex-markup.js")); });
 let hiddenSupplyBarLabels; __bind(() => { ({ hiddenSupplyBarLabels } = __require("src/core/supply-bars.js")); });
 let MOS_TYPES, formatMosSize, parseMosSize; __bind(() => { ({ MOS_TYPES, formatMosSize, parseMosSize } = __require("src/core/mos-size.js")); });
@@ -21302,6 +21335,7 @@ every: 1,
 sep: 1,
 decimal: 1,
 'no-header': 0,
+size: 2,
 xscale: 1,
 yscale: 1,
 scale: 1,
@@ -21378,6 +21412,7 @@ const ISSUE_HINTS = {
 'managed-diagonal': 'Redraw this net with F3 set to orthogonal; keep diagonal geometry for deliberately drawn diagonals.',
 'grid-violation': `Move or edit the object onto the ${GRID}-unit grid.`,
 'cross-net-overlap': 'Choose one physical net and move the other collinear span; crossings can cross transversely but must not overlap.',
+'caption-overflow': 'Make the block larger (resize), or make its caption shorter or divide it into two lines.',
 'malformed-net-label': 'Retarget the label to a drawable point on a named physical net, or convert it to a free annotation.',
 };
 function routeExplanation(circuit, refs) {
@@ -21561,6 +21596,14 @@ if (net.branches?.length) return net.branches;
 if (net.route?.length >= 2) return [net.route];
 return net.paths();
 };
+const wideCaptions = [];
+for (const { comp, body } of parts) {
+const text = captionOverflow(comp);
+if (!text) continue;
+const message = `the caption of ${comp.refdes} does not fit: the text is about ${text.w} by ${text.h}, and the block is ${body.w} by ${body.h}`;
+wideCaptions.push(message);
+addIssue('caption-overflow', message, { refs: [comp.refdes], points: [{ x: body.x, y: body.y }, { x: body.x + body.w, y: body.y + body.h }], componentRef: comp.refdes });
+}
 const nets = [];
 for (const net of circuit.nets.values()) {
 nets.push({ id: net.id, name: net.name, n: net.terminals.length, length: net.length() });
@@ -21632,6 +21675,7 @@ diagonalWireSegments: diagonalViolations,
 gridViolations: violations,
 labelComponentOverlaps,
 labelOverlaps,
+wideCaptions,
 netLabelIssues,
 logicalNetGroups: circuit.logicalNetGroups().map((group) => ({
 name: group.name,
@@ -21655,7 +21699,8 @@ return [
 'Commands',
 '  help | version',
 '  clear                          - Start an empty circuit.',
-'  add <type> [refdes] [--at X Y] [--rot D] [--mirrorX] [--mirrorY] [--value V] [--inputs N]',
+'  add <type> [refdes] [--at X Y] [--rot D] [--mirrorX] [--mirrorY] [--value V] [--inputs N] [--size W H]',
+`                                  --size is for a block: each side is a multiple of ${2 * GRID} units. In the --value of a block, \\n starts a new line.`,
 '                                  types: ' + symbolTypeNames.join(' '),
 `  move <refdes> <X> <Y>          - Move a part. The position snaps to the ${GRID}-unit grid.`,
 '  rotate <refdes> [deg=90]       - Turn a part by a multiple of 90 degrees.',
@@ -21668,6 +21713,13 @@ return [
 '                                   tf([1 -1], [1]) is 1 - z^-1. For decreasing powers of z, write tf([1], [1 -1], \'Variable\', \'z\').',
 '  link <refdes> [DESIGN]         - Link a part to a different design of the workspace. The editor can show or open it. unlink <refdes> removes the link.',
 '  inputs <refdes> [2..8]         - Set the number of data inputs of a multiplexer. With more than 2 inputs, the select is a bus (S[1:0] for 3-4, S[2:0] for 5-8).',
+`  resize <refdes> <W> <H>        - Set the size of a block about its center. Each side is a multiple of ${2 * GRID} units. A connected pin limits how small the block becomes.`,
+'                                   Each pin of a block has a place name: B1.left, right, top, or bottom is the middle of that side.',
+`                                   B1.left-${GRID} is ${GRID} units above the middle, and B1.top+${2 * GRID} is ${2 * GRID} units to the right of the middle.`,
+'  arrow <REF.TERM>[,REF.TERM...] [on|off] - Put an arrowhead on the wire where it goes into a pin, or remove it. Connect the pin first.',
+'                                   A signal_sum, a signal_multiply, a transfer function, and a quantizer show the arrowheads of their inputs automatically.',
+'                                   connect puts an arrowhead into a block where the wire ends: write the source first, connect B1.right B2.left.',
+'                                   A wire that ends on a wire is a branch: its arrowhead goes into its first pin. For two directions, use arrow for each end.',
 '  polarity <refdes> [INPUT,... +|-] - Set the sign of connected inputs of a signal_sum or a signal_multiply. polarity S1 s - subtracts input s.',
 '                                   The junction then shows a minus sign at the input, and the analysis uses it. Connect the input first.',
 '  waveform <refdes> [sine|pulse|noise|none] - Draw a sine, a pulse, or noise in the circle of a voltage source. This is only a drawing.',
@@ -22052,6 +22104,19 @@ function addInputs(type, value) {
 if (type !== 'mux') throw new Error(`--inputs is for a multiplexer (mux), not ${type}`);
 return muxInputCount(value);
 }
+function pinAt(circuit, point) {
+for (const c of circuit.components.values()) {
+const pin = c.type !== 'solder' && c.worldTerminals().find((t) => t.x === point.x && t.y === point.y);
+if (pin) return { comp: c.refdes, term: pin.name };
+}
+return null;
+}
+function blockSizeOf(words) {
+const [w, h] = words.map(Number);
+if (words.length !== 2 || ![w, h].every((n) => n > 0 && n === blockSpan(n))) throw new Error(`the size of a block is two multiples of ${2 * GRID} units, for example 240 160`);
+return { w, h };
+}
+const blockCaption = (text) => (text.includes('$') ? text : text.replaceAll('\\n', '\n'));
 function dispatch(circuit, cmd, pos, flags, io) {
 const result = (text, data, mutated = false) => ({ text, json: data, mutated });
 if (cmd === 'analysis') cmd = 'analyze';
@@ -22098,6 +22163,7 @@ if (rep.wireThroughBBoxes.length) lines.push(`wires through bboxes: ${rep.wireTh
 if (rep.diagonalWireSegments.length) lines.push(`managed diagonal wires: ${rep.diagonalWireSegments.join(', ')}`);
 if (rep.gridViolations.length) lines.push(`GRID VIOLATIONS: ${rep.gridViolations.join(', ')}`);
 if (rep.labelComponentOverlaps.length) lines.push(`label-component overlaps: ${rep.labelComponentOverlaps.join(', ')}`);
+if (rep.wideCaptions.length) lines.push(`captions: ${rep.wideCaptions.join('; ')}`);
 if (rep.labelOverlaps.length) lines.push(`label overlaps: ${rep.labelOverlaps.join(', ')}`);
 if (rep.crossNetOverlaps.length) lines.push(`cross-net overlaps: ${rep.crossNetOverlaps.map((x) => `${x.key}/${x.otherKey}`).join(', ')}`);
 if (rep.netNameWarnings.length) lines.push(`net name conflicts: ${rep.netNameWarnings.map((x) => x.message).join('; ')}`);
@@ -22288,6 +22354,8 @@ y = b.w > 0 || b.h > 0 ? snap(b.y) : 0;
 }
 const rotation = flags.rot ? Number(flags.rot[0]) : 0;
 if (!Number.isFinite(rotation)) throw new Error('--rot expects a number of degrees');
+if (flags.size && type !== 'block') throw new Error(`--size is for a block, not ${type}. For a transistor, use size.`);
+const size = flags.size && blockSizeOf(flags.size);
 const c = circuit.addComponent(type, {
 refdes,
 x,
@@ -22295,9 +22363,10 @@ y,
 rotation,
 mirrorX: flags.mirrorX ? true : undefined,
 mirrorY: flags.mirrorY ? true : undefined,
-value: flags.value ? flags.value[0] : undefined,
+value: flags.value ? (type === 'block' ? blockCaption(flags.value[0]) : flags.value[0]) : undefined,
 inputs: flags.inputs ? addInputs(type, flags.inputs[0]) : undefined,
 });
+if (size) c.setBlockSize(size);
 if (refdes && hasNameMarkup(refdes)) circuit.renameComponent(c.refdes, c.refdes, { displayLabel: refdes });
 const terms = c.worldTerminals().map((t) => `${t.name}=${pp(t.x, t.y)}`);
 const m = `${c.transform.mirrorX ? 'X' : ''}${c.transform.mirrorY ? 'Y' : ''}`;
@@ -22369,7 +22438,7 @@ if (mode !== undefined) {
 if (!VALUE_TYPES.has(c.type)) throw new Error(`${c.refdes} is a ${c.type}. Only passive parts and sources can show a value label.`);
 if (!['beside', 'replace', 'hide'].includes(mode)) throw new Error('--label is beside (below the name), replace (in its place), or hide');
 }
-if (v !== undefined) setPartValue(circuit, c.refdes, v);
+if (v !== undefined) setPartValue(circuit, c.refdes, c.type === 'block' ? blockCaption(v) : v);
 else if (mode === undefined) throw new Error('usage: value <refdes> <V> [--label beside|replace|hide]');
 if (mode !== undefined) circuit.setValueLabel(c.refdes, mode);
 const shown = c.valueLabel ? ` (label ${c.valueLabel})` : '';
@@ -22397,6 +22466,29 @@ const c = circuit.getComponent(pos[0]);
 if (!pos[1]) return result(`${c.refdes} shows ${c.waveform || 'no waveform'}`, { refdes: c.refdes, waveform: c.waveform });
 circuit.setWaveform(c.refdes, pos[1]);
 return result(`${c.refdes} shows ${c.waveform || 'no waveform'}`, { refdes: c.refdes, waveform: c.waveform }, true);
+}
+if (cmd === 'resize') {
+if (pos.length !== 3) throw new Error('usage: resize <refdes> <W> <H>');
+const c = circuit.getComponent(pos[0]);
+if (c.type !== 'block') throw new Error(`${c.refdes} is a ${c.type}. Only a block has a size that you can set.`);
+const { w, h } = blockSizeOf(pos.slice(1));
+circuit.resizeBlock(c.refdes, { x: c.transform.x - w / 2, y: c.transform.y - h / 2, w, h });
+const { w: width, h: height } = c.blockSize;
+const limited = width !== w || height !== h ? ' (a connected pin limits the size)' : '';
+return result(`${c.refdes} is ${width} by ${height}${limited} at ${pp(c.transform.x, c.transform.y)}`, { refdes: c.refdes, w: width, h: height, x: c.transform.x, y: c.transform.y }, true);
+}
+if (cmd === 'arrow') {
+if (!pos[0] || pos.length > 2 || (pos[1] && !['on', 'off'].includes(pos[1]))) throw new Error('usage: arrow <REF.TERM>[,REF.TERM...] [on|off]');
+const on = pos[1] !== 'off';
+const pins = pos[0].split(',').filter(Boolean).map((ref) => circuit.resolveTerm(ref));
+for (const pin of pins) {
+const name = `${pin.comp}.${pin.term}`;
+if (!circuit.netOfTerminal(pin)) throw new Error(`${name} is not connected. Connect the pin first, then add the arrowhead.`);
+if (!on && drawsOwnArrowhead(circuit.getComponent(pin.comp), pin.term)) throw new Error(`${name} is a signal input. It always shows its arrowhead.`);
+}
+const names = pins.map((pin) => `${pin.comp}.${pin.term}`);
+for (const pin of pins) if (!drawsOwnArrowhead(circuit.getComponent(pin.comp), pin.term)) setPinArrowhead(circuit, pin, on);
+return result(`${on ? 'arrowheads into' : 'no arrowheads into'} ${names.join(', ')}`, { pins: names, on }, true);
 }
 if (cmd === 'polarity') {
 const usage = 'usage: polarity <refdes> [INPUT,... +|-], for example: polarity S1 s -';
@@ -22500,8 +22592,11 @@ if (parts.length !== 2 || !Number.isFinite(x) || !Number.isFinite(y)) throw new 
 return { x: snap(x), y: snap(y) };
 }) : [];
 if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) throw new Error(usage);
+const end = pinAt(circuit, { x: snap(at.x), y: snap(at.y) });
+const direct = wireDirection(circuit, pos[0], end);
 const net = circuit.wireTo(pos[0], at, via);
 if (!net) throw new Error(`cannot draw a wire from ${pos[0]} to (${snap(at.x)},${snap(at.y)}): nothing to join there, or no legal route`);
+direct();
 if (flags.name && flags.name[0]) circuit.renameNet(net, flags.name[0]);
 const terms = net.terminals.map((t) => termInfo(circuit, t.comp, t.term));
 return result(`net ${net.id}${net.name ? ` "${net.name}"` : ''}: ${terms.join('  ')}; len=${net.length()}`, { netId: net.id, name: net.name, terminals: net.terminals.map((t) => ({ ...t })), length: net.length() }, true);
@@ -22509,7 +22604,9 @@ return result(`net ${net.id}${net.name ? ` "${net.name}"` : ''}: ${terms.join(' 
 if (cmd === 'connect' || cmd === 'wire') {
 if (pos.length < 2) throw new Error('usage: connect REF.TERM REF.TERM [...] | connect REF.TERM --at X Y [--via X,Y;...]');
 const explanation = flags.explain ? routeExplanation(circuit, pos.slice(0, 2)) : null;
+const directions = pos.slice(1).map((ref) => wireDirection(circuit, pos[0], ref));
 const net = circuit.connect(...pos);
+for (const direct of directions) direct();
 if (flags.name && flags.name[0]) circuit.renameNet(net, flags.name[0]);
 const terms = net.terminals.map((t) => termInfo(circuit, t.comp, t.term));
 return result(`net ${net.id}${net.name ? ` "${net.name}"` : ''}: ${terms.join('  ')}; len=${net.length()}${explanation ? `; ${explanation.reason}` : ''}`, { netId: net.id, name: net.name, terminals: net.terminals.map((t) => ({ ...t })), length: net.length(), ...(explanation ? { explanation } : {}) }, true);
@@ -28125,6 +28222,7 @@ return { field, text: field === 'size' ? `${lengthText(size.w)} / ${lengthText(s
 
 __modules["src/core/model.js"] = function (__require, __exports) {
 __exports.canonicalNetName = canonicalNetName;
+__exports.blockSpan = blockSpan;
 __exports.muxInputCount = muxInputCount;
 __exports.isSignalFlowComponent = isSignalFlowComponent;
 __exports.normalizeDesignLink = normalizeDesignLink;
@@ -28139,6 +28237,7 @@ __exports.busNetHighlight = busNetHighlight;
 __exports.applyNetProbe = applyNetProbe;
 __exports.referenceMarkerNameConflicts = referenceMarkerNameConflicts;
 __exports.referenceMarkerIsLocal = referenceMarkerIsLocal;
+__exports.captionOverflow = captionOverflow;
 __exports.parseLabelRuns = parseLabelRuns;
 __exports.plotCurveCount = plotCurveCount;
 __exports.plotLegendCurves = plotLegendCurves;
@@ -28400,6 +28499,15 @@ if (c === ' ') return _UNIT * 0.5;
 if (_NARROW_SET.has(c)) return _UNIT * 0.5;
 if (_WIDE_SET.has(c) || (c >= 'A' && c <= 'Z')) return _UNIT * 1.1;
 return _UNIT;
+}
+function captionOverflow(component) {
+const text = String(component.value ?? '');
+if (component.type !== 'block' || !text.trim() || text.includes('$')) return null;
+const lines = text.split('\n');
+const w = Math.max(...lines.map((line) => [...line].reduce((sum, c) => sum + charWidth(c), 0)));
+const h = lines.length * LABEL_FONT_SIZE;
+const body = component.bboxWorld();
+return w > body.w || h > body.h ? { w: Math.ceil(w), h } : null;
 }
 function parseLabelRuns(text) {
 const str = String(text);
@@ -30127,6 +30235,22 @@ keep.push({ name: `T${nextGenerated++}`, side: slot.side, offset: slot.offset })
 this.blockSize = next;
 this.blockTerminals = keep;
 return this;
+}
+sideTerminal(name) {
+const match = /^(left|right|top|bottom)([+-]\d+)?$/.exec(name);
+if (!match || this.terminalDefs.some((t) => t.name === name)) return null;
+const { x, y, w, h } = this.bboxWorld();
+const along = Number(match[2] || 0);
+const upright = match[1] === 'left' || match[1] === 'right';
+const at = upright
+? { x: match[1] === 'left' ? x : x + w, y: y + h / 2 + along }
+: { x: x + w / 2 + along, y: match[1] === 'top' ? y : y + h };
+const pin = this.worldTerminals().find((t) => samePoint(t, at));
+if (!pin) {
+const reach = (upright ? h : w) / 2 - GRID;
+throw new Error(`${this.refdes} has no pin at "${name}". The offset is a multiple of ${GRID}, from ${-reach} to ${reach}.`);
+}
+return pin.name;
 }
 localTerminal(name) {
 const t = this.terminalDefs.find((t) => t.name === name);
@@ -32598,6 +32722,8 @@ return worse ? this._rerouted(net, previousPaths) : false;
 resolveTerm(ref) {
 const { comp, term } = typeof ref === 'string' ? parseTermRef(ref) : ref;
 const c = this.getComponent(comp);
+const side = c.type === 'block' && c.sideTerminal(term);
+if (side) return { comp: c.refdes, term: side };
 c.localTerminal(term);
 return { comp: c.refdes, term };
 }
@@ -36706,6 +36832,66 @@ __exports.valueText = valueText;
 __exports.partsTableFigure = partsTableFigure;
 };
 
+__modules["src/core/pin-arrowheads.js"] = function (__require, __exports) {
+__exports.drawsOwnArrowhead = drawsOwnArrowhead;
+__exports.hasPinArrowhead = hasPinArrowhead;
+__exports.setPinArrowhead = setPinArrowhead;
+__exports.wireDirection = wireDirection;
+let arrowheadEnds, polylineArrowheadStyles, polylineArrowheadValue; __bind(() => { ({ arrowheadEnds, polylineArrowheadStyles, polylineArrowheadValue } = __require("src/core/line-style.js")); });
+let roomyType; __bind(() => { ({ roomyType } = __require("src/core/components/categories.js")); });
+let samePoint; __bind(() => { ({ samePoint } = __require("src/core/geometry.js")); });
+let TRANSFER_FUNCTION_TYPES; __bind(() => { ({ TRANSFER_FUNCTION_TYPES } = __require("src/core/transfer-function.js")); });
+const AUTO_ARROW_TYPES = new Set(['signal_sum', 'signal_multiply', 'quantizer', 'downsample', 'upsample', ...Object.keys(TRANSFER_FUNCTION_TYPES)]);
+function drawsOwnArrowhead(component, name) {
+return AUTO_ARROW_TYPES.has(component.type)
+&& component.terminalDefs.some((terminal) => terminal.name === name && terminal.signalRole === 'input');
+}
+function pinPaths(circuit, ref) {
+const pin = circuit.resolveTerm(ref);
+const net = circuit.netOfTerminal(pin);
+const point = circuit.getComponent(pin.comp).terminalWorld(pin.term);
+const ends = (net?.paths() || [])
+.map((path, branch) => ({ path, branch, start: samePoint(path[0], point), end: samePoint(path.at(-1), point) }))
+.filter(({ path, start, end }) => path.length > 1 && (start || end));
+return { pin, net, ends };
+}
+const headsOf = (net, { path, branch }) => arrowheadEnds(polylineArrowheadValue(net.wireStyles, branch, path, net.style?.arrowhead));
+function hasPinArrowhead(circuit, ref) {
+const { net, ends } = pinPaths(circuit, ref);
+return ends.some((each) => {
+const heads = headsOf(net, each);
+return (each.start && heads.start) || (each.end && heads.end);
+});
+}
+function setPinArrowhead(circuit, ref, on = true) {
+const { pin, net, ends } = pinPaths(circuit, ref);
+const name = `${pin.comp}.${pin.term}`;
+if (!net) throw new Error(`${name} is not connected. Connect the pin first, then add the arrowhead.`);
+if (!ends.length) throw new Error(`No wire ends at ${name}.`);
+for (const each of ends) {
+const heads = headsOf(net, each);
+const start = each.start ? on : heads.start;
+const end = each.end ? on : heads.end;
+const value = start && end ? 'both' : start ? 'start' : end ? 'end' : 'none';
+net.wireStyles = polylineArrowheadStyles(net.wireStyles, each.branch, each.path, value);
+}
+return pin;
+}
+const isDiagramPart = (type) => roomyType(type) || /^(input|output|inputoutput|port|adc|dac)$/.test(type);
+function wireDirection(circuit, from, to) {
+const free = (ref) => ref && !circuit.netOfTerminal(circuit.resolveTerm(ref));
+const head = free(to) ? to : free(from) ? from : null;
+const pin = head && circuit.resolveTerm(head);
+return () => {
+if (!pin || circuit.getComponent(pin.comp).type !== 'block') return;
+const parts = (circuit.netOfTerminal(pin)?.terminals || []).map(({ comp }) => comp);
+if (new Set(parts).size < 2 || !parts.every((comp) => isDiagramPart(circuit.getComponent(comp).type))) return;
+if (pinPaths(circuit, pin).ends.length) setPinArrowhead(circuit, pin);
+};
+}
+__exports.AUTO_ARROW_TYPES = AUTO_ARROW_TYPES;
+};
+
 __modules["src/core/pin-rails.js"] = function (__require, __exports) {
 __exports.railRotation = railRotation;
 __exports.railHang = railHang;
@@ -38122,6 +38308,7 @@ __exports.viewportGridPath = viewportGridPath;
 __exports.svgString = svgString;
 __exports.signalDirectionSvg = signalDirectionSvg;
 __exports.editorOverlay = editorOverlay;
+let AUTO_ARROW_TYPES; __bind(() => { ({ AUTO_ARROW_TYPES } = __require("src/core/pin-arrowheads.js")); });
 let applyTransform, fmt, rectUnion, transformRect, transformToSvg; __bind(() => { ({ applyTransform, fmt, rectUnion, transformRect, transformToSvg } = __require("src/core/geometry.js")); });
 let sketchBounds, sketchSvg; __bind(() => { ({ sketchBounds, sketchSvg } = __require("src/core/sketch.js")); });
 let weightedGraphics; __bind(() => { ({ weightedGraphics } = __require("src/core/stroke-weight.js")); });
@@ -38190,7 +38377,6 @@ function strokeWidthOf(style, base = 'symbol') {
 return strokeWidth(style, base);
 }
 const BODY_EDGE_PIN_TYPES = new Set(['block', 'signal_sum', 'signal_multiply', 'quantizer', 'downsample', 'upsample', ...Object.keys(TRANSFER_FUNCTION_TYPES)]);
-const AUTO_ARROW_TYPES = new Set(['signal_sum', 'signal_multiply', 'quantizer', 'downsample', 'upsample', ...Object.keys(TRANSFER_FUNCTION_TYPES)]);
 function signalInputPins(circuit) {
 const pins = new Set();
 for (const component of circuit.components.values()) {
@@ -59505,6 +59691,8 @@ const DOCUMENT_COMMANDS = [
 { name: 'link', aliases: ['unlink'], help: 'link <refdes> [design] — link a part to another design; unlink <refdes>' },
 { name: 'rename', help: 'rename <refdes> <new>' },
 { name: 'inputs', help: 'inputs <refdes> [2..8] (a multiplexer\'s data inputs; past 2 its select is a bus, S[1:0])' },
+{ name: 'resize', help: 'resize <refdes> <W> <H> (the size of a block, for example resize B1 240 160)' },
+{ name: 'arrow', aliases: ['arrowhead'], help: 'arrow REF.TERM[,REF.TERM...] [on|off] (an arrowhead on the wire where it goes into a pin)' },
 { name: 'polarity', aliases: ['sign', 'invert', 'negate'], help: 'polarity <refdes> [INPUT,... +|-] (the sign of an input of a sum or multiply junction, for example polarity S1 s -)' },
 { name: 'waveform', aliases: ['sine', 'pulse-source', 'noise-source'], help: 'waveform <refdes> [sine|pulse|noise|none] (what a voltage source shows in its circle)' },
 { name: 'drawing-only', aliases: ['drawingonly', 'no-analysis'], help: 'drawing-only <refdes>[,refdes...] [on|off] (the editor draws and checks the part; no analysis reads it)' },
@@ -63041,6 +63229,7 @@ report.diagonalWireSegments?.length && `${report.diagonalWireSegments.length} di
 report.gridViolations?.length && `${report.gridViolations.length} grid violation(s)`,
 report.crossNetOverlaps?.length && `${report.crossNetOverlaps.length} cross-net overlap(s)`,
 report.labelComponentOverlaps?.length && `${report.labelComponentOverlaps.length} label/component overlap(s)`,
+report.wideCaptions?.length && `${report.wideCaptions.length} caption(s) larger than the block`,
 report.labelOverlaps?.length && `${report.labelOverlaps.length} label overlap(s)`,
 report.netNameWarnings?.length && `${report.netNameWarnings.length} merged net name conflict(s)`,
 report.brokenLinks?.length && `${report.brokenLinks.length} broken link(s)`,
@@ -63057,6 +63246,7 @@ const CHECK_CATEGORIES = [
 ['crossNetOverlaps', 'Cross-net wire overlaps'],
 ['labelComponentOverlaps', 'Label/component overlaps'],
 ['labelOverlaps', 'Label overlaps'],
+['wideCaptions', 'Captions larger than their blocks'],
 ['brokenLinks', 'Broken links'],
 ];
 const CHECK_ISSUE_KINDS = {
@@ -63069,6 +63259,7 @@ gridViolations: 'grid-violation',
 crossNetOverlaps: 'cross-net-overlap',
 labelComponentOverlaps: 'label-component-overlap',
 labelOverlaps: 'label-overlap',
+wideCaptions: 'caption-overflow',
 brokenLinks: 'broken-link',
 };
 function brokenLinkIssues() {
@@ -63120,7 +63311,7 @@ if (structuredIssue?.labelId && editor.circuit.labels.has(structuredIssue.labelI
 if (structuredIssue?.componentRef && editor.circuit.components.has(structuredIssue.componentRef)) components.add(structuredIssue.componentRef);
 } else if (category === 'labelOverlaps') {
 for (const id of structuredIssue?.labelIds || []) if (editor.circuit.labels.has(id)) labels.add(id);
-} else if (category === 'brokenLinks') {
+} else if (category === 'brokenLinks' || category === 'wideCaptions') {
 for (const ref of structuredIssue?.refs || []) if (editor.circuit.components.has(ref)) components.add(ref);
 } else if (category === 'unconnectedTerminals' || category === 'unroutedPins') {
 if (editor.circuit.nets.has(structuredIssue?.netId)) nets.add(structuredIssue.netId);
@@ -68509,6 +68700,7 @@ intro: 'The signal-flow analysis finds the transfer functions of a block diagram
 steps: [
 'Press `i` and insert the blocks, for example **Transfer function H(s)**, **H(z)**, **Gain**, and **Sum junction**.',
 'Connect the blocks with wires. Put an input port on each input and an output port on the output.',
+'A wire into a ``block`` part gets an arrowhead at the end where you finish the wire. To change it, right-click the wire and click the arrowhead buttons, for example for two directions.',
 'To type the transfer function or the gain of a block, double-click the block. An example is ``1/s``.',
 'To make an input of a sum junction negative, right-click the junction and choose **Input polarity**.',
 'You can also hold the right button on the junction and choose **Signs** in the ring. On a touch screen, hold a finger on it.',
@@ -68758,6 +68950,7 @@ items: [
 'The AI places each part. The editor does not move the parts or change the routes of the script.',
 'The prompt contains the part types with their pins, the rules of a good drawing, and the commands.',
 'For a block diagram, the prompt tells the AI how to set the coefficient of a gain and the sign of an input.',
+'For a system diagram, the prompt tells the AI how to set the size and the arrowheads of the blocks.',
 'If the design has parts, the prompt also contains the place of each part, pin, and wire.',
 'The editor tries the script on a copy first. If a command fails, the editor applies nothing and shows the line.',
 'The editor also lists new problems that the Design Check finds in the drawing.',
@@ -73368,6 +73561,7 @@ let wireRunAt; __bind(() => { ({ wireRunAt } = __require("src/core/wireedit.js")
 let coreManagedEndpointMeta, managedWireBreaks, coreMoveManagedWireRun; __bind(() => { ({ managedEndpointMeta: coreManagedEndpointMeta, managedWireBreaks, moveManagedWireRun: coreMoveManagedWireRun } = __require("src/core/wire-move.js")); });
 let crossNetOverlaps, pointOnPath; __bind(() => { ({ crossNetOverlaps, pointOnPath } = __require("src/core/wiring.js")); });
 let unroutedPins, unroutedText; __bind(() => { ({ unroutedPins, unroutedText } = __require("src/core/unrouted-pins.js")); });
+let wireDirection; __bind(() => { ({ wireDirection } = __require("src/core/pin-arrowheads.js")); });
 let StrokeWiring, applyStrokePlan; __bind(() => { ({ StrokeWiring, applyStrokePlan } = __require("src/core/stroke-wiring.js")); });
 let selectedSetMoveSource, selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection, hitKeyOf, wireKeyOf; __bind(() => { ({ selectedSetMoveSource, completeSelectedNetIds: selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection, hitKeyOf, wireKeyOf } = __require("src/web/selection.js")); });
 let buildWireHitIndex, queryWireHitIndex; __bind(() => { ({ buildWireHitIndex, queryWireHitIndex } = __require("src/web/wire-index.js")); });
@@ -76464,7 +76658,9 @@ return wire && terminalSnap ? terminalSnapWorld(point) : snappedWorld(point);
 }
 function connectTwo(src, dst, points, before = snapshot()) {
 const meet = circuit.components.get(dst.refdes).terminalWorld(dst.term);
+const direct = wireDirection(circuit, `${src.refdes}.${src.term}`, `${dst.refdes}.${dst.term}`);
 const net = circuit.wireTo(`${src.refdes}.${src.term}`, meet, points, wireRouteOptions());
+direct();
 markModelChanged();
 recordHistoryEntry(before);
 wire = newWireDraft();
@@ -76485,7 +76681,9 @@ try {
 nets = applyStrokePlan(circuit, plan, (from, to) => {
 const end = { x: to.x, y: to.y };
 const path = draftRoutePath({ ...newWireDraft(), source: { refdes: from.comp, term: from.term } }, end);
+const direct = wireDirection(circuit, from, to);
 circuit.wireTo(`${from.comp}.${from.term}`, end, path?.length >= 2 ? path.slice(1, -1) : [], wireRouteOptions());
+direct();
 });
 } catch (err) {
 circuit = reloadedCircuit(before);
@@ -76694,7 +76892,9 @@ connectTwo(src, dst, points, before || snapshot());
 return;
 }
 const start = before || snapshot();
+const direct = wireDirection(circuit, null, `${dst.refdes}.${dst.term}`);
 const net = circuit.wirePointTo({ x: src.x, y: src.y }, end, points, src.netId, wireRouteOptions());
+direct();
 markModelChanged();
 recordHistoryEntry(start);
 wire = newWireDraft();
@@ -76752,9 +76952,11 @@ logLine('unable to route wire safely');
 return;
 }
 const points = draftPath.slice(1, -1);
+const direct = wireDirection(circuit, src.refdes ? `${src.refdes}.${src.term}` : null, null);
 const net = src.refdes
 ? circuit.wireTo(`${src.refdes}.${src.term}`, P, points, wireRouteOptions(targetIdentity))
 : circuit.wirePointTo(src, P, points, src.netId, wireRouteOptions(targetIdentity));
+direct();
 markModelChanged();
 recordHistoryEntry(before);
 wire = newWireDraft();

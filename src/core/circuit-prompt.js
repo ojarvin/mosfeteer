@@ -16,6 +16,7 @@ import { partValues } from './mention-values.js';
 import { GRID } from './grid.js';
 import { Circuit } from './model.js';
 import { normalizeNotes } from './notes.js';
+import { hasPinArrowhead } from './pin-arrowheads.js';
 import { isCoefficientBlock, isTransferFunction } from './transfer-function.js';
 import { checkNotesAnswer, NOTES_SYNTAX, notesFingerprint, notesOfBlock } from './notes-prompt.js';
 
@@ -62,6 +63,7 @@ function partLines(circuit) {
       rotation ? `rot ${rotation}` : null,
       mirrorX ? 'mirrorX' : null,
       mirrorY ? 'mirrorY' : null,
+      part.type === 'block' ? `size ${part.blockSize.w} ${part.blockSize.h}; caption ${JSON.stringify(part.value ?? '')}` : null,
       label && label !== part.refdes ? `label ${label}` : null,
       ...partValues(part).filter(({ field }) => field === 'size' || field === 'value').map(({ field, text }) => `${field} ${text}`),
       isTransferFunction(part) || isCoefficientBlock(part) ? `value ${part.value || 'none'}` : null,
@@ -78,7 +80,8 @@ function netLines(circuit) {
     const pins = net.terminals.map(({ comp, term }) => `${comp}.${term}`).join(' ');
     const runs = (net.branches?.length ? net.branches : net.route ? [net.route] : []).filter((run) => run.length > 1);
     const wires = runs.map((run) => run.map(point).join('-')).join(', ');
-    return `- ${net.id}${net.name ? ` "${net.name}"` : ''}: pins ${pins || 'none'}${wires ? `; wires ${wires}` : ''}`;
+    const arrows = net.terminals.filter((pin) => hasPinArrowhead(circuit, pin)).map(({ comp, term }) => `${comp}.${term}`).join(' ');
+    return `- ${net.id}${net.name ? ` "${net.name}"` : ''}: pins ${pins || 'none'}${wires ? `; wires ${wires}` : ''}${arrows ? `; arrowheads into ${arrows}` : ''}`;
   });
 }
 
@@ -174,6 +177,36 @@ const BLOCK_DIAGRAMS = `Use this for a signal-flow diagram, for example a filter
 ${BLOCK_DIAGRAM_EXAMPLE}
 - Before you answer, make sure that each gain has its coefficient, that each subtracted input has a polarity command, and that each x and each y is in your lists.`;
 
+/** A small system diagram of captioned blocks, as the prompt shows it. */
+export const SYSTEM_DIAGRAM_EXAMPLE = `# columns: 0 sensor | 400 front end | 760 ADC | 1160 controller | 1480 output
+# rows: 0 main path | 320 power
+add block B1 --at 0 0 --size 240 160 --value Sensor
+add block B2 --at 400 0 --size 240 160 --value "Analog\\nfront end"
+add block B3 --at 760 0 --size 160 160 --value ADC
+add block B4 --at 1160 0 --size 320 240 --value Controller
+add output DATA --at 1480 0
+add block B5 --at 800 320 --size 1040 80 --value "Power management"
+connect B1.right B2.left
+connect B2.right B3.left
+connect B3.right B4.left
+connect B4.right DATA.p
+connect B5.top-400 B2.bottom
+connect B5.top-40 B3.bottom
+connect B5.top+360 B4.bottom
+arrow B2.bottom,B3.bottom,B4.bottom off`;
+
+/** How to draw a system diagram: blocks with captions, in many sizes. */
+const SYSTEM_DIAGRAMS = `Use this for a diagram of a system, for example a radio receiver or a sensor node. Each function is a block with a caption. The blocks are only a drawing: no analysis reads them.
+- Set the size and the caption when you add a block: add block B1 --at X Y --size 240 160 --value "Analog\\nfront end". Each side is a multiple of ${2 * GRID}. \\n starts a new line.
+- Make each block fit its caption. The width is 30 units for each letter of the longest line + ${GRID}, rounded up to a multiple of ${2 * GRID}: 3 letters need 160, 6 letters need 240, 9 letters need 320. Divide a long caption into two lines.
+- A height of 160 is normal, and ${2 * GRID} is for a small block with one line. Blocks with the same function have the same size.
+- A block that many signals go into is tall. A block that many others use, for example a supply or a bus, is a wide bar below or above them. Its ends are on the edges of the blocks at the ends of the row.
+- The rules for equal gaps, columns, rows, and taps are the same as for a signal-flow diagram. Half of a block is half of its --size: gap ${4 * GRID} between the edges, for all sizes.
+- Connect a block by the place of its pin: B1.left, B1.right, B1.top, and B1.bottom are the middles of the sides. B1.left-${2 * GRID} is ${2 * GRID} units above the middle, B1.left+${2 * GRID} is below it, and B1.top+${2 * GRID} is to the right. Each offset is a multiple of ${GRID}. Use an offset to keep a wire straight, or to give each signal of a tall block its own pin.
+- Write each connection in the direction of its signal, with the source first: connect B1.right B2.left puts an arrowhead into B2. A wire from a block to a point on a wire (--at) is a branch, and its arrowhead goes into the block. For a connection that goes in the two directions, add the second arrowhead: arrow B1.right. Supply lines have no arrowheads: remove them after the wires, arrow B2.bottom,B3.bottom off.
+- An example:
+${SYSTEM_DIAGRAM_EXAMPLE}`;
+
 /** The form of the answer, for a drawing with fingerprint `id` and notes
  *  with fingerprint `notesId`. */
 const ANSWER_FORMAT = (id, notesId) => `Answer with one code block. Use a fence of four backticks. The block has the script between the mark "%%% COMMANDS ${id}" and the mark "${END_MARK}". Write one command on each line. A line that starts with # is a comment. Do not join commands with ";". If the notes change too, add the complete new notes after the script, between the mark "%%% NOTES ${notesId}" and the mark "${END_MARK}". If the notes do not change, leave the notes out.
@@ -213,6 +246,8 @@ export function circuitPrompt(circuit, { name = 'Design', request = '' } = {}) {
     DRAWING,
     '## Block diagrams',
     BLOCK_DIAGRAMS,
+    '## System diagrams',
+    SYSTEM_DIAGRAMS,
     '## Part types',
     `Each pin and the body are at a turn of 0 with the origin at (0,0). Pin names: ip and im are the + and - inputs; op and om are the + and - outputs; pin a of a diode is the anode; pin a of a voltage source is its + side; the arrow of a current source points from a to b.\n${symbolLines().join('\n')}`,
     ...(empty ? [] : [

@@ -155,7 +155,20 @@ through the boxed rectangle's corners) script it.
 A free text label wholly in `$...$`, or mixing words and inline `$...$`, is
 drawn as math (`LabelInstance#math`): a box's or a circle's caption
 included. A schematic block's caption (its value) is too, centered in its
-body.
+body. One larger than the body is a Design Check issue (`captionOverflow`,
+the model's own width estimate; math is not estimated).
+
+A block takes its size from `add block --size W H` or `resize REF W H`
+(multiples of 80; connected pins limit a shrink). Its generated pin names
+change with its size, so commands address a pin by place:
+`ComponentInstance#sideTerminal` reads `left`, `right`, `top`, `bottom`,
+with an offset (`left-40`) from the middle of the drawn side. `arrow REF.TERM
+[on|off]` (`src/core/pin-arrowheads.js`) writes the arrowhead of the wire's
+own style at that end, the one the style menu edits. A wire drawn into a
+block (`connect`, the wire tool, a stroke) gets that arrowhead by itself, in
+the direction it was drawn (`wireDirection`): into the pin where it ends, or,
+for a branch that ends on a wire, into the pin where it starts. Only a net of
+block-diagram parts gets one; a net with a circuit part has no direction.
 
 A stacked box (`src/core/box-stack.js`) is a plain box annotation carrying
 `stack: { copies, dx, dy }`: 1 to 8 copies of its outline behind it, each

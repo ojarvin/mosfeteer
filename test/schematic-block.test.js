@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
-import { evaluate } from '../src/core/commands.js';
+import { evaluate, runCommand } from '../src/core/commands.js';
 import { editorOverlay, svgString } from '../src/core/render.js';
 import { moveAnnotationEndpoint } from '../src/web/interaction.js';
+import { hasPinArrowhead } from '../src/core/pin-arrowheads.js';
 import { GRID } from '../src/core/grid.js';
 
 test('schematic block exposes perimeter pins, centered value text, and no dangling-pin error', () => {
@@ -241,4 +242,98 @@ test('a pasted picture is a box that keeps its proportions, saved and drawn whol
   const again = [...loaded.labels.values()][0];
   assert.deepEqual(again.image, { src: png, aspect: 2 });
   assert.match(svgString(loaded), /<image class="image-annotation"[^>]*preserveAspectRatio="xMidYMid meet" href="data:image\/png;base64,/);
+});
+
+const heads = (circuit) => (svgString(circuit).match(/<polygon/g) || []).length;
+const run = (circuit, ...lines) => lines.map((line) => runCommand(circuit, line)).at(-1);
+
+test('add --size and resize set the size of a block, with a pin on each grid slot', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add block B1 --at 0 0 --size 320 240 --value "Analog\\nfront end"');
+  const block = circuit.getComponent('B1');
+  assert.deepEqual(block.blockSize, { w: 320, h: 240 });
+  assert.equal(block.value, 'Analog\nfront end');
+  assert.equal(block.terminalDefs.length, 2 * (7 + 5));
+  const { x, y, w, h } = block.bboxWorld();
+  for (const pin of block.worldTerminals()) assert.ok([x, x + w].includes(pin.x) || [y, y + h].includes(pin.y), `${pin.name} is on an edge`);
+  assert.match(run(circuit, 'resize B1 160 80').text, /B1 is 160 by 80 at/);
+  assert.deepEqual([block.transform.x, block.transform.y], [0, 0]);
+  run(circuit, 'value B1 "$\\nu$"');
+  assert.equal(block.value, '$\\nu$', 'TeX keeps its command');
+  run(circuit, 'add resistor R1 --at 800 0');
+  assert.throws(() => run(circuit, 'resize B1 100 80'), /multiples of 80/);
+  assert.throws(() => run(circuit, 'resize B1 160'), /usage: resize/);
+  assert.throws(() => run(circuit, 'resize R1 160 160'), /Only a block/);
+  assert.throws(() => run(circuit, 'add resistor R2 --size 160 160'), /--size is for a block/);
+  assert.throws(() => run(circuit, 'add block B2 --size 90 160'), /multiples of 80/);
+  assert.equal(circuit.components.has('B2'), false);
+});
+
+test('a connected pin limits a resize, and the command says so', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add block B1 --at 0 0 --size 480 160', 'add output V --at 160 400', 'connect B1.bottom+160 V.p');
+  assert.match(run(circuit, 'resize B1 160 160').text, /a connected pin limits the size/);
+  assert.ok(circuit.getComponent('B1').blockSize.w > 160);
+});
+
+test('the pins of a block have place names, which follow its size and its turn', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add block B1 --at 0 0 --size 240 160', 'add block B2 --at 800 0 --size 80 240 --value A');
+  const at = (ref) => { const { comp, term } = circuit.resolveTerm(ref); const { x, y } = circuit.getComponent(comp).terminalWorld(term); return [x, y]; };
+  assert.deepEqual(at('B1.left'), [-120, 0]);
+  assert.deepEqual(at('B1.top+80'), [80, -80]);
+  assert.deepEqual(at('B2.right-80'), [840, -80]);
+  assert.throws(() => at('B1.left-80'), /from -40 to 40/);
+  assert.throws(() => at('B1.middle'), /no terminal/);
+  run(circuit, 'rotate B1');
+  assert.deepEqual(at('B1.top'), [0, -120]);
+  run(circuit, 'connect B1.right B2.left');
+  assert.deepEqual([...circuit.nets.values()][0].terminals.map(({ comp }) => comp), ['B1', 'B2']);
+  assert.deepEqual(evaluate(circuit).issues, []);
+});
+
+const headed = (circuit, ...refs) => refs.filter((ref) => circuit.netOfTerminal(circuit.resolveTerm(ref)) && hasPinArrowhead(circuit, ref));
+
+test('a wire into a block points in the direction of the wiring', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add block B1 --at 0 0', 'add block B2 --at 480 0', 'add block B3 --at 480 400', 'add block B4 --at 480 -400', 'add input U --at -400 0', 'connect U.p B1.left', 'connect B1.right B2.left');
+  assert.deepEqual(headed(circuit, 'B1.left', 'B1.right', 'B2.left'), ['B1.left', 'B2.left']);
+  // Branches: one that ends on the wire, and one that ends on the pin which drives it.
+  run(circuit, 'connect B3.left --at 240 0 --via 240,400', 'connect B4.left B1.right');
+  assert.deepEqual(headed(circuit, 'B1.right', 'B2.left', 'B3.left', 'B4.left'), ['B2.left', 'B3.left', 'B4.left']);
+  assert.equal(heads(circuit), 4);
+  // To a pin by its place, as to its name; to an open end or a circuit part, none.
+  run(circuit, 'connect B2.right --at 960 400 --via 960,0', 'add block B5 --at 480 1200', 'add resistor R1 --at 0 1200', 'connect R1.b B5.left');
+  assert.equal(heads(circuit), 4);
+  run(circuit, 'add block B6 --at 1600 1200', 'connect B5.right --at 1520 1200');
+  assert.deepEqual(headed(circuit, 'B5.right', 'B6.left'), ['B6.left']);
+});
+
+test('arrow adds and removes arrowheads at pins, and they stay with their pins through later edits', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add block B1 --at 0 0', 'add block B2 --at 480 0', 'add block B3 --at 480 400', 'add signal_sum S1 --at 0 400', 'connect B1.right B2.left', 'arrow B1.right');
+  assert.equal(heads(circuit), 2, 'two directions');
+  run(circuit, 'arrow B1.right off', 'connect B3.left --at 240 0 --via 240,400', 'move B2 480 -120');
+  assert.deepEqual(headed(circuit, 'B1.right', 'B2.left', 'B3.left'), ['B2.left', 'B3.left']);
+  assert.equal(heads(circuit), 2);
+  assert.equal(heads(Circuit.fromJSON(JSON.parse(JSON.stringify(circuit.toJSON())))), 2);
+  run(circuit, 'arrow B1.right,B2.left,B3.left off');
+  assert.equal(heads(circuit), 0);
+  assert.throws(() => run(circuit, 'arrow B2.left,B2.top'), /not connected/);
+  assert.equal(heads(circuit), 0, 'an error changes nothing');
+  assert.throws(() => run(circuit, 'arrow B2.left maybe'), /usage: arrow/);
+  // A sum draws its own arrowhead: asked for, it stays one.
+  run(circuit, 'connect B1.bottom S1.n', 'arrow S1.n');
+  assert.equal(heads(circuit), 1);
+  assert.throws(() => run(circuit, 'arrow S1.n off'), /always shows/);
+});
+
+test('the Design Check finds a caption that is larger than its block', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add block B1 --at 0 0 --value Microcontroller', 'add block B2 --at 800 0 --size 240 160 --value "Analog\\nfront end"', 'add block B3 --at 1600 0 --value "$\\\\frac{1}{1 + s/\\\\omega_p}$"', 'add block B4 --at 2400 0 --size 160 80 --value "PLL\\nVCO"');
+  const report = evaluate(circuit);
+  assert.deepEqual(report.issues.map(({ kind, refs }) => [kind, refs[0]]), [['caption-overflow', 'B1'], ['caption-overflow', 'B4']]);
+  assert.match(run(circuit, 'eval').text, /the caption of B1 does not fit/);
+  run(circuit, 'resize B1 480 160', 'resize B4 160 160');
+  assert.equal(evaluate(circuit).ok, true);
 });

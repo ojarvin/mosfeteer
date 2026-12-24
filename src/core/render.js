@@ -1,3 +1,4 @@
+import { AUTO_ARROW_TYPES } from './pin-arrowheads.js';
 import { applyTransform, fmt, rectUnion, transformRect, transformToSvg } from './geometry.js';
 import { sketchBounds, sketchSvg } from './sketch.js';
 import { weightedGraphics } from './stroke-weight.js';
@@ -82,12 +83,7 @@ function strokeWidthOf(style, base = 'symbol') {
  * one time per drawing, and only for a wire that has an arrowhead at all. */
 const BODY_EDGE_PIN_TYPES = new Set(['block', 'signal_sum', 'signal_multiply', 'quantizer', 'downsample', 'upsample', ...Object.keys(TRANSFER_FUNCTION_TYPES)]);
 
-/** Signal-flow inputs whose wires carry an arrowhead into them without
- *  being asked: a sum's or multiplier's inputs and a transfer function's
- *  input, a quantizer's, or a rate changer's (a gain's triangle already
- *  points the way). By pin ("x,y"). */
-const AUTO_ARROW_TYPES = new Set(['signal_sum', 'signal_multiply', 'quantizer', 'downsample', 'upsample', ...Object.keys(TRANSFER_FUNCTION_TYPES)]);
-
+/** The pins ("x,y") that draw their own arrowhead (AUTO_ARROW_TYPES). */
 function signalInputPins(circuit) {
   const pins = new Set();
   for (const component of circuit.components.values()) {

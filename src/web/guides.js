@@ -202,6 +202,7 @@ export const GUIDES = Object.freeze([
     steps: [
       'Press `i` and insert the blocks, for example **Transfer function H(s)**, **H(z)**, **Gain**, and **Sum junction**.',
       'Connect the blocks with wires. Put an input port on each input and an output port on the output.',
+      'A wire into a ``block`` part gets an arrowhead at the end where you finish the wire. To change it, right-click the wire and click the arrowhead buttons, for example for two directions.',
       'To type the transfer function or the gain of a block, double-click the block. An example is ``1/s``.',
       'To make an input of a sum junction negative, right-click the junction and choose **Input polarity**.',
       'You can also hold the right button on the junction and choose **Signs** in the ring. On a touch screen, hold a finger on it.',
@@ -451,6 +452,7 @@ export const GUIDES = Object.freeze([
           'The AI places each part. The editor does not move the parts or change the routes of the script.',
           'The prompt contains the part types with their pins, the rules of a good drawing, and the commands.',
           'For a block diagram, the prompt tells the AI how to set the coefficient of a gain and the sign of an input.',
+          'For a system diagram, the prompt tells the AI how to set the size and the arrowheads of the blocks.',
           'If the design has parts, the prompt also contains the place of each part, pin, and wire.',
           'The editor tries the script on a copy first. If a command fails, the editor applies nothing and shows the line.',
           'The editor also lists new problems that the Design Check finds in the drawing.',

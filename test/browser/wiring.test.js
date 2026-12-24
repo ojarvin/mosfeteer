@@ -45,6 +45,26 @@ describe('wiring', { skip: browserSkip() }, () => {
     assert.equal(net.paths[0][vertical].x, 400, JSON.stringify(net.paths[0]));
   });
 
+  test('a wire drawn into a block has its arrowhead where it ends, and one undo removes the wire and the arrowhead', async () => {
+    await h.evaluate(`window.__run('clear'); window.__run('add block B1 --at 0 0'); window.__run('add block B2 --at 480 0'); window.__run('add block B3 --at 480 400')`);
+    await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+    const heads = (ref) => h.evaluate(`${h.module('editor-state.js')}.then((m) => { const c = m.editor.circuit; const pin = c.resolveTerm('${ref}'); const n = c.netOfTerminal(pin); return n ? Object.values(n.wireStyles || {}).map((style) => style.arrowhead).filter((value) => value && value !== 'none') : null; })`);
+    await h.key('w');
+    await clickAt(80, 0);
+    await clickAt(400, 0);
+    assert.deepEqual(await heads('B2.left'), ['end']);
+    // A branch: from the pin of a block to the wire.
+    await clickAt(400, 400);
+    await move(240, 0);
+    await h.key('Enter');
+    assert.equal((await heads('B3.left')).length, 2);
+    await h.key('Escape');
+    await h.key('Escape');
+    await h.key('u');
+    assert.deepEqual(await heads('B2.left'), ['end']);
+    assert.equal(await heads('B3.left'), null);
+  });
+
   test('a committed wire has its preview gone at once, is not selected, and draws its own ink in under a mask that then goes', async () => {
     // With motion (the harness reduces it); put back after.
     const motion = (value) => h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });

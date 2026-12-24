@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
-import { BLOCK_DIAGRAM_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
+import { BLOCK_DIAGRAM_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
 import { markedBlock, textFingerprint, withoutFence } from '../src/core/ai-exchange.js';
 import { notesFingerprint } from '../src/core/notes-prompt.js';
 
@@ -193,4 +193,17 @@ test('the example in the prompt draws clean, and each part is on its lists of co
       }
     }
   }
+});
+
+test('the system diagram in the prompt draws clean, with equal gaps, and the next prompt shows its sizes and arrowheads', () => {
+  assert.ok(circuitPrompt(new Circuit(), { request: 'x' }).includes(SYSTEM_DIAGRAM_EXAMPLE));
+  const circuit = new Circuit();
+  run(circuit, ...SYSTEM_DIAGRAM_EXAMPLE.split('\n').filter((line) => !line.startsWith('#')));
+  assert.deepEqual(evaluate(circuit).issues, []);
+  const boxes = ['B1', 'B2', 'B3', 'B4'].map((ref) => circuit.getComponent(ref).bboxWorld());
+  for (let i = 1; i < boxes.length; i += 1) assert.equal(boxes[i].x - boxes[i - 1].x - boxes[i - 1].w, 160);
+  for (const net of circuit.nets.values()) assert.equal(net.paths()[0].length, 2, `${net.id} is one straight line`);
+  const next = circuitPrompt(circuit, { request: 'x' });
+  assert.match(next, /^- B2: block at \(400,0\); size 240 160; caption "Analog\\nfront end"; pins /m);
+  assert.match(next, /; arrowheads into B2\.T\d+$/m);
 });
