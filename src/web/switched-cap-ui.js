@@ -142,7 +142,9 @@ function fillForm() {
     el('option', { value: '', text: 'end of the last phase' }),
     ...states.map((state) => el('option', { value: state.name, text: `end of ${plainTexText(state.name)}` })),
   );
-  readout.value = states.some((state) => state.name === s.readout) ? s.readout : '';
+  // A phase chosen before keeps its place too: Derive reads there.
+  if (s.readout && !states.some((state) => state.name === s.readout)) readout.append(el('option', { value: s.readout, text: `end of ${plainTexText(s.readout)}` }));
+  readout.value = s.readout || '';
   section.querySelector('#sc-sampling').value = s.sampling === 'slot' ? 'slot' : '';
   const card = section.querySelector('.sc-phases');
   if (!phases.ok) {
