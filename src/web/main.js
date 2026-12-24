@@ -7315,14 +7315,17 @@ installCompactLayout();
 installTouchTips();
 installDoubleTaps();
 installScreenKeyboard();
-installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, fit: () => fitSelectionOrAll({ animate: true }), menu: openSelectionMenu, render });
+installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, menu: openSelectionMenu, render });
+document.getElementById('btn-fit').addEventListener('click', () => {
+  canvasEl.focus({ preventScroll: true });
+  fitSelectionOrAll({ animate: true });
+});
 afterRender(() => {
   const ghost = turnableGhost() || !!drag?.modal;
   const selection = copySelectionExists();
   syncTouchBar({
     transform: ghost || (editorIdle() && (multi.size > 0 || selLabels.size > 0)),
     remove: selection && editorIdle(),
-    fit: true,
     menu: editorIdle() && !!selectionMenuPoint(),
     finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
     cancel: selection || !editorIdle(),

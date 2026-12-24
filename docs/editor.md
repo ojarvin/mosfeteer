@@ -297,7 +297,7 @@ redo (`host.fingersTap`); the view waits for `PINCH_SLOP`, so a tap does not
 nudge it. The input is told by each event's `pointerType`, never
 by the device. The touch bar (`src/web/touch-bar.js`) shows after touch or
 pen input and goes after a mouse press; its buttons press the keys (Delete
-and Fit act directly), and Select more stands for a held Shift. In that state
+and More act directly), and Select more stands for a held Shift. In that state
 (`usingTouch`) hints, messages, and placeholders go through
 `src/web/touch-text.js`, which turns clicks into taps and drops the parts
 that name a key, so a new hint is written one time, for the mouse; the
@@ -352,7 +352,7 @@ strip, or the top bar, keeps its listeners, and goes back to its own place
 when the window grows. The touch bar is the selection bar above the dock: it
 shows only its enabled actions and hides when it has none (`data-idle`); its
 More opens the selection's context menu. The top bar keeps the design's
-name, Fit, Undo, Redo, and More; More's `compact-only` proxies stand for
+name, Undo, Redo, and More; More's `compact-only` proxies stand for
 the hidden buttons, and each toolbar menu opens as a floating card that a
 toggle also closes. The dock floats as a glass capsule clear of the screen's edges, low over the home indicator, and `--compact-dock` holds the room from its top edge to the pane's bottom (`--compact-rail`, on its side, from the pane's left edge to its right edge). `--compact-top` and `--compact-dock` hold the bars'
 heights for what sits next to them. Each dock tool shows its name
@@ -469,8 +469,12 @@ the dimming, its return would show.
 
 The status bar's zoom reads a percentage of print size: at 100% a normal
 label shows at the page guide's text size (8 pt with no guide), 96 CSS
-pixels to the inch (`printPxPerUnit`, `src/core/page-guide.js`). A click on
-it opens a menu: Fit (`f`), Zoom to selection (`Shift+F`), 50/100/200/400%,
+pixels to the inch (`printPxPerUnit`, `src/core/page-guide.js`). Fit
+(`#btn-fit`) is a round button at the bottom right of the drawing, where the
+Atlas has its own (`.corner-fit`): the selection, then all of the drawing. In
+the touch layout it is above the dock or beside the panel, on the row of the
+selection bar, and it rises with a sheet. A fit keeps the drawing clear of
+it. A click on the zoom opens a menu: Fit (`f`), Zoom to selection (`Shift+F`), 50/100/200/400%,
 and a field for a typed percentage, kept within the zoom range.
 
 The Sketch tool (`j`, or `:sketch-tool`; `src/web/sketch-ui.js`,

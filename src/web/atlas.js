@@ -3835,7 +3835,7 @@ function onWheel(ev) {
 }
 
 // The tag editor and an empty desk's prompt take their own presses.
-const DESK_CONTROLS = '.atlas-tags, .atlas-empty, .atlas-fit';
+const DESK_CONTROLS = '.atlas-tags, .atlas-empty, #atlas-fit';
 /** A finger or a pen: its presses go to `deskTouch`. */
 const isFinger = (ev) => ev.pointerType === 'touch' || ev.pointerType === 'pen';
 

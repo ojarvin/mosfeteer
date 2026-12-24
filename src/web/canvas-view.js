@@ -323,7 +323,7 @@ export function fitTarget() {
 const FIT_MARGIN = 24;
 
 /** What floats over the canvas and can cover a fitted drawing: the tool
- *  rail, the touch bar, and the open floating windows, as rectangles in pane pixels. */
+ *  rail, the touch bar, the Fit button, and the open floating windows, as rectangles in pane pixels. */
 function paneObstacles(paneRect, floating) {
   const obstacles = [];
   for (const el of floating) {
@@ -372,7 +372,7 @@ export function fittedView(bounds, rects = []) {
   const paneW = paneRect?.width || 1;
   const paneH = paneRect?.height || 1;
   const box = { x: bounds.x, y: bounds.y, w: Math.max(1, bounds.w), h: Math.max(1, bounds.h) };
-  const rail = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane > .mode-toolbar')) : [];
+  const rail = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane > :is(.mode-toolbar, .corner-fit)')) : [];
   const windows = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane .floating-window')) : [];
   // In the touch layout the card of a tutorial is over the top of the drawing.
   const card = paneRect ? paneObstacles(paneRect, document.querySelectorAll(':root[data-layout] .tutorial-card')) : [];

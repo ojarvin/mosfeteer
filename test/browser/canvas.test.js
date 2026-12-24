@@ -417,6 +417,13 @@ describe('canvas editing', { skip: browserSkip() }, () => {
     await h.click('#zoom-menu [data-zoom="fit"]');
     await h.settle();
     assert.equal(await chip(), fitted);
+    // The button at the bottom right does the same.
+    await h.click('#status-zoom');
+    await h.click('#zoom-menu [data-zoom="400"]');
+    await h.settle();
+    await h.click('#btn-fit');
+    await h.until(`document.getElementById('status-zoom').textContent.includes('${fitted}')`);
+    assert.equal(await chip(), fitted);
   });
 
   test('F lets the tool rail float over an empty corner of the drawing, which stays centred', async () => {

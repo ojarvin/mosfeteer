@@ -449,7 +449,7 @@ describe('touch', { skip: browserSkip() }, () => {
 
   test('Fit zooms to the selection, then to all of the drawing, in turn', async () => {
     const fit = async () => {
-      await slowTap(await middle('#touch-fit'));
+      await slowTap(await middle('#btn-fit'));
       await h.runTimers(1000);
       await h.settle();
       return view();
@@ -476,15 +476,15 @@ describe('touch', { skip: browserSkip() }, () => {
       await slowTap(p);
     };
     await slowTap(paper);
-    assert.deepEqual(await bar(), ['touch-select-more', 'touch-fit']);
+    assert.deepEqual(await bar(), ['touch-select-more']);
     await slowTap(await center('RD'));
-    assert.deepEqual(await bar(), ['touch-select-more', 'touch-rotate', 'touch-mirror', 'touch-copy', 'touch-delete', 'touch-menu', 'touch-fit', 'touch-cancel']);
+    assert.deepEqual(await bar(), ['touch-select-more', 'touch-rotate', 'touch-mirror', 'touch-copy', 'touch-delete', 'touch-menu', 'touch-cancel']);
     await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.view.x += 3000; })`);
-    await press('touch-fit');
+    await press('btn-fit');
     await h.runTimers(1000);
     const part = await center('RD');
     assert.ok(part.x > 0 && part.x < 1180, 'Fit shows the selection again');
-    await press('touch-fit'); // all of the drawing, for the taps below
+    await press('btn-fit'); // all of the drawing, for the taps below
     await h.runTimers(1000);
     const rotation = await ed(`c.components.get('RD').transform.rotation`);
     await press('touch-rotate');

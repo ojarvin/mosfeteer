@@ -2186,10 +2186,10 @@ cursor: pointer;
 color: var(--text);
 background: var(--bg-hover);
 }
-:is(.toolbar, .mode-toolbar) {
+:is(.toolbar, .mode-toolbar, .corner-fit) {
 transition: opacity var(--motion) var(--ease-out);
 }
-:root[data-chrome-quiet] :is(.toolbar, .mode-toolbar, .floating-window:not(.docked)):not(:hover) {
+:root[data-chrome-quiet] :is(.toolbar, .mode-toolbar, .corner-fit, .floating-window:not(.docked)):not(:hover) {
 opacity: 0.4;
 transition-duration: var(--motion-slow);
 transition-delay: 60ms;
@@ -5218,7 +5218,7 @@ opacity: 0;
 position: absolute;
 z-index: 5;
 right: 12px;
-bottom: 12px;
+bottom: calc(12px + var(--control-h) + var(--space-4));
 display: grid;
 grid-template-columns: auto 1fr;
 gap: var(--space-2) var(--space-5);
@@ -5925,13 +5925,14 @@ overflow: hidden;
 text-overflow: ellipsis;
 pointer-events: none;
 }
-.atlas-fit {
+.corner-fit {
 position: absolute;
+z-index: 4;
 right: calc(12px + var(--safe-right));
 bottom: calc(12px + var(--safe-bottom));
 border-radius: 50%;
 }
-:root[data-touch] .atlas-fit {
+:root[data-touch] .corner-fit {
 width: var(--touch-h);
 height: var(--touch-h);
 }
@@ -8966,23 +8967,10 @@ flex: 1 1 auto;
 :root[data-layout] .toolbar .file-cluster {
 order: 10;
 }
-:root[data-layout] .toolbar :is(.compact-view-actions, .undo-cluster, .file-cluster) {
+:root[data-layout] .toolbar :is(.undo-cluster, .file-cluster) {
 flex: none;
 gap: 0;
-}
-:root[data-layout] .compact-view-actions .mode-control {
-width: var(--touch-h, 36px);
-height: var(--touch-h, 36px);
-padding: 0;
-justify-content: center;
-gap: 0;
-font-size: 0;
-color: var(--text-dim);
-background: transparent;
-border-color: transparent;
-}
-:root[data-layout] .compact-view-actions .mode-control .button-icon {
-margin: 0;
+min-height: var(--touch-h, 36px);
 }
 :root[data-layout] .mode-group.mode-toolbar {
 top: auto;
@@ -9047,6 +9035,18 @@ border-radius: var(--radius-pill);
 :root[data-layout] .touch-bar .mode-control:disabled,
 :root[data-layout] .touch-bar .mode-separator {
 display: none;
+}
+:root[data-layout] {
+--fit-room: calc(var(--touch-h, 36px) + var(--float-gap));
+--bar-inset: calc(var(--space-2) + 1px);
+}
+:root[data-layout] #btn-fit {
+right: var(--float-inset);
+bottom: calc(var(--float-bottom) + var(--compact-sheet, 0px) + var(--bar-inset));
+}
+:root[data-orientation="portrait"] .touch-bar {
+left: calc((100% - var(--fit-room)) / 2);
+max-width: calc(100% - var(--fit-room) - 2 * var(--float-inset));
 }
 :root[data-layout] .rail-flyout {
 left: var(--float-inset) !important;
@@ -9365,9 +9365,13 @@ justify-content: center;
 padding: var(--space-3) var(--space-2);
 }
 :root[data-orientation="landscape"] .touch-bar {
-left: calc(var(--compact-rail, 0px) + (100% - var(--compact-rail, 0px) - var(--compact-side, 0px) - var(--edge-right)) / 2);
+left: calc(var(--compact-rail, 0px) + (100% - var(--compact-rail, 0px) - var(--compact-side, 0px) - var(--edge-right) - var(--fit-room)) / 2);
 bottom: var(--float-gap);
-max-width: calc(100% - var(--compact-rail, 0px) - var(--compact-side, 0px) - var(--edge-right) - 3 * var(--float-gap));
+max-width: calc(100% - var(--compact-rail, 0px) - var(--compact-side, 0px) - var(--edge-right) - var(--fit-room) - 3 * var(--float-gap));
+}
+:root[data-orientation="landscape"] #btn-fit {
+right: calc(var(--edge-right) + var(--compact-side, 0px) + var(--float-gap));
+bottom: calc(var(--float-gap) + var(--bar-inset));
 }
 :root[data-orientation="landscape"] .rail-flyout {
 left: calc(var(--compact-rail, 0px) + var(--float-gap)) !important;
@@ -9593,6 +9597,14 @@ height: max(4rem, calc(100dvh - 19rem));
 @media (min-width: 700px) {
 :root[data-orientation="portrait"] {
 --float-inset: max(var(--space-6), calc((100% - 600px) / 2));
+}
+:root[data-orientation="portrait"] #btn-fit {
+right: var(--space-6);
+bottom: max(var(--space-6), var(--safe-bottom));
+}
+:root[data-orientation="portrait"] .touch-bar {
+left: 50%;
+max-width: calc(100% - 2 * var(--float-inset));
 }
 :root[data-orientation="portrait"] .mode-group.mode-toolbar {
 left: max(var(--space-6), calc((100% - 480px) / 2));

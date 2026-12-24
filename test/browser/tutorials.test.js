@@ -173,7 +173,7 @@ describe('the tutorials on a phone', { skip: browserSkip() }, () => {
     await drag({ x: spot.x + 30, y: spot.y + 100 }, { x: spot.x, y: spot.y + 80 });
     await heading('Place the input pair');
     await id('btn-mode-select');
-    await id('touch-fit');
+    await id('btn-fit');
     const card = await box('#tutorial-card');
     const dock = await box('.mode-group.mode-toolbar');
     for (const [x, y] of [[-240, 0], [240, 0], [-240, -320], [240, 320]]) {

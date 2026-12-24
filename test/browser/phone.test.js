@@ -73,7 +73,6 @@ test('a phone gets the top bar, the dock at the bottom, and the tools strip', as
     for (const sel of ['#btn-mode-select', '#btn-rail-tools', '#btn-rail-annotate']) assert.ok(await shown(sel), sel);
     // The controls without a slot are in the tools strip.
     assert.equal(await h.evaluate(`document.getElementById('tools-flyout').contains(document.getElementById('btn-mode-align'))`), true);
-    assert.equal(await h.evaluate(`document.getElementById('compact-view-actions').contains(document.getElementById('touch-fit'))`), true);
     await tap('#btn-rail-tools');
     assert.equal(await h.evaluate(`document.getElementById('tools-flyout').hidden`), false);
     const strip = await mid('#tools-flyout');
@@ -158,7 +157,7 @@ test('a computer\'s wide window puts each moved control back in its own place', 
   try {
     await phone(h);
     await h.open('amp');
-    const homes = `(() => ['btn-mode-align', 'btn-mode-net-label', 'touch-fit', 'touch-select-more'].map((id) => document.getElementById(id).parentElement.id || document.getElementById(id).parentElement.className))()`;
+    const homes = `(() => ['btn-mode-align', 'btn-mode-net-label', 'touch-select-more'].map((id) => document.getElementById(id).parentElement.id || document.getElementById(id).parentElement.className))()`;
     await computer(h);
     const wide = await h.evaluate(homes);
     assert.equal(await h.evaluate(`document.documentElement.hasAttribute('data-layout')`), false);
@@ -1291,6 +1290,41 @@ test('the phone dialogs keep their rows, their headings, and their width', async
     await h.until(`!!document.querySelector('.atlas-list-sort')?.offsetParent`);
     assert.ok(await h.evaluate(`[...document.querySelectorAll('.atlas-list-sort')].every((b) => parseFloat(getComputedStyle(b).fontSize) >= 9)`), 'the list shows its sort headings');
     assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('Fit is at the bottom right, clear of the dock, the selection bar, and a window', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    await helpers(h).tapAt({ x: 200, y: 100 });
+    for (const size of [PHONE, { width: 320, height: 568 }, { width: 844, height: 390 }, { width: 820, height: 1180 }]) {
+      await phone(h, size);
+      await h.evaluate(`${h.module('main.js')}.then((m) => { m.setSelection(['M1']); m.render(); })`);
+      for (const windowOpen of [false, true]) {
+        if (windowOpen) await h.evaluate(`document.getElementById('btn-window-calculator').click()`);
+        await h.settle();
+        const where = `${size.width} by ${size.height}, ${windowOpen ? 'a window' : 'no window'}`;
+        const { fit, others, top } = await h.evaluate(`(() => {
+          const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+          const fit = document.getElementById('btn-fit');
+          const r = box(fit);
+          return {
+            fit: r,
+            others: [...document.querySelectorAll('.canvas-pane > :is(.mode-toolbar, .floating-window)')].filter((el) => el.offsetWidth).map((el) => ({ name: el.id || el.className, ...box(el) })),
+            top: document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest('button') === fit,
+          };
+        })()`);
+        assert.ok(top, `${where}: a tap gets to Fit`);
+        assert.equal(others.length, windowOpen ? 3 : 2, where);
+        for (const o of others) assert.ok(fit.right <= o.left || fit.left >= o.right || fit.bottom <= o.top || fit.top >= o.bottom, `${where}: clear of ${o.name}`);
+        if (!windowOpen) assert.ok(size.width - fit.right <= 20 && size.height - fit.bottom <= 90, `${where}: in the corner`);
+        if (windowOpen) await h.evaluate(`document.getElementById('btn-window-calculator').click()`);
+      }
+    }
   } finally {
     await h.stop();
   }

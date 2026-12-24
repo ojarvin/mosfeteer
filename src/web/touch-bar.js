@@ -2,7 +2,7 @@
  * The touch bar, at the bottom of the drawing: the actions that a finger or
  * a pen has no keys for. It shows after touch or pen input, and goes after a
  * press with the mouse. Most of its buttons press the keys, so each action is
- * the key's own in each tool. Delete and Fit act directly (`run`): they work
+ * the key's own in each tool. Delete and More act directly (`run`): they work
  * in each tool. Select more has no key: it stands for a held Shift.
  * The controls are larger (`data-touch` on the page, style.css) when it shows.
  */
@@ -23,7 +23,6 @@ const ACTION_BUTTONS = [
   ['touch-wire-corner', 'wireCorner', { key: '/' }],
   ['touch-wire-back', 'wireBack', { key: 'Backspace' }],
   ['touch-clear-highlights', 'clearHighlights', { key: '8' }],
-  ['touch-fit', 'fit', null, 'fit'],
   ['touch-finish', 'finish', { key: 'Enter' }],
   ['touch-cancel', 'cancel', { key: 'Escape' }],
 ].map(([id, can, key, run]) => ({ el: document.getElementById(id), can, key, run }));
@@ -84,18 +83,17 @@ export function syncTouchBar(can) {
   for (const button of ACTION_BUTTONS) {
     const off = !can[button.can] && !(button.can === 'cancel' && selectMore);
     if (button.el.disabled !== off) button.el.disabled = off;
-    if (!off && button.can !== 'fit') busy = true;
+    if (!off) busy = true;
   }
   // The small-screen layout shows the bar only when it has an action for the
   // selection or for the tool in hand (style.css).
   barEl.toggleAttribute('data-idle', !busy);
 }
 
-/** `remove()` deletes the selection, `fit()` fits the view to the
- *  selection or to all of the drawing, `menu()` opens the menu of the
+/** `remove()` deletes the selection, `menu()` opens the menu of the
  *  selection, and `render()` draws the editor again. */
-export function installTouchBar({ remove, fit, menu, render }) {
-  const actions = { remove, fit, menu };
+export function installTouchBar({ remove, menu, render }) {
+  const actions = { remove, menu };
   if (!barEl) return;
   // A list lights the entry that Enter picks only after a key: a finger
   // picks with a tap (data-keys, style.css). The keys that the bar's buttons

@@ -104,7 +104,6 @@
       </div>
     </div>
 
-    <div id="compact-view-actions" class="toolbar-cluster compact-view-actions compact-only editor-only" role="group" aria-label="View"></div>
     <div class="toolbar-cluster undo-cluster editor-only" role="group" aria-label="Undo and redo">
       <button id="btn-undo" type="button" class="icon-button" data-icon="undo" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>Undo</button>
       <button id="btn-redo" type="button" class="icon-button" data-icon="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>Redo</button>
@@ -363,7 +362,7 @@
     <div id="atlas-overlays" class="atlas-overlays" aria-hidden="true"></div>
     <svg class="atlas-zoom-layer" aria-hidden="true"><rect id="atlas-zoom-box" opacity="0.12" stroke-width="1.4" stroke-dasharray="5 4" display="none"/></svg>
     <p id="atlas-hint" class="atlas-hint glass" data-atlas-edge="bottom">Drag or scroll to move · Right-drag to zoom to a box · Click to select · Double-click or Enter to open · Z to zoom to it · F to see all · Esc to clear the selection · Shift+Backspace to go back</p>
-    <button id="atlas-fit" type="button" class="icon-button atlas-fit glass" data-atlas-edge="bottom" data-icon="fit" title="See all designs (f)" aria-label="See all designs"></button>
+    <button id="atlas-fit" type="button" class="icon-button corner-fit glass" data-atlas-edge="bottom" data-icon="fit" title="See all designs (f)" aria-label="See all designs"></button>
   </section>
   <div id="presenter" class="presenter" tabindex="-1" role="dialog" aria-label="Presenting beats" hidden>
     <div id="presenter-stage" class="presenter-stage"></div>
@@ -413,10 +412,10 @@
         <button id="touch-wire-back" type="button" class="mode-control tool-action" data-icon="undo" title="Remove the last point (Backspace)" aria-label="Remove the last point of the wire" disabled>Remove the last point</button>
         <button id="touch-clear-highlights" type="button" class="mode-control tool-action" data-icon="highlight-off" title="Remove all highlights (8)" aria-label="Remove all highlights" disabled>Remove all highlights</button>
         <span class="mode-separator" role="separator" aria-hidden="true"></span>
-        <button id="touch-fit" type="button" class="mode-control" data-icon="fit" title="Fit the selection, or the drawing (Shift+F)" aria-label="Fit the selection or the drawing">Fit</button>
         <button id="touch-finish" type="button" class="mode-control" data-icon="check" title="Finish (Enter)" aria-label="Finish" disabled>Finish</button>
         <button id="touch-cancel" type="button" class="mode-control" data-icon="x-circle" title="Cancel (Esc)" aria-label="Cancel" disabled>Cancel</button>
       </div>
+      <button id="btn-fit" type="button" class="icon-button corner-fit glass" data-editor-edge="bottom" data-icon="fit" title="Fit the selection, or the drawing (Shift+F)" aria-label="Fit the selection or the drawing"></button>
       <div id="wire-flyout" class="rail-flyout glass" data-editor-edge="left" role="group" aria-label="Wire shape" hidden>
         <button id="btn-route-orthogonal" class="mode-control" data-icon="wire" data-route-mode="orthogonal" aria-pressed="false" title="Orthogonal (F3)" aria-label="Orthogonal wire">Orthogonal <kbd>F3</kbd></button>
         <button id="btn-route-diagonal" class="mode-control" data-icon="wire-diagonal" data-route-mode="diagonal" aria-pressed="false" title="Diagonal (F3)" aria-label="Diagonal wire">Diagonal <kbd>F3</kbd></button>

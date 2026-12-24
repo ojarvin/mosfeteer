@@ -34,7 +34,6 @@ const COMPACT_PLACES = [
   ['btn-mode-sketch', 'tools-flyout'],
   ['touch-select-more', 'tools-flyout'],
   ['btn-mode-net-label', 'rail-flyout', true],
-  ['touch-fit', 'compact-view-actions'],
 ];
 
 const query = globalThis.matchMedia?.(COMPACT_QUERY) || null;

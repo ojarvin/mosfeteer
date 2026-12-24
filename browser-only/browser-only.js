@@ -55606,7 +55606,7 @@ clearTimeout(state.wheelSettle);
 state.wheelSettle = setTimeout(requestDraw, WHEEL_SETTLE_MS + 10);
 zoomAbout(Math.pow(ev.ctrlKey && editor.scrollScheme === 'trackpad' ? 1.01 : 1.0016, ev.deltaY * unit), ev.clientX, ev.clientY);
 }
-const DESK_CONTROLS = '.atlas-tags, .atlas-empty, .atlas-fit';
+const DESK_CONTROLS = '.atlas-tags, .atlas-empty, #atlas-fit';
 const isFinger = (ev) => ev.pointerType === 'touch' || ev.pointerType === 'pen';
 function onPointerDown(ev) {
 if (!state || isFinger(ev) || ev.target.closest?.(DESK_CONTROLS)) return;
@@ -58842,7 +58842,7 @@ const paneRect = document.querySelector('.canvas-pane')?.getBoundingClientRect()
 const paneW = paneRect?.width || 1;
 const paneH = paneRect?.height || 1;
 const box = { x: bounds.x, y: bounds.y, w: Math.max(1, bounds.w), h: Math.max(1, bounds.h) };
-const rail = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane > .mode-toolbar')) : [];
+const rail = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane > :is(.mode-toolbar, .corner-fit)')) : [];
 const windows = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane .floating-window')) : [];
 const card = paneRect ? paneObstacles(paneRect, document.querySelectorAll(':root[data-layout] .tutorial-card')) : [];
 const place = (over) => fitPlacement(paneW, paneH, [...safeStrips(paneW, paneH), ...rail, ...over], box, rects, FIT_MARGIN, { centred: !over.length });
@@ -60002,7 +60002,6 @@ const COMPACT_PLACES = [
 ['btn-mode-sketch', 'tools-flyout'],
 ['touch-select-more', 'tools-flyout'],
 ['btn-mode-net-label', 'rail-flyout', true],
-['touch-fit', 'compact-view-actions'],
 ];
 const query = globalThis.matchMedia?.(COMPACT_QUERY) || null;
 const landscapeQuery = globalThis.matchMedia?.('(orientation: landscape)') || null;
@@ -68332,7 +68331,7 @@ steps: [
 'To select many objects with one finger, tap **Tools** and then **Select more**. Then tap the objects, or drag a box. Tap **Select more** again to stop.',
 'To remove all net highlights, tap **Tools** and **Highlight**. Then tap **Remove all highlights** in the touch bar.',
 'To take back a change, tap the drawing with two fingers, or tap **Undo** in the toolbar. To do it again, tap with three fingers.',
-'To see all of the drawing, tap **Fit** in the toolbar.',
+'To see all of the drawing, tap **Fit** at the bottom right.',
 'To zoom to the objects that you selected, tap **Fit**. Tap it again to see all of the drawing.',
 'To make a subscript or a superscript, tap **x₂** or **x²** next to the text field and type. Tap it again to go back to normal text. If you select text first, the button changes that text.',
 'To use a different wire shape or annotation, tap the tool and then tap it again. You can also hold the tool. Tap a different place to close the list.',
@@ -79188,14 +79187,17 @@ installCompactLayout();
 installTouchTips();
 installDoubleTaps();
 installScreenKeyboard();
-installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, fit: () => fitSelectionOrAll({ animate: true }), menu: openSelectionMenu, render });
+installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, menu: openSelectionMenu, render });
+document.getElementById('btn-fit').addEventListener('click', () => {
+canvasEl.focus({ preventScroll: true });
+fitSelectionOrAll({ animate: true });
+});
 afterRender(() => {
 const ghost = turnableGhost() || !!drag?.modal;
 const selection = copySelectionExists();
 syncTouchBar({
 transform: ghost || (editorIdle() && (multi.size > 0 || selLabels.size > 0)),
 remove: selection && editorIdle(),
-fit: true,
 menu: editorIdle() && !!selectionMenuPoint(),
 finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
 cancel: selection || !editorIdle(),
@@ -95220,7 +95222,6 @@ const ACTION_BUTTONS = [
 ['touch-wire-corner', 'wireCorner', { key: '/' }],
 ['touch-wire-back', 'wireBack', { key: 'Backspace' }],
 ['touch-clear-highlights', 'clearHighlights', { key: '8' }],
-['touch-fit', 'fit', null, 'fit'],
 ['touch-finish', 'finish', { key: 'Enter' }],
 ['touch-cancel', 'cancel', { key: 'Escape' }],
 ].map(([id, can, key, run]) => ({ el: document.getElementById(id), can, key, run }));
@@ -95257,12 +95258,12 @@ let busy = false;
 for (const button of ACTION_BUTTONS) {
 const off = !can[button.can] && !(button.can === 'cancel' && selectMore);
 if (button.el.disabled !== off) button.el.disabled = off;
-if (!off && button.can !== 'fit') busy = true;
+if (!off) busy = true;
 }
 barEl.toggleAttribute('data-idle', !busy);
 }
-function installTouchBar({ remove, fit, menu, render }) {
-const actions = { remove, fit, menu };
+function installTouchBar({ remove, menu, render }) {
+const actions = { remove, menu };
 if (!barEl) return;
 const root = document.documentElement;
 window.addEventListener('keydown', (ev) => { if (ev.isTrusted) root.setAttribute('data-keys', ''); }, true);
