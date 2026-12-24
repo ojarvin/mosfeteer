@@ -58,6 +58,14 @@ let imageCopyInFlight = false;
 const PDF_FALLBACK_PNG_SCALE = 3;
 // ...but no side longer than this, which a whole Atlas sheet can pass.
 const PDF_FALLBACK_MAX_PX = 4096;
+// A browser makes no canvas much larger than this on each side.
+const CANVAS_MAX_PX = 16000;
+
+/** The image a PDF of `svg` falls back to, no side longer than `maxPx`. */
+function pdfFallbackPng(svg, maxPx = CANVAS_MAX_PX) {
+  const { width, height } = svgPixelSize(svg);
+  return svgToPngDataUrl(svg, Math.min(PDF_FALLBACK_PNG_SCALE, maxPx / Math.max(width, height)));
+}
 
 // What the document's export writes: the drawing, or the report.
 let exportContent = 'drawing';
@@ -213,13 +221,13 @@ async function runExport({ dir, name, formats, grid = false, dark = false, sketc
       if (!job.formats.length) continue;
       const request = { dir, name: job.name, formats: job.formats, svg };
       if (job.formats.includes('png')) request.png = await svgToPngDataUrl(svg, exportPngScale(pngDpi), { dpi: pngDpi });
-      if (job.formats.includes('pdf')) request.pdfPng = await svgToPngDataUrl(svg, PDF_FALLBACK_PNG_SCALE);
+      if (job.formats.includes('pdf')) request.pdfPng = await pdfFallbackPng(svg);
       if (!await write(request)) return;
     }
     // Each beat: one PDF, a page per beat, for presenting or handing out.
     if (onePdf) {
       const pdfPngPages = [];
-      for (const page of pages) pdfPngPages.push(await svgToPngDataUrl(page, PDF_FALLBACK_PNG_SCALE));
+      for (const page of pages) pdfPngPages.push(await pdfFallbackPng(page));
       if (!await write({ dir, name, formats: ['pdf'], svg: pages[0], pdfPages: pages, pdfPngPages })) return;
     }
     if (paths.length) logLine(`Exported ${fileNames(paths)} to ${displayPath(folder)}.`);
@@ -399,10 +407,7 @@ async function runAtlasExport({ dir, name, formats, grid = false, dark = false, 
       return;
     }
     const request = { dir, name, formats, svg };
-    if (formats.includes('pdf')) {
-      const { width, height } = svgPixelSize(svg);
-      request.pdfPng = await svgToPngDataUrl(svg, Math.min(PDF_FALLBACK_PNG_SCALE, PDF_FALLBACK_MAX_PX / Math.max(width, height)));
-    }
+    if (formats.includes('pdf')) request.pdfPng = await pdfFallbackPng(svg, PDF_FALLBACK_MAX_PX);
     const result = await writeExportFiles(request, { prepared });
     if (!result) {
       report('Export canceled.');
