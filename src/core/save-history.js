@@ -209,7 +209,8 @@ export function applyPatch(a, patch) {
   const out = [];
   let at = 0;
   for (const op of patch) {
-    if (Array.isArray(op)) out.push(...op);
+    // One push for each line: a data plot can have more lines than a call takes arguments.
+    if (Array.isArray(op)) for (const line of op) out.push(line);
     else if (op > 0) {
       if (at + op > a.length) throw new Error('patch runs past the text');
       for (let i = 0; i < op; i++) out.push(a[at + i]);

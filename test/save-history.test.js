@@ -54,6 +54,20 @@ test('a change past the edit limit is one replacement of the changed lines', () 
   assert.deepEqual(applyPatch(a, diffLines(a, moved)), moved);
 });
 
+test('a design whose large data plot is removed keeps its save points and checkpoints', () => {
+  // A plot can keep 160000 points, four lines each in a save point's text.
+  const csv = `x,a\n${Array.from({ length: 40000 }, (_, i) => `${i},${i % 7}`).join('\n')}`;
+  const circuit = loadDocument(design());
+  let disk = write(null, circuit.toJSON(), { savePoint: true });
+  disk.history = checkpointHistory(disk.history, historyText(disk), { name: 'first' }).history;
+  const plot = runCommand(circuit, 'annotation dataplot a.csv', { readDataFile: () => csv }).text.split(' ').pop();
+  disk = write(disk, { ...circuit.toJSON(), history: disk.history }, { savePoint: true });
+  runCommand(circuit, `annotation rm ${plot}`);
+  runCommand(circuit, 'add resistor R1 --at 800 0');
+  disk = write(disk, { ...circuit.toJSON(), history: disk.history }, { savePoint: true });
+  assert.deepEqual(entries(disk).map((entry) => entry.name), [undefined, undefined, 'first']);
+});
+
 test('what a save point keeps leaves out history, windows, names, and tags, but keeps measured math', () => {
   const plain = design();
   const state = { ...plain, tags: ['ota'], names: ['amp'], windows: { calculator: { history: [{ input: '1', result: '1' }] } }, history: { base: 'x', entries: [] } };
