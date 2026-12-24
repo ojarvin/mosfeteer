@@ -45,8 +45,7 @@ export function layoutAtlas(items, { aspect = 1.6, gap = ATLAS_GAP, caption = AT
   const stretch = Math.sqrt(aspect);
   const placed = []; // slots: design plus caption band
   const distance2 = (x, y, w, h, to) => ((x + w / 2 - to.x) / stretch) ** 2 + ((y + h / 2 - to.y) * stretch) ** 2;
-  const center = (slot) => ({ x: slot.x + slot.w / 2, y: slot.y + slot.h / 2 });
-  const free = (x, y, w, h) => placed.every((p) =>
+  const free = (x, y, w, h, near = placed) => near.every((p) =>
     x >= p.x + p.w + gap || p.x >= x + w + gap || y >= p.y + p.h + gap || p.y >= y + h + gap);
   const slotOf = (item) => ({ w: item.w, h: item.h + caption });
   // Where a design wants to be: its old spot, else the middle.
@@ -84,16 +83,22 @@ export function layoutAtlas(items, { aspect = 1.6, gap = ATLAS_GAP, caption = AT
       continue;
     }
     const target = home(item, w, h);
-    const mates = placed.map((slot) => [slot, affinity(item.id, slot.id)]).filter(([, a]) => a >= RELATED);
-    const pull = mates.reduce((sum, [, a]) => sum + a, 0);
-    const strongest = Math.max(0, ...mates.map(([, a]) => a));
+    const mates = placed.map((slot) => ({ x: slot.x + slot.w / 2, y: slot.y + slot.h / 2, a: affinity(item.id, slot.id) })).filter(({ a }) => a >= RELATED);
+    const pull = mates.reduce((sum, { a }) => sum + a, 0);
+    const strongest = Math.max(0, ...mates.map(({ a }) => a));
     // Near its old spot (or the middle), and nearer still to the designs it
     // is related to, the closer the kin the harder the pull.
     const cost = (x, y) => distance2(x, y, w, h, target)
-      + (pull ? 4 * strongest * mates.reduce((sum, [slot, a]) => sum + a * distance2(x, y, w, h, center(slot)), 0) / pull : 0);
+      + (pull ? 4 * strongest * mates.reduce((sum, mate) => sum + mate.a * distance2(x, y, w, h, mate), 0) / pull : 0);
     // Spots touching a placed slot on one side. They line up with an edge of a
-    // slot nearby (or centered on the one it touches).
-    const candidates = [];
+    // slot nearby (or centered on the one it touches). Most are taken: only
+    // the cost of a free one is counted. Equal costs go by place.
+    let best = null;
+    const consider = (x, y, near) => {
+      if (!free(x, y, w, h, near) || !free(x, y, w, h)) return;
+      const at = cost(x, y);
+      if (!best || (at - best.cost || x - best.x || y - best.y) < 0) best = { cost: at, x, y };
+    };
     for (const p of placed) {
       const near = placed.filter((q) => q.x < p.x + p.w + 2 * gap + w && p.x < q.x + q.w + 2 * gap + w &&
         q.y < p.y + p.h + 2 * gap + h && p.y < q.y + q.h + 2 * gap + h);
@@ -105,16 +110,14 @@ export function layoutAtlas(items, { aspect = 1.6, gap = ATLAS_GAP, caption = AT
       }
       for (const y of ys) {
         if (y + h + gap < p.y || y > p.y + p.h + gap) continue;
-        for (const x of [p.x + p.w + gap, p.x - gap - w]) candidates.push([cost(x, y), x, y]);
+        for (const x of [p.x + p.w + gap, p.x - gap - w]) consider(x, y, near);
       }
       for (const x of xs) {
         if (x + w + gap < p.x || x > p.x + p.w + gap) continue;
-        for (const y of [p.y + p.h + gap, p.y - gap - h]) candidates.push([cost(x, y), x, y]);
+        for (const y of [p.y + p.h + gap, p.y - gap - h]) consider(x, y, near);
       }
     }
-    candidates.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
-    const spot = candidates.find(([, x, y]) => free(x, y, w, h));
-    placed.push({ id: item.id, x: spot[1], y: spot[2], w, h });
+    placed.push({ id: item.id, x: best.x, y: best.y, w, h });
   }
   // Each design, nearest the middle first, slides toward the middle when it
   // can, so the gaps a design that shrank, moved, or went leaves behind close
@@ -187,18 +190,20 @@ function neighborhoodOrder(items, affinity) {
   const area = (group) => group.reduce((sum, item) => sum + item.w * item.h, 0);
   const order = [];
   for (const group of [...groups.values()].sort((a, b) => area(b) - area(a))) {
-    const rest = [...group];
-    const done = [rest.shift()];
+    // `score`: how related each one left is to the nearest kin already placed.
+    const rest = group.map((item) => ({ item, score: -1 }));
+    let last = rest.shift().item;
+    order.push(last);
     while (rest.length) {
       let best = 0;
       let bestScore = -1;
-      rest.forEach((item, index) => {
-        const score = Math.max(...done.map((other) => affinity(item.id, other.id)));
-        if (score > bestScore + 1e-9) { best = index; bestScore = score; }
+      rest.forEach((entry, index) => {
+        entry.score = Math.max(entry.score, affinity(entry.item.id, last.id));
+        if (entry.score > bestScore + 1e-9) { best = index; bestScore = entry.score; }
       });
-      done.push(...rest.splice(best, 1));
+      last = rest.splice(best, 1)[0].item;
+      order.push(last);
     }
-    order.push(...done);
   }
   return order;
 }
