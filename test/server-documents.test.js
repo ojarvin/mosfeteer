@@ -650,3 +650,22 @@ serverTest('a link that goes round in a circle does not hide the other designs, 
   assert.equal((await app.request('/api/document', { method: 'PUT', body: { path: app.file('private'), state, overwrite: true } })).status, 200);
   assert.equal((await stat(app.file('private'))).mode & 0o777, 0o600);
 });
+
+serverTest('a workspace folder that cannot be reached does not stop the start: its disk can be out', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'mosfeteer-away-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  // A folder in a file cannot be made, as one on a removed disk cannot be.
+  await writeFile(join(root, 'disk'), '');
+  await mkdir(join(root, 'data'));
+  const away = join(root, 'disk', 'Schematics');
+  await writeFile(join(root, 'data', 'settings.json'), JSON.stringify({ workspace: away, recent: [] }));
+  const lines = [];
+  const app = await startApp({ port: 0, dataRoot: join(root, 'data'), log: (line) => lines.push(line) });
+  t.after(() => app.close());
+  assert.match(lines.join('\n'), /cannot open the workspace folder/i);
+  const info = await (await fetch(`${app.url}api/workspace`)).json();
+  assert.equal(info.workspace, away);
+  assert.deepEqual(info.documents, []);
+  // A folder asked for by name must be there.
+  await assert.rejects(startApp({ port: 0, dataRoot: join(root, 'other'), workspace: away }), { code: 'ENOTDIR' });
+});

@@ -249,6 +249,21 @@ test('a save over a newer file asks also after the Atlas read that file', async 
   assert.match(home.files.get('amp.json').text, /mine/);
 });
 
+test('a save for an existing file only does not bring back a deleted one', async () => {
+  const disk = fakeDisk();
+  const folder = disk.folder('designs', { 'amp.json': json(drawing()) });
+  const adapter = createBrowserPersistenceAdapter({ storage: null, windowImpl: { showDirectoryPicker: async () => folder }, handleStore: null });
+  await adapter.pickFile({ mode: 'folder' });
+  await adapter.workspace();
+  const path = 'browser://designs/amp.json';
+  await adapter.save({ path }, drawing(), { overwrite: true, existing: true });
+  folder.files.delete('amp.json');
+  await assert.rejects(adapter.save({ path }, drawing(), { overwrite: true, existing: true }), { status: 404 });
+  assert.equal(folder.files.size, 0);
+  await adapter.save({ path }, drawing(), { overwrite: true });
+  assert.equal(folder.files.size, 1);
+});
+
 test('a folder is the workspace: listed, saved into, and deleted from in place', async () => {
   const disk = fakeDisk();
   const designs = disk.folder('designs', {

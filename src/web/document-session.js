@@ -747,9 +747,10 @@ async function writeWindowState() {
   try {
     editor.syncGeneration += 1;
     const sent = JSON.parse(text);
-    // Never over a file changed after that: the windows' state waits for the
-    // reload or the next save (a refusal lands in the catch below).
-    const data = await persistence.save({ path }, sent, { overwrite: true, historyBase, baseRevision: editor.lastSeenRevision });
+    // Never over a file changed after that, and never in place of a deleted
+    // one: the windows' state waits for the reload or the next save (a refusal
+    // lands in the catch below).
+    const data = await persistence.save({ path }, sent, { overwrite: true, existing: true, historyBase, baseRevision: editor.lastSeenRevision });
     if (path !== editor.currentDocumentPath) return;
     adoptWrittenHistory(sent, data);
     editor.lastSavedSnapshot = text;
@@ -783,7 +784,7 @@ async function writeDiscardedWindowState() {
   }
   try {
     editor.syncGeneration += 1;
-    await persistence.save({ path }, saved, { overwrite: true, historyBase, baseRevision: editor.lastSeenRevision });
+    await persistence.save({ path }, saved, { overwrite: true, existing: true, historyBase, baseRevision: editor.lastSeenRevision });
   } catch { /* the windows' state is lost with the edits, or the file changed since */ } finally {
     editor.syncGeneration += 1;
   }
@@ -1196,7 +1197,7 @@ async function writeRenamedDesign(oldPath, name, { dir = null } = {}) {
     carryDeskPlace(oldPath, data.path);
     await refreshCircuitList();
     logLine(`Renamed ${displayPath(oldPath)} to ${displayPath(data.path)}.`);
-    await relinkWorkspace(oldName, data.name, data.path);
+    await relinkWorkspace(oldName, data.name, data.path, data.dir);
     return data;
   } catch (err) {
     if (err.code === 'canceled') logLine('Rename canceled.');
@@ -1227,19 +1228,21 @@ function relinkOpenDesign(from, to, loaded, data) {
   render();
 }
 
-/** A design renamed from `from` to `to`: each other known document whose
- *  parts link to `from` is saved linking to `to`, unless another design is
- *  still called `from` (the links then still find one). */
-async function relinkWorkspace(from, to, renamedPath) {
+/** A design in folder `dir` renamed from `from` to `to`: each other known
+ *  document whose parts link to `from` is saved linking to `to`. A link goes
+ *  to the design beside its document first (hierarchy.js linkedDocument), so
+ *  a document keeps its links when its own folder has a `from`. */
+async function relinkWorkspace(from, to, renamedPath, dir) {
   const known = [...(editor.workspaceState?.documents || []), ...(editor.workspaceState?.recent || [])]
     .filter((doc) => (doc.kind === 'circuit' || !doc.kind) && !doc.missing && !doc.locked);
-  if (known.some((doc) => doc.name === from && doc.path !== renamedPath)) return;
+  const beside = async (doc) => known.some((other) => other.name === from && other.path !== renamedPath && other.dir === doc.dir)
+    || (!!doc.dir && doc.dir !== dir && (await persistence.browse(doc.dir)).entries.some((entry) => entry.type === 'document' && entry.name === from));
   const relinked = [];
   for (const doc of known) {
-    if (doc.path === renamedPath || relinked.includes(doc.name)) continue;
+    if (doc.path === renamedPath) continue;
     try {
       const loaded = await persistence.load(doc.path);
-      if (!relinkDocumentState(loaded.state, from, to)) continue;
+      if (!relinkDocumentState(loaded.state, from, to) || await beside(doc)) continue;
       const data = await persistence.save({ path: doc.path }, loaded.state, { overwrite: true, force: true });
       if (doc.path === editor.currentDocumentPath) relinkOpenDesign(from, to, loaded, data);
       relinked.push(doc.name);

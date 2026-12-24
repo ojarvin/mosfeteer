@@ -7,6 +7,8 @@ import { existsSync, readFileSync, readdirSync, statSync, utimesSync, writeFileS
 import { join } from 'node:path';
 import { start, browserSkip } from './harness.js';
 import { amplifier, withBeats } from './fixtures.js';
+import { addBeat } from '../../src/core/beats.js';
+import { Circuit } from '../../src/core/model.js';
 import { normalizePageGuide, pageGuideWidth } from '../../src/core/page-guide.js';
 
 /** The pixels per inch a PNG data URL declares (its pHYs chunk). */
@@ -16,6 +18,7 @@ function pngDpi(dataUrl) {
   if (at < 0) return null;
   return Math.round(bytes.readUInt32BE(at + 4) * 0.0254);
 }
+let h;
 /** The files in `dir` starting with `prefix`, once `count` of them are written. */
 async function writtenFiles(dir, prefix, count) {
   for (let i = 0; i < 300; i++) {
@@ -27,12 +30,20 @@ async function writtenFiles(dir, prefix, count) {
 }
 const pngWidth = (dataUrl) => Buffer.from(dataUrl.split(',')[1], 'base64').readUInt32BE(16);
 
+/** A drawing of 250 by 250 cells, with two beats. */
+function huge() {
+  const circuit = new Circuit();
+  for (const [x, y] of [[0, 0], [10000, 10000]]) circuit.addComponent('resistor', { x, y });
+  addBeat(circuit);
+  addBeat(circuit);
+  return circuit.toJSON();
+}
+
 describe('documents and sessions', { skip: browserSkip() }, () => {
-  let h;
   /** The editor's live sync, run to its end: one already under way, then a
    *  fresh one. Whatever it does with a change on disk, it has done. */
   const synced = () => h.evaluate(`${h.module('document-session.js')}.then(async (m) => { await m.syncActiveCircuit(); await m.syncActiveCircuit(); return true; })`);
-  before(async () => { h = await start({ docs: { amp: amplifier(), other: amplifier(), beats: withBeats(), stale: amplifier(), measured: amplifier(), offered: amplifier() }, width: 1400, height: 900 }); });
+  before(async () => { h = await start({ docs: { amp: amplifier(), other: amplifier(), beats: withBeats(), huge: huge(), stale: amplifier(), measured: amplifier(), offered: amplifier() }, width: 1400, height: 900 }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   /** Export through the dialog with `set` applied to its form; the requests it sent. */
@@ -87,6 +98,19 @@ describe('documents and sessions', { skip: browserSkip() }, () => {
     assert.equal(files.length, 2, 'SVG and PNG files per beat');
     assert.notEqual(files[0].name, files[1].name, 'numbered');
     assert.deepEqual(await writtenFiles(join(h.home, 'Pictures'), 'steps', 5), ['steps-1.png', 'steps-1.svg', 'steps-2.png', 'steps-2.svg', 'steps.pdf']);
+  });
+
+  test('a drawing too large for one picture still exports each beat to the PDF, and a PNG says why it cannot', async () => {
+    await h.open('huge');
+    await exportWith('huge', `(form) => {
+      for (const box of form.querySelectorAll('[name=format]')) box.checked = box.value === 'pdf';
+      const beat = document.getElementById('export-beat');
+      beat.value = 'all';
+      beat.dispatchEvent(new Event('change', { bubbles: true }));
+    }`);
+    assert.deepEqual(await writtenFiles(join(h.home, 'Pictures'), 'huge', 1), ['huge.pdf']);
+    await exportWith('huge', `(form) => { for (const box of form.querySelectorAll('[name=format]')) box.checked = box.value === 'png'; form.querySelector('[name=pngDpi]').value = '600'; }`, 0);
+    await h.until(`/Cannot export: the drawing is too large for a PNG at this resolution/.test(document.getElementById('log').textContent)`, 20000);
   });
 
   test('a file asked for in the address opens at startup', async () => {

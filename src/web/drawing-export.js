@@ -30,6 +30,8 @@ export async function svgToCanvas(svg, scale) {
 
 export async function svgToPngDataUrl(svg, scale = 4, { dpi = null } = {}) {
   const png = (await svgToCanvas(svg, scale)).toDataURL('image/png');
+  // A canvas larger than the browser can make reads as an empty address.
+  if (png === 'data:,') throw new Error('the drawing is too large for a PNG at this resolution');
   return dpi ? pngDataUrlWithDensity(png, dpi) : png;
 }
 

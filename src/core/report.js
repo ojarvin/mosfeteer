@@ -369,7 +369,15 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
 
   // The sections, each design one time in reading order, and the notes read in
   // that order, for the citations' numbers.
-  const sections = new Map([[figureKey(name), { name, circuit, id: sectionId(name) }]]);
+  const sections = new Map();
+  // Two names can give one anchor (`ota-1` and `ota_1`, or names in Greek or
+  // Cyrillic letters): the later section's gets a number.
+  const addSection = (key, entry) => {
+    const id = sectionId(entry.name);
+    const same = [...sections.values()].filter((other) => other.anchor === id).length;
+    sections.set(key, { ...entry, anchor: id, id: same ? `${id}--${same + 1}` : id });
+  };
+  addSection(figureKey(name), { name, circuit });
   const lookup = (embed) => {
     const found = design(embed);
     return found?.circuit ? { name: found.name || embed, circuit: found.circuit } : null;
@@ -387,7 +395,7 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
       const embed = code[i] ? null : withoutQuote(line).match(FIGURE_EMBED_LINE);
       if (!embed || !isDesign(embed[1].trim()) || sections.has(figureKey(embed[1]))) return line;
       const found = lookup(embed[1].trim());
-      sections.set(figureKey(embed[1]), { ...found, id: sectionId(found.name) });
+      addSection(figureKey(embed[1]), found);
       return readingOrder(found.circuit);
     }).join('\n');
   };

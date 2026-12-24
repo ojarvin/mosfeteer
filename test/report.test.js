@@ -353,6 +353,17 @@ test('a design embedded by name is a section: its notes a level down, figures nu
   assert.match(alone.warnings.join('\n'), /Fig\. 2: nothing named "amp" to draw\./);
 });
 
+test('a link goes to its own section when two names differ only in signs or are in other letters', () => {
+  for (const names of [['ota-1', 'ota_1'], ['усилитель', 'фильтр']]) {
+    const circuit = divider();
+    circuit.notes = `# Top\n\n![[${names[0]}]]\n\n![[${names[1]}]]\n\nSee [[${names[1]}]].`;
+    const { html } = buildReport(circuit, { name: 'top', design: (name) => ({ name, circuit: divider() }) });
+    const ids = [...html.matchAll(/<section id="([^"]+)"/g)].map((match) => match[1]);
+    assert.equal(new Set(ids).size, 2);
+    assert.equal(html.match(new RegExp(`href="#([^"]+)">${names[1]}<`))[1], ids[1]);
+  }
+});
+
 test('renaming a design follows into the notes that embed it as a section', async () => {
   const { relinkNotes } = await import('../src/core/notes.js');
   assert.deepEqual(relinkNotes('![[amp|The amplifier.]]\n\n![[amp]] [[amp]] ![[circuit]]', 'amp', 'ota'), { text: '![[ota|The amplifier.]]\n\n![[ota]] [[ota]] ![[circuit]]', count: 3 });

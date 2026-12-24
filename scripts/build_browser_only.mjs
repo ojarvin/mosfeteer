@@ -94,7 +94,6 @@ async function loadModule(file) {
   // Reserve the module before walking its imports so the runtime can handle
   // the same benign cycles as native ESM (notably model/router helpers).
   modules.set(id, { source, dependencies, exports, hoisted });
-  for (const dependency of dependencies) void dependency;
   return id;
 }
 

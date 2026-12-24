@@ -149,7 +149,14 @@ export async function startApp({
   await settings.load();
   if (workspaceOverride) await settings.update({ workspace: resolve(workspaceOverride) });
   const workspace = () => settings.get().workspace || defaultWorkspace();
-  await mkdir(workspace(), { recursive: true });
+  try {
+    await mkdir(workspace(), { recursive: true });
+  } catch (error) {
+    // The folder of the last time can be on a disk that is out now. The
+    // editor starts, and a different folder can be chosen there.
+    if (workspaceOverride) throw error;
+    log(`Cannot open the workspace folder ${workspace()}: ${error.message}`);
+  }
 
   const locks = new Map();
   const withLock = (key, action) => {
@@ -333,6 +340,8 @@ export async function startApp({
           throw httpError(`cannot save design: ${error.message}${hint}`);
         }
         const revision = await withLock(path, async () => {
+          // What the windows show does not bring a deleted file back.
+          if (body.existing === true && !await fileRevision(path)) throw httpError(`"${documentNameFromPath(path)}" was not found`, 404);
           // A window saves over the version it last saw. A file changed after that
           // (by a command, another window, a program) is not overwritten
           // unasked: the editor asks, then saves again with `force`.
