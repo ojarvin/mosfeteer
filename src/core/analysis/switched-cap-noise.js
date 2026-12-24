@@ -259,26 +259,28 @@ export function switchedCapNoise(context) {
 
 /**
  * Stage B: how the op-amps move a sampled set of capacitor voltages u on.
- * Their terminals' groups (in this phase) take voltages that keep each such
- * group's charge (one with no output on it) and the op-amps' own equations;
- * the full capacitor voltages are u plus what those voltages add. Returns
+ * Each joined group (in this phase) takes a voltage that keeps its charge,
+ * unless an output is on it, and that obeys the op-amps' own equations. A
+ * group with no op-amp terminal moves too, if capacitors join it to one (the
+ * middle of a capacitive T).
+ * The full capacitor voltages are u plus what those voltages add. Returns
  * the n x n map, or null when it has no single solution.
  */
 function opampResponse({ layout, capacitors, opamps, opampNodes, ops, lift, values }) {
   const n = capacitors.length;
   const identity = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? ops.one : ops.zero)));
   if (!opamps.length) return identity;
-  // One unknown per joined group holding an op-amp terminal, unless held.
+  // One unknown per joined group with an op-amp terminal or a capacitor
+  // plate, unless held.
   const groups = new Map();
-  for (const node of opampNodes) {
+  for (const node of [...opampNodes, ...capacitors.flatMap((cap) => [cap.a, cap.b])]) {
     const group = layout.groupOf(node);
     if (group.kind === 'ground' || group.kind === 'input') continue;
     if (!groups.has(group)) groups.set(group, groups.size);
   }
   const size = groups.size;
   if (!size) return identity;
-  // A node's share of the response: its group's unknown, when that holds an
-  // op-amp terminal; else nothing (the free nodes' own moves are in u).
+  // A node's share of the response: its group's unknown, nothing when held.
   const unknownOf = (node) => groups.get(layout.groupOf(node)) ?? null;
   const A = [];
   const B = []; // right-hand side over u (n columns)
@@ -287,6 +289,7 @@ function opampResponse({ layout, capacitors, opamps, opampNodes, ops, lift, valu
     if (group.kind === 'driven') continue;
     // Its charge kept: sum over plates on it of +-C_i (u_i + Dpart_i) = 0.
     const r = row();
+    if (group.pinned) { A[r][groups.get(group)] = ops.one; continue; }
     let any = false;
     for (const [i, cap] of capacitors.entries()) {
       if (layout.groupOf(cap.a) === layout.groupOf(cap.b)) continue; // shorted: holds nothing

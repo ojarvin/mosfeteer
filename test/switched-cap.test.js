@@ -376,3 +376,54 @@ test('an output that nothing sets when it is read is refused, not zero', () => {
   assert.equal(tracked.ok, true, tracked.error);
   assert.equal(tracked.tex, '1');
 });
+
+/** A circuit of `parts` ([type, refdes, { terminal: net }, phase]) with the clock `timing`. */
+function drawing(parts, timing) {
+  const circuit = new Circuit();
+  const nets = new Map();
+  parts.forEach(([type, refdes, terminals, phase], i) => {
+    circuit.addComponent(type, { refdes, x: (i % 8) * 800, y: Math.floor(i / 8) * 800, ...(phase ? { value: `$\\varphi_${phase}$` } : {}) });
+    for (const [term, name] of Object.entries(terminals)) nets.set(name, [...(nets.get(name) || []), `${refdes}.${term}`]);
+  });
+  for (const [name, refs] of nets) circuit._createNet(name).terminals = refs.map((ref) => circuit.resolveTerm(ref));
+  runCommand(circuit, `timing ${timing}`);
+  return circuit;
+}
+const PORTS = [['input', 'VIN', { p: 'VIN' }], ['output', 'VOUT', { p: 'VOUT' }], ['ground', 'G1', { gnd: 'VSS' }]];
+
+test('a gap between the phases, no switch closed: C_S keeps its charge, and H(z) is that without the gap', () => {
+  const circuit = integrator({ timing: false });
+  runCommand(circuit, 'timing φ1=1000 φ2=0010');
+  const tex = [0, 1, 2, 3].map((readout) => {
+    const result = analyzeSwitchedCap(circuit, { readout, noise: true });
+    assert.equal(result.ok, true, result.error);
+    assert.equal(noiseAt(result.noise.total.input, { CS: 4 }), 0.5);
+    return result.tex;
+  });
+  const [delayed, direct] = ['\\frac{\\frac{C_{S}}{C_{F}} z^{-1}}{1 - z^{-1}}', '\\frac{\\frac{C_{S}}{C_{F}}}{1 - z^{-1}}'];
+  assert.deepEqual(tex, [delayed, delayed, direct, direct]);
+  // An output on the capacitor that floats in the gap has no value there.
+  const floating = drawing([...PORTS, ['capacitor', 'C1', { a: 'A', b: 'VOUT' }],
+    ['switch_open', 'S1', { a: 'VIN', b: 'A' }, 1], ['switch_open', 'S2', { a: 'VOUT', b: 'VSS' }, 1], ['switch_open', 'S3', { a: 'A', b: 'VSS' }, 2]], 'φ1=1000 φ2=0010');
+  assert.equal(analyzeSwitchedCap(floating, { readout: 2 }).tex, '-1');
+  assert.match(analyzeSwitchedCap(floating, { readout: 1 }).error, /nothing sets the output/);
+});
+
+test('kT/C noise through a capacitive T in the feedback: its middle node moves with the output, 2kT/C_S still', () => {
+  const parts = [...PORTS, ['opamp', 'U1', { ip: 'VSS', im: 'X', o: 'VOUT' }], ['capacitor', 'CS', { a: 'A', b: 'B' }],
+    ['switch_open', 'S1', { a: 'VIN', b: 'A' }, 1], ['switch_open', 'S2', { a: 'A', b: 'VSS' }, 2], ['switch_open', 'S3', { a: 'B', b: 'VSS' }, 1], ['switch_open', 'S4', { a: 'B', b: 'X' }, 2],
+    ['capacitor', 'CF', { a: 'X', b: 'T' }], ['capacitor', 'CG', { a: 'T', b: 'VOUT' }], ['capacitor', 'CT', { a: 'T', b: 'VSS' }]];
+  // Alone, and beside a capacitor C_P straight from the input to the output.
+  for (const beside of [[], [['capacitor', 'CP', { a: 'X', b: 'VOUT' }]]]) {
+    const result = analyzeSwitchedCap(drawing([...parts, ...beside], 'φ1=10 φ2=01'), { noise: true });
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.noise.ok, true, result.noise.error);
+    assert.equal(noiseAt(result.noise.total.input, { CS: 4, CF: 3, CG: 5, CT: 7, CP: 2 }), 0.5);
+  }
+});
+
+test('capacitances that cancel as a whole go: a held sample over two capacitors in series reads 1', () => {
+  const result = analyzeSwitchedCap(drawing([...PORTS, ['capacitor', 'C1', { a: 'D', b: 'VSS' }], ['capacitor', 'C2', { a: 'VOUT', b: 'VSS' }], ['capacitor', 'C3', { a: 'VOUT', b: 'D' }],
+    ['switch_open', 'S1', { a: 'VIN', b: 'VOUT' }, 1], ['switch_open', 'S2', { a: 'D', b: 'VSS' }, 1], ['switch_open', 'S3', { a: 'E', b: 'VSS' }, 2]], 'φ1=10 φ2=01'));
+  assert.equal(result.tex, '1');
+});

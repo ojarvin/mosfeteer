@@ -45,7 +45,7 @@ import { resolveAnalysisContext, AC_GROUND } from './context.js';
 import { createRationalOps } from './algebra-ops.js';
 import { solveLinearSystem } from './solve.js';
 import { cancelCommonPolynomialFactor } from './polynomial-gcd.js';
-import { expressionSymbols, integer, polynomialCoefficients, rational, rationalFunction, substitute, symbol } from './rational.js';
+import { expressionSymbols, integer, isNumber, polynomialCoefficients, rational, rationalFunction, substitute, symbol } from './rational.js';
 import { coefficientValue, numericRootsOf, transferTex } from './signal-flow.js';
 import { parseGain } from '../transfer-function.js';
 import { timingStateEnds, timingStates } from '../timing-diagram.js';
@@ -117,6 +117,35 @@ function joiner() {
     return root;
   };
   return { find, join: (a, b) => parent.set(find(a), find(b)) };
+}
+
+/**
+ * Find the islands of a state: floating nodes that capacitors join only to
+ * each other, as C_S between two open switches in the gap of a
+ * non-overlapping clock. The capacitors keep their voltages there, but
+ * nothing sets the voltage to ground. One node of each island is `pinned`
+ * at 0, and all its nodes are `loose`: an output on one has no value. An
+ * island with an op-amp input stays as it is: that op-amp has no feedback.
+ */
+function pinIslands({ groupOf, groups }, capacitors, opamps) {
+  const { find, join } = joiner();
+  const plated = new Set();
+  for (const cap of capacitors) {
+    const [a, b] = [groupOf(cap.a), groupOf(cap.b)];
+    if (a === b) continue; // shorted: holds nothing
+    join(a, b);
+    plated.add(a).add(b);
+  }
+  const set = new Set(groups.filter((group) => group.kind !== 'floating').map(find));
+  for (const opamp of opamps) for (const input of [opamp.ip, opamp.im]) set.add(find(groupOf(input)));
+  const pinned = new Set();
+  for (const group of plated) {
+    const island = find(group);
+    if (set.has(island)) continue;
+    group.loose = true;
+    if (!pinned.has(island)) group.pinned = true;
+    pinned.add(island);
+  }
 }
 
 /**
@@ -204,7 +233,9 @@ export function analyzeSwitchedCap(circuit, options = {}) {
         group.drivers.push(opamp.refdes);
       }
     }
-    layouts.push({ state, groupOf, groups: [...groups.values()] });
+    const layout = { state, groupOf, groups: [...groups.values()] };
+    pinIslands(layout, capacitors, opamps);
+    layouts.push(layout);
   }
 
   // What a period carries from phase to phase is each capacitor's voltage
@@ -251,6 +282,7 @@ export function analyzeSwitchedCap(circuit, options = {}) {
     };
     for (const group of layout.groups) {
       if (group.kind !== 'floating') continue;
+      if (group.pinned) { term(newRow(), group.root, ops.one); continue; }
       // Floating: its plates' charge now, C (v_here - v_there), is what they
       // held before: +C vc on a plate a, -C vc on a plate b.
       const plates = [];
@@ -564,7 +596,8 @@ function cancelCapacitanceFactors(value, capacitors, gains = []) {
   for (const name of names) {
     const inName = rationalFunction(current.numerator, current.denominator, { variable: name });
     const canceled = cancelCommonPolynomialFactor(inName, { variable: name, maxWork: 200_000 });
-    if (canceled === inName || canceled?.kind !== 'rational') continue;
+    // The form in this capacitance can be all it takes (1: both sides equal).
+    if ((canceled === inName && !isNumber(inName.denominator)) || canceled?.kind !== 'rational') continue;
     current = rationalFunction(canceled.numerator, canceled.denominator, { variable: VARIABLE });
   }
   return current;
