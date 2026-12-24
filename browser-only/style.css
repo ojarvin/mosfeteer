@@ -4222,7 +4222,7 @@ min-height: 34px;
 padding: 0;
 justify-content: center;
 gap: 0;
-color: var(--text-dim);
+color: var(--text);
 background: transparent;
 border-color: transparent;
 font-size: 0;

@@ -52,6 +52,24 @@ function helpers(h) {
   return { tapAt, tap, mid, world, tool, shown };
 }
 
+test('the tools, Fit, and the menu button of the top bar have one ink, and the active tool has its own', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    for (const dark of [false, true]) {
+      await h.evaluate(`document.documentElement.classList.toggle('dark', ${dark})`);
+      await h.runTimers(500);
+      const [insert, wire, fit, select] = await h.evaluate(`['#btn-mode-place', '#btn-mode-wire', '#btn-fit', '#btn-mode-select'].map((sel) => { const el = document.querySelector(sel); return el && getComputedStyle(el).color; })`);
+      assert.ok(fit, 'Fit is there');
+      assert.deepEqual([insert, wire], [fit, fit]);
+      assert.notEqual(select, fit);
+    }
+  } finally {
+    await h.stop();
+  }
+});
+
 test('a phone gets the top bar, the dock at the bottom, and the tools strip', async () => {
   const h = await start({ docs: { amp: amplifier() }, ...PHONE });
   try {

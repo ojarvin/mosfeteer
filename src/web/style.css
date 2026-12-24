@@ -5269,7 +5269,8 @@ button.off {
   padding: 0;
   justify-content: center;
   gap: 0;
-  color: var(--text-dim);
+  /* As bright as Fit and the top bar. The active tool has its fill. */
+  color: var(--text);
   background: transparent;
   border-color: transparent;
   font-size: 0;
