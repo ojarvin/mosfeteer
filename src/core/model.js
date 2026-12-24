@@ -7808,6 +7808,8 @@ export class Circuit {
           ...this._netJunctions(primary, primary.branches || []),
         ].filter((point, index, all) =>
           all.findIndex((other) => other.x === point.x && other.y === point.y) === index);
+        const port = primary.terminals.map(({ comp }) => this.components.get(comp)).find((component) => INTERFACE_PIN_TYPES.has(component?.type));
+        if (port) this._nameDroppedOnNet(primary, port);
         mergedCount += nets.length - 1;
         merged = true;
         break;
