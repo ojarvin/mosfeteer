@@ -653,8 +653,8 @@ export function sweepPlotProblem(plot) {
 /**
  * Sweep `results` (runSweeps's, of a sweep plot's runs: the held ones,
  * then the live one) as the plot's new traces: `{ traces, y?, count }` --
- * the sweep's. They have the colors of `plot`'s where they are as many, then the
- * plot's traces added after that -- or `{ error }`. `measures` the measures to
+ * the sweep's, with the color and the look (`draw`) of `plot`'s where they are as
+ * many, then the plot's traces added after that -- or `{ error }`. `measures` the measures to
  * show (the plot's by default).
  */
 function sweepTraces(plot, results, measures = plot.sweep.measures) {
@@ -667,7 +667,7 @@ function sweepTraces(plot, results, measures = plot.sweep.measures) {
   if (!next) return { error: 'its sweep gives no values now' };
   const same = measures.length === spec.measures.length && next.traces.length === spec.count;
   const own = plot.traces.slice(0, spec.count);
-  const traces = [...next.traces.map((trace, i) => ({ ...trace, color: (same && own[i]?.color) || trace.color })), ...plot.traces.slice(spec.count)];
+  const traces = [...next.traces.map((trace, i) => ({ ...trace, ...(same && own[i] ? { color: own[i].color, draw: own[i].draw } : {}) })), ...plot.traces.slice(spec.count)];
   // A plot from before the unit went on the axis had "dB" there: it takes
   // the axis its names now leave the unit to.
   const y = next.y.label === plot.y?.label ? null : { ...plot.y, label: next.y.label };
