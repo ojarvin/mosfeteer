@@ -129,7 +129,7 @@ or view the editor itself.
 
 1. **Placement.** State the topology and signal names, then write the list
    of columns (x) and of rows (y) and give every part one of each
-   (`style-guide.md` §2.3; a block diagram uses a pitch of 400 both ways).
+   (`style-guide.md` §2.3; in a block diagram, equal gaps of 4 cells between drawn edges).
    Place every part with explicit `--at` on the 40-grid: PMOS rows above NMOS rows,
    stacks in columns, matched pairs mirrored on one centerline, gate pairs
    facing each other, the bias generator left of the signal path with its

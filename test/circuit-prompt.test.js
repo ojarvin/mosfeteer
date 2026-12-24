@@ -168,15 +168,22 @@ test('the example in the prompt draws clean, and each part is on its lists of co
     assert.ok([...columns, ...taps].includes(x), `${refdes} is in a column`);
     assert.ok(rows.includes(y), `${refdes} is in a row`);
   }
-  // The pitch is 400, and a tap is halfway between two columns.
-  assert.ok(columns.every((x) => x % 400 === 0) && taps.every((x) => x % 400 === 200) && rows.every((y) => y % 400 === 0));
+  // The gap between the drawn edges on the main row is four cells, rounded up to the grid.
+  const half = { input: 0, gain: 60, signal_sum: 40, tf_z: 120 };
+  const main = parts.filter((part) => part.transform.y === 0).sort((a, b) => a.transform.x - b.transform.x);
+  assert.equal(main.length, 6);
+  for (let i = 1; i < main.length; i += 1) {
+    const [a, b] = [main[i - 1], main[i]];
+    const gap = b.transform.x - half[b.type] - a.transform.x - half[a.type];
+    assert.ok(gap >= 160 && gap < 200, `${gap} between ${a.refdes} and ${b.refdes}`);
+  }
   assert.deepEqual([...circuit.components.get('S1').negativeInputs], ['s']);
   // A wire of a net that a part is not on stays two cells away from its body.
   for (const part of parts) {
     const box = part.bboxWorld();
     for (const net of circuit.nets.values()) {
       if (net.terminals.some(({ comp }) => comp === part.refdes)) continue;
-      for (const run of net.branches) {
+      for (const run of net.branches?.length ? net.branches : [net.route]) {
         for (let i = 1; i < run.length; i += 1) {
           const [a, b] = [run[i - 1], run[i]];
           const dx = Math.max(box.x - Math.max(a.x, b.x), Math.min(a.x, b.x) - box.x - box.w, 0);

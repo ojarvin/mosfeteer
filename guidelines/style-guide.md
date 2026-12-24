@@ -176,8 +176,8 @@ routing pass starts only after the placement review.
 The eye follows a route when parts line up. A part between two columns looks
 placed at random, even when no rule of `eval` is broken. So a placement is
 two short lists, written before any `add`: the **columns** (x values) and the
-**rows** (y values), each at an equal pitch. Every part takes one of each; an
-x or a y in neither list is a defect, or a reason to extend the list.
+**rows** (y values), with equal gaps between them. Every part takes one of
+each; an x or a y in neither list is a defect, or a reason to extend the list.
 
 Common to every drawing:
 
@@ -187,8 +187,11 @@ Common to every drawing:
   row, parallel gains one row, the ports of one side one column.
 - Two parts joined by a wire that can be straight have those pins on one x or
   one y. A bend is for a change of row or column, not for a missed alignment.
+- **Equal gaps, not equal pitch.** What the eye compares is the empty space
+  between drawn edges. Equal center distances leave small parts adrift and
+  large ones cramped; equal gaps give the drawing one even weight.
 - When adding to a drawing, read its columns and rows from `list` first and
-  continue them at the same pitch.
+  continue them with the same gaps.
 
 **Transistor schematics.** A column is one drain/source line and a row one
 line of devices; §2.2 and §4 say what goes on each. The columns of matched
@@ -197,15 +200,28 @@ circuit (stack pitch, label room), so it is equal within a group rather than
 over the whole drawing, and vertical two-terminal parts take the column of the
 device they load.
 
-**Block diagrams.** One pitch serves the whole drawing: 10 cells (400) for
-columns and for rows. The widest block is 240, so a wire halfway between two
-columns clears the blocks on both sides by two cells. A diagram that looks
-large and open is right; never tighten the pitch to save width.
+**Block diagrams.** The gap between the drawn edges of neighbors is 4 cells
+(160), whatever their size. Each column follows from the one before it:
+
+`x = previous x + half of the previous part + 160 + half of this part`,
+rounded up to the grid.
+
+| part | drawn half size |
+| --- | --- |
+| sum, sampler, dither, tone | 40 |
+| gain | 60 |
+| quantizer, `1/s` | 80 |
+| `tf_z`, `tf_dac`, a wider fraction | 120 |
+| port (its pin is its edge) | 0 |
+
+So gain to sum is 280, sum to `tf_z` 320, gain to `tf_z` 360. Rows follow the
+same way from the half heights of the tallest parts in the two rows; a label
+above a part (a sampler's, a quantizer's) counts as part of its height.
 
 | what | where |
 | --- | --- |
 | main path: ports, gains, sums, blocks | one row, each part the next column |
-| a tap, where a wire leaves the main path up or down | halfway between two columns |
+| a tap, where a wire leaves the main path up or down | the middle of a gap, 2 cells after the part before it |
 | the gain in a branch, and the sum at its end | the x of their tap: the branch is one straight line |
 | each feedback or feedforward path | a row of its own; short loops nearest the main row, the outer loop outermost |
 | a gain or block on such a row | the column of a main-path part, directly above or below it |
@@ -213,11 +229,8 @@ large and open is right; never tighten the pitch to save width.
 | transfer-function blocks above each other | one column: a feedback row's block goes with a main-path block, not with the gain beside it |
 | gains of parallel branches | one row |
 
-A wire that passes a body stays two cells away from it, and a tap or a sum
-has two cells of wire before the next body; a part that leaves less goes one
-column farther. A feedback wire then has two bends,
-one at its tap's x and one at its sum's x.
-
+A wire that passes a part stays 2 cells away from its drawn edge. A feedback
+wire has two bends, one at its tap's x and one at its sum's x.
 
 ---
 

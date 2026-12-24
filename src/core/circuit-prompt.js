@@ -97,11 +97,11 @@ function textLines(circuit) {
 const DRAWING = `- x increases to the right and y increases down. The grid is ${GRID} units. Put each part origin, pin, wire point, and label on a multiple of ${GRID}.
 - --rot turns a part clockwise about its origin: at 90, a pin at (x,y) goes to (-y,x). --mirrorX changes x to -x after the turn, --mirrorY changes y to -y.
 - Plan the placement of all parts before you write the first wire. You place each part: the editor does not move parts or arrange them.
-- Place on columns and rows. First write a list of columns (x values) and a list of rows (y values), with an equal pitch. Put the lists at the top of the script as comments. Then give each part one column and one row from the lists. Do not use an x or a y that is not in a list.
+- Place on columns and rows. First write a list of columns (x values) and a list of rows (y values), with equal empty gaps between the bodies. Put the lists at the top of the script as comments. Then give each part one column and one row from the lists. Do not use an x or a y that is not in a list.
 - Each part in a second row or in a branch takes a column that a part of the main row has. A place between two columns looks random, unless the part is on a wire that goes up or down there.
 - Parts with the same function share a line: the loads are one row, the input devices are one row, the ports of one side are one column. Two parts that a straight wire can connect have their pins on the same x or the same y.
 - In a transistor circuit a column is one line of drains and sources, and a row is one line of devices. The columns of a symmetrical circuit are at equal distances from its center line.
-- In a drawing that has parts, use its columns and rows. Add new ones at the same pitch.
+- In a drawing that has parts, use its columns and rows. Add new ones with the same gaps.
 - Leave space. Keep at least one empty grid cell around each body, and two cells (${2 * GRID} units) between rows. Bodies must not overlap.
 - Signals go from left to right: inputs at the left, outputs at the right. Supplies are on one top rail, grounds on one bottom rail.
 - Put PMOS on the upper rows and NMOS on the lower rows, with an open corridor between them (about ${4 * GRID} units).
@@ -121,33 +121,33 @@ const DRAWING = `- x increases to the right and y increases down. The grid is ${
 - The editor finds overlaps of labels and bodies after the script, and tells the engineer. Place the parts so that there are none.`;
 
 /** A small block diagram on columns and rows, as the prompt shows it. */
-export const BLOCK_DIAGRAM_EXAMPLE = `# columns: 0 u | 400 b_1 | 800 sum | 1200 H1 | 1600 c_2 | 2000 H2 | 2800 quantizer | 3200 v
-# taps: 1400 after H1 | 2200 after H2 | 3000 after the quantizer
-# rows: -800 feedforward sum | -400 feedforward gains | 0 main path | 400 feedback
+export const BLOCK_DIAGRAM_EXAMPLE = `# columns: 0 u | 240 b_1 | 520 sum | 840 H1 | 1200 c_2 | 1560 H2 | 2040 quantizer | 2280 v
+# taps: 1040 after H1 | 1760 after H2 | 2200 after the quantizer
+# rows: -640 feedforward sum | -360 feedforward gains | 0 main path | 360 feedback
 add input u --at 0 0
-add gain B1 --at 400 0 --value b_1
-add signal_sum S1 --at 800 0
-add tf_z H1 --at 1200 0 --value "tf([0 1], [1 -1])"
-add gain C2 --at 1600 0 --value c_2
-add tf_z H2 --at 2000 0 --value "tf([0 1], [1 -1])"
-add gain A1 --at 1400 -400 --rot 270 --value a_1
-add gain A2 --at 2200 -400 --rot 270 --value a_2
-add signal_sum S2 --at 2200 -800
-add quantizer Q1 --at 2800 -800 --value 5
-add output v --at 3200 -800
-add gain C1 --at 1200 400 --rot 180 --value c_1
+add gain B1 --at 240 0 --value b_1
+add signal_sum S1 --at 520 0
+add tf_z H1 --at 840 0 --value "tf([0 1], [1 -1])"
+add gain C2 --at 1200 0 --value c_2
+add tf_z H2 --at 1560 0 --value "tf([0 1], [1 -1])"
+add gain A1 --at 1040 -360 --rot 270 --value a_1
+add gain A2 --at 1760 -360 --rot 270 --value a_2
+add signal_sum S2 --at 1760 -640
+add quantizer Q1 --at 2040 -640 --value 5
+add output v --at 2280 -640
+add gain C1 --at 840 360 --rot 180 --value c_1
 connect u.p B1.in
 connect B1.out S1.w
 connect S1.e H1.in
 connect H1.out C2.in
 connect C2.out H2.in
-connect H2.out --at 2200 -320 --via 2200,0
-connect A1.in --at 1400 0
-connect A1.out --at 2160 -800 --via 1400,-800
+connect H2.out --at 1760 -280 --via 1760,0
+connect A1.in --at 1040 0
+connect A1.out --at 1720 -640 --via 1040,-640
 connect A2.out S2.s
 connect S2.e Q1.in
 connect Q1.out v.p
-connect C1.in --at 3000 -800 --via 3000,400
+connect C1.in --at 2200 -640 --via 2200,360
 connect C1.out S1.s
 polarity S1 s -`;
 
@@ -162,10 +162,12 @@ const BLOCK_DIAGRAMS = `Use this for a signal-flow diagram, for example a filter
 - A sum with more than three inputs is two or more signal_sum parts in series.
 - Give each transfer function its value: add tf_z H1 --at X Y --value "tf([0 1], [1 -1])" is an integrator with a delay, z^-1/(1 - z^-1).
 - The forward path goes from left to right on one row, the main row. Turn the gains of a feedback path with --rot 180, so that their inputs are at the right.
-- Use a column pitch and a row pitch of ${10 * GRID} units. The widest block is ${6 * GRID} units, so a wire halfway between two columns is two cells away from the blocks at its sides. Do not make the pitch smaller to save space. Give each part of the main row the next column, from the input port to the output port, and leave no column out without a reason.
-- A tap is a point of the main row where a wire goes up or down. Put each tap halfway between two columns (${5 * GRID} units from each). The gain in that branch and the sum at its end have the x of the tap, so the branch is one straight line.
-- Keep a wire that goes past a block or a gain at least two cells (${2 * GRID} units) away from its body, at each side. Keep at least two cells of wire from a tap or a sum to the next body. If there is less, move the part one column farther away.
-- Give each path its own row. The feedback rows and the feedforward rows are at equal pitches above and below the main row. A short loop is on the row nearest to the main row, and the loop around the complete diagram is on the outermost row.
+- Make the empty gaps equal, not the distances between centers. The gap between the drawn edges of two parts that are next to each other is four cells (${4 * GRID} units) for all parts, small or large. Then the diagram has the same density at all places.
+- Calculate each column from the one before it: x = the x before + half of the part before + ${4 * GRID} + half of this part, rounded up to a multiple of ${GRID}. The drawn half sizes are: signal_sum, sampler, dither, and tone 40; gain 60; quantizer and a tf_s with 1/s 80; tf_z, tf_dac, and a wider fraction 120. The pin of a port is its edge (0). Thus a gain and a sum are 280 apart, a sum and a tf_z are 320 apart, and a gain and a tf_z are 360 apart.
+- Calculate the rows in the same way from the half heights of the highest parts in the two rows. A label above a part, for example of a sampler or a quantizer, is a part of its height.
+- A tap is a point of the main row where a wire goes up or down. Put each tap in the middle of a gap: two cells (${2 * GRID} units) after the edge of the part before it. The gain in that branch and the sum at its end have the x of the tap, so the branch is one straight line.
+- A wire that goes past a part stays at least two cells (${2 * GRID} units) away from its drawn edge.
+- Give each path its own row. A short loop is on the row nearest to the main row, and the loop around the complete diagram is on the outermost row.
 - A gain or a block on a feedback row or on a feedforward row is directly above or below a part of the main row. The gains that go into the same sum, or that have the same function, are all in one column. Transfer functions that are above each other are in one column too: put the block of a feedback row in the column of a block of the main row, not in the column of a gain next to it. The gains of parallel branches are all on one row.
 - A feedback wire has two bends at most: one below or above its tap, and one below or above its sum.
 - An example of the lists and the places, with the wires:
