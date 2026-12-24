@@ -246,6 +246,10 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     await menuOf(await at(m1.x, m1.y));
     await tap(await menuItem('Rename…'));
     await check('Rename');
+    await menuOf(await at(m1.x, m1.y));
+    await tap(await menuItem('Add to notes'));
+    await check('Add to notes');
+    await h.evaluate(`document.getElementById('btn-window-notes').click()`);
     for (const [submenu, item] of [['Sizing', 'Add W/L…']]) {
       await menuOf(await at(m1.x, m1.y));
       await tap(await menuItem(submenu));
@@ -253,6 +257,14 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
       await tap(point);
       await check(item);
     }
+    await h.evaluate(`window.__run('add switch_open S1 --at -400 -400')`);
+    await h.key('f');
+    await h.settle();
+    const s1 = await ed(`(() => { const b = c.components.get('S1').bboxWorld(); return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; })()`);
+    await menuOf(await at(s1.x, s1.y));
+    await tap(await menuItem('Phase'));
+    await tap(await menuItem('New phase…'));
+    await check('New phase');
     await tap(await middle('.mode-toolbar [data-icon="text"]'));
     await check('Text');
     await openDesk();

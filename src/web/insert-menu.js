@@ -417,6 +417,7 @@ function buildCategoryRow(sections) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = title;
+    button.addEventListener('mousedown', (ev) => ev.preventDefault()); // the keys stay on the filter
     button.addEventListener('click', () => {
       // Offsets, not boxes on the screen: the card can still be on its way in.
       insertMenuParts.body.scrollTop = section.offsetTop - sections[0].section.offsetTop;
@@ -634,9 +635,9 @@ export function placeAtWireEnd(type, point, { fromWire = true } = {}) {
       mirrorX: placement.mirrorX, mirrorY: placement.mirrorY, noLabel: false,
     });
     markModelChanged();
-    if (fromWire && editor.wire?.source && placement.terminal) {
-      connectWireToTerminal({ refdes: comp.refdes, term: placement.terminal, x: point.x, y: point.y }, before);
-    } else {
+    const wired = fromWire && editor.wire?.source && placement.terminal
+      && connectWireToTerminal({ refdes: comp.refdes, term: placement.terminal, x: point.x, y: point.y }, before);
+    if (!wired) {
       editor.circuit.connectCoincident(comp.refdes);
       recordHistoryEntry(before);
     }

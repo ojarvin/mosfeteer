@@ -236,6 +236,9 @@ export function copySelection({ quiet = false, alone = false } = {}) {
       ...(c.type === 'mux' ? { inputs: c.muxInputs } : {}),
       ...(c.waveform ? { waveform: c.waveform } : {}),
       ...(c.drawingOnly ? { drawingOnly: true } : {}),
+      // How the small-signal analysis treats the device, but not its role as
+      // the input or the output: a design has one of each.
+      analysis: { ...c.analysis, role: null },
       style: { ...(c.style || {}) },
       // The value: a resistance, a switch's phase.
       value: c.value,
@@ -711,6 +714,7 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
           inputs: c.inputs,
           waveform: c.waveform,
           drawingOnly: c.drawingOnly,
+          analysis: c.analysis,
           style: c.style,
           value: c.value,
         });
@@ -728,6 +732,7 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
           ...(l.image ? { image: { src: l.image.src, aspect: l.image.aspect } } : {}),
           ...(l.table ? { table: { parts: l.table.parts && l.table.parts.map((refdes) => refMap.get(refdes) || refdes) } } : {}),
           ...(l.stack ? { stack: l.stack } : {}),
+          ...(l.shape ? { shape: l.shape } : {}),
           ...(l.curve ? { curve: true } : {}),
           ...(l.bent ? { bent: true } : {}),
         });

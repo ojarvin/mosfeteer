@@ -130,6 +130,21 @@ describe('copy and paste', { skip: browserSkip() }, () => {
     assert.deepEqual(await ed(`[...c.components.values()].filter((r) => r.type === 'resistor').map((r) => [r.value, r.valueLabel])`), [['10k', 'beside'], ['', null], ['10k', 'beside']]);
   });
 
+  test('a copied circle pastes as a circle, and a transistor with its small-signal attributes', async () => {
+    const circuit = new Circuit();
+    runCommand(circuit, 'add nmos M1 --at 0 0');
+    Object.assign(circuit.components.get('M1').analysis, { model: 'triode', gmroLarge: true });
+    circuit.addAnnotation('box', { x: 400, y: 0, end: { x: 600, y: 200 }, shape: 'circle' });
+    await h.evaluate(`window.__load(${JSON.stringify(circuit.toJSON())})`);
+    await h.evaluate(`${h.module('main.js')}.then((m) => { m.selectAll(); m.render(); })`);
+    const text = await copy();
+    await h.evaluate(`window.__load(${JSON.stringify(new Circuit().toJSON())})`);
+    await paste(text);
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.size === 1)`);
+    assert.deepEqual(await ed(`[...c.labels.values()].filter((l) => l.kind === 'box').map((l) => l.shape)`), ['circle']);
+    assert.deepEqual(await ed(`(({ model, gmroLarge }) => ({ model, gmroLarge }))([...c.components.values()][0].analysis)`), { model: 'triode', gmroLarge: true });
+  });
+
   test('a resized block pastes at its size, with the terminals its wires end on', async () => {
     const circuit = new Circuit();
     runCommand(circuit, 'add block B1 --at 0 0');

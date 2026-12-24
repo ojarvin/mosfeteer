@@ -60774,10 +60774,10 @@ for (const { key, source } of switchPhases(editor.circuit, { complements: true }
 appendContextItem(submenu, plainMarkup(source), () => setPhase(source), { active: all((c) => switchGroupKey(c) === key) });
 }
 appendContextItem(submenu, 'None', () => setPhase(''), { active: all((c) => !switchPhase(c)) });
-appendContextItem(submenu, 'New phase…', () => setTimeout(() => {
+appendContextItem(submenu, 'New phase…', afterMenu(() => {
 const label = editor.circuit.labelOf(target.value.refdes);
 if (label) inlineEditLabel(label);
-}, 0), { shortcut: 'Double-click label' });
+}), { shortcut: 'Double-click label' });
 });
 }
 function appendWaveformMenu(menu, target) {
@@ -61445,11 +61445,11 @@ function appendNotesItem(group, member, name = null) {
 const figure = listFigures(editor.circuit).find((candidate) => candidate.labels.includes(member) || candidate.components.includes(member));
 const action = figure || member.image?.name ? noteFigureAction(figure ? figure.id : member.image.name)
 : name ? { text: 'Add to notes', run: () => writeNoteAbout(name) } : null;
-if (action) appendContextItem(group, action.text, () => setTimeout(action.run, 0));
+if (action) appendContextItem(group, action.text, afterMenu(action.run));
 }
 function appendFigureUpdateItem(group, member) {
 const update = figureUpdate(member);
-if (update) appendContextItem(group, update.text, () => setTimeout(update.run, 0));
+if (update) appendContextItem(group, update.text, afterMenu(update.run));
 }
 __exports.afterMenu = afterMenu;
 };
@@ -61669,6 +61669,7 @@ joinBar: !!c.joinBar,
 ...(c.type === 'mux' ? { inputs: c.muxInputs } : {}),
 ...(c.waveform ? { waveform: c.waveform } : {}),
 ...(c.drawingOnly ? { drawingOnly: true } : {}),
+analysis: { ...c.analysis, role: null },
 style: { ...(c.style || {}) },
 value: c.value,
 ...(c.valueLabel ? { valueLabel: c.valueLabel } : {}),
@@ -62054,6 +62055,7 @@ blockTerminals: c.blockTerminals,
 inputs: c.inputs,
 waveform: c.waveform,
 drawingOnly: c.drawingOnly,
+analysis: c.analysis,
 style: c.style,
 value: c.value,
 });
@@ -62070,6 +62072,7 @@ points: l.points?.map((point) => ({ x: point.x + dx, y: point.y + dy })), style:
 ...(l.image ? { image: { src: l.image.src, aspect: l.image.aspect } } : {}),
 ...(l.table ? { table: { parts: l.table.parts && l.table.parts.map((refdes) => refMap.get(refdes) || refdes) } } : {}),
 ...(l.stack ? { stack: l.stack } : {}),
+...(l.shape ? { shape: l.shape } : {}),
 ...(l.curve ? { curve: true } : {}),
 ...(l.bent ? { bent: true } : {}),
 });
@@ -63678,7 +63681,7 @@ let viewFromCenter, fitView; __bind(() => { ({ viewFromCenter, fitView } = __req
 let clearLatestAnalysisResult, migrateAnalysisFormStorage, analysisFormScope; __bind(() => { ({ clearLatestAnalysisResult, migrateAnalysisFormStorage, analysisFormScope } = __require("src/web/analysis-ui.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let closeToolbarMenu, scheduleToolbarFit, toolbarMenus; __bind(() => { ({ closeToolbarMenu, scheduleToolbarFit, toolbarMenus } = __require("src/web/toolbar-ui.js")); });
-let putBackGhost, applyJson, markModelChanged, render, setSelection; __bind(() => { ({ putBackGhost, applyJson, markModelChanged, render, setSelection } = __require("src/web/main.js")); });
+let committedCircuit, putBackGhost, applyJson, markModelChanged, render, setSelection; __bind(() => { ({ committedCircuit, putBackGhost, applyJson, markModelChanged, render, setSelection } = __require("src/web/main.js")); });
 let setAttr; __bind(() => { ({ setAttr } = __require("src/web/dom.js")); });
 let promptText; __bind(() => { ({ promptText } = __require("src/web/annotation-tools.js")); });
 let HOME_SCREEN_ADVICE, wantsHomeScreen, writesPicturePdf; __bind(() => { ({ HOME_SCREEN_ADVICE, wantsHomeScreen, writesPicturePdf } = __require("src/web/web-app.js")); });
@@ -63736,8 +63739,7 @@ function flushDraft() {
 if (editor.draftTimer) { clearTimeout(editor.draftTimer); editor.draftTimer = null; }
 if (!editor.draftReady) return;
 try {
-const committed = editor.previewTransaction?.baseCircuit || editor.circuit;
-const state = committed.toJSON();
+const state = committedCircuit().toJSON();
 const clean = JSON.stringify(state) === editor.lastSavedSnapshot;
 windowSession.writeDraft({
 name: editor.currentCircuitName,
@@ -64323,6 +64325,7 @@ const name = path.slice('example:'.length);
 return openStateAsNewDesign(state, name, `Opened the example ${name}, unsaved. Save (Ctrl/Cmd+S) to keep it in your workspace.`);
 }
 function requestDocumentAction(description, run, cancel = null) {
+putBackGhost();
 if (!hasUnsavedChanges()) {
 if (windowsChanged()) void saveWindowState().then(run);
 else run();
@@ -68146,11 +68149,12 @@ if (!targets.has(key)) targets.set(key, new Set());
 targets.get(key).add(netId);
 };
 const standing = new Set();
+const netsByPin = circuit.netsByPin();
 for (const component of circuit.components.values()) {
 if (carried.has(component.refdes)) continue;
 for (const t of component.worldTerminals()) {
 standing.add(`${t.x},${t.y}`);
-add(t.x, t.y, circuit.netOfTerminal({ comp: component.refdes, term: t.name })?.id || null);
+add(t.x, t.y, netsByPin.get(`${component.refdes}.${t.name}`)?.id || null);
 }
 }
 const carriedNets = new Set(pins.map((pin) => pin.netId).filter(Boolean));
@@ -71462,6 +71466,7 @@ for (const { title, section } of sections) {
 const button = document.createElement('button');
 button.type = 'button';
 button.textContent = title;
+button.addEventListener('mousedown', (ev) => ev.preventDefault());
 button.addEventListener('click', () => {
 insertMenuParts.body.scrollTop = section.offsetTop - sections[0].section.offsetTop;
 });
@@ -71657,9 +71662,9 @@ x: placement.x, y: placement.y, rotation: placement.rotation,
 mirrorX: placement.mirrorX, mirrorY: placement.mirrorY, noLabel: false,
 });
 markModelChanged();
-if (fromWire && editor.wire?.source && placement.terminal) {
-connectWireToTerminal({ refdes: comp.refdes, term: placement.terminal, x: point.x, y: point.y }, before);
-} else {
+const wired = fromWire && editor.wire?.source && placement.terminal
+&& connectWireToTerminal({ refdes: comp.refdes, term: placement.terminal, x: point.x, y: point.y }, before);
+if (!wired) {
 editor.circuit.connectCoincident(comp.refdes);
 recordHistoryEntry(before);
 }
@@ -73573,6 +73578,7 @@ __exports.alignLegendColumn = alignLegendColumn;
 __exports.syncRenderedLabelMetrics = syncRenderedLabelMetrics;
 __exports.renderCanvas = renderCanvas;
 __exports.putBackGhost = putBackGhost;
+__exports.committedCircuit = committedCircuit;
 __exports.beginMarqueeSelection = beginMarqueeSelection;
 __exports.pickAt = pickAt;
 __exports.supplyBarGroup = supplyBarGroup;
@@ -76326,6 +76332,11 @@ if (!ghostInHand()) return false;
 cancelDrag();
 return true;
 }
+function committedCircuit() {
+if (previewTransaction?.baseCircuit) return previewTransaction.baseCircuit;
+const before = ghostInHand()?.ghost?.beforeSnapshot;
+return before ? reloadedCircuit(before) : circuit;
+}
 function putBackDrag() {
 if (drag && drag.mode !== 'radial') cancelDrag();
 }
@@ -76968,13 +76979,13 @@ const end = circuit.components.get(dst.refdes).terminalWorld(dst.term);
 const draftPath = draftRoutePath(wire, end);
 if (!draftPath || draftPath.length < 2) {
 logLine('There is no clear route for the wire. Move a part to make room.');
-return;
+return false;
 }
 const points = draftPath ? draftPath.slice(1, -1) : wire.points;
 noteTip('wire-commit');
 if (src.refdes) {
 connectTwo(src, dst, points, before || snapshot());
-return;
+return true;
 }
 const start = before || snapshot();
 const direct = wireDirection(circuit, null, `${dst.refdes}.${dst.term}`);
@@ -76985,6 +76996,7 @@ recordHistoryEntry(start);
 wire = newWireDraft();
 selectedNets = new Set();
 logLine(`Connected the wire to net ${net.id} at ${dst.refdes}.${dst.term}.`);
+return true;
 }
 function joinWireToNet(wireHit, selectedTarget = null) {
 const src = wire.source;
@@ -87941,6 +87953,7 @@ mathBox: (typeof label.toJSON === 'function' && label.toJSON().mathBox) || null,
 ...(label.image ? { image: label.image } : {}),
 ...(label.table ? { table: label.table } : {}),
 ...(label.stack ? { stack: { ...label.stack } } : {}),
+...(label.shape ? { shape: label.shape } : {}),
 ...(label.curve ? { curve: true } : {}),
 ...(label.bent && label.points?.length === 3 ? { bent: true } : {}),
 };

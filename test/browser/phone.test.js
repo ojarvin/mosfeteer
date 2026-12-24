@@ -217,6 +217,27 @@ test('on a phone the parts list sits above the dock, and a tap outside or on Ins
   }
 });
 
+test('in a narrow window, a click on a category of the parts list leaves the keys on the filter', async () => {
+  const h = await start({ docs: { amp: amplifier() }, width: 500, height: 800 });
+  try {
+    await h.open('amp');
+    await h.key('i');
+    await h.settle();
+    const { mid } = helpers(h);
+    const category = await mid('.insert-menu-categories button:nth-child(2)');
+    await h.mouse('mousePressed', category.x, category.y);
+    await h.mouse('mouseReleased', category.x, category.y);
+    assert.ok(await h.evaluate(`document.querySelector('.insert-menu-body').scrollTop`) > 0, 'the list goes to the category');
+    await h.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'r', text: 'r' });
+    assert.equal(await h.evaluate(`document.querySelector('.insert-menu-search').value`), 'r');
+    await h.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', windowsVirtualKeyCode: 27 });
+    await h.settle();
+    assert.equal(await h.evaluate(`!!document.querySelector('.insert-menu')`), false);
+  } finally {
+    await h.stop();
+  }
+});
+
 test('on a phone a new design does not focus its name field', async () => {
   const h = await start({ docs: { amp: amplifier() }, ...PHONE });
   try {

@@ -56,6 +56,20 @@ describe('gestures', { skip: browserSkip() }, () => {
     assert.equal(await ed(`[...c.components.values()].some((p) => p.type === 'capacitor')`), false);
   });
 
+  test('a part placed at the end of a wire that has no route is an undo step too', async () => {
+    await h.evaluate(`window.__run('add block B1 --at 800 -400')`);
+    const before = await ed('[c.components.size, e.history.length]');
+    await drag({ x: 0, y: -400 }, { x: 800, y: -400 }); // RD.a, into the body of the block
+    await h.until(`!!document.querySelector('.radial-menu')`);
+    await h.key('c');
+    await h.until(`document.querySelector('.quick-add-input')?.value === 'c'`);
+    await h.evaluate(`(() => { const input = document.querySelector('.quick-add-input'); input.value = 'capacitor'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.size === ${before[0] + 1})`);
+    assert.equal(await ed('e.history.length'), before[1] + 1, 'one undo step');
+    await h.key('u');
+    assert.equal(await ed('c.components.size'), before[0]);
+  });
+
   test('a lone part dropped onto a straight wire goes in series with it', async () => {
     // The wire from the junction to VOUT runs along y = -160 from x = 0 to 400.
     await h.evaluate(`window.__run('add resistor RS --at 200 400')`);
@@ -305,6 +319,24 @@ describe('gestures', { skip: browserSkip() }, () => {
       assert.equal(await ed('e.drag'), null);
       const parts = (text) => JSON.parse(text).components;
       assert.deepEqual(parts(await snapshot()), parts(start), 'save');
+    });
+
+    test(`the draft of a page that goes away has no ${name} in hand; another design opens with no question`, async () => {
+      assert.equal(await h.evaluate(`${h.module('document-session.js')}.then((m) => { m.adoptMeasuredBaseline(); return m.hasUnsavedChanges(); })`), false);
+      const count = await ed('c.components.size');
+      const at = await ed(`c.components.get('RD').transform`);
+      const p = await inHand(tool);
+      await hover({ x: p.x + 200, y: p.y });
+      const draft = await h.evaluate(`${h.module('document-session.js')}.then((m) => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; return Object.entries({ ...localStorage, ...sessionStorage }).filter(([key]) => key.startsWith('mosfeteer:draft:')).map(([, text]) => JSON.parse(text).state.components); })`);
+      assert.equal(draft.length, 1);
+      assert.equal(draft[0].length, count);
+      assert.deepEqual(draft[0].find((part) => part.refdes === 'RD').transform, at);
+      assert.equal(await ed('!!e.drag'), true, 'the page can come back with it still in hand');
+      await h.evaluate(`${h.module('document-session.js')}.then((m) => { void m.requestDocumentAction('Opening "x"', () => { window.__ran = true; }); })`);
+      await h.settle();
+      const asked = await h.evaluate(`(() => { const dialog = document.getElementById('switch-dialog'); const open = dialog.open; if (open) dialog.close(); return open; })()`);
+      assert.equal(asked, false);
+      assert.equal(await h.evaluate('window.__ran'), true);
     });
   }
 

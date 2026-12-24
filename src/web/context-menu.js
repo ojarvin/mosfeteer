@@ -394,10 +394,10 @@ function appendSwitchPhaseMenu(menu, target) {
       appendContextItem(submenu, plainMarkup(source), () => setPhase(source), { active: all((c) => switchGroupKey(c) === key) });
     }
     appendContextItem(submenu, 'None', () => setPhase(''), { active: all((c) => !switchPhase(c)) });
-    appendContextItem(submenu, 'New phase…', () => setTimeout(() => {
+    appendContextItem(submenu, 'New phase…', afterMenu(() => {
       const label = editor.circuit.labelOf(target.value.refdes);
       if (label) inlineEditLabel(label);
-    }, 0), { shortcut: 'Double-click label' });
+    }), { shortcut: 'Double-click label' });
   });
 }
 
@@ -1220,11 +1220,11 @@ function appendNotesItem(group, member, name = null) {
   const figure = listFigures(editor.circuit).find((candidate) => candidate.labels.includes(member) || candidate.components.includes(member));
   const action = figure || member.image?.name ? noteFigureAction(figure ? figure.id : member.image.name)
     : name ? { text: 'Add to notes', run: () => writeNoteAbout(name) } : null;
-  if (action) appendContextItem(group, action.text, () => setTimeout(action.run, 0));
+  if (action) appendContextItem(group, action.text, afterMenu(action.run));
 }
 
 /** A figure's Update (annotate-menu.js figureUpdate), when a tool draws it again. */
 function appendFigureUpdateItem(group, member) {
   const update = figureUpdate(member);
-  if (update) appendContextItem(group, update.text, () => setTimeout(update.run, 0));
+  if (update) appendContextItem(group, update.text, afterMenu(update.run));
 }

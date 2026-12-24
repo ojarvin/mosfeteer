@@ -24,7 +24,7 @@ import { viewFromCenter, fitView } from './canvas-view.js';
 import { clearLatestAnalysisResult, migrateAnalysisFormStorage, analysisFormScope } from './analysis-ui.js';
 import { editor } from './editor-state.js';
 import { closeToolbarMenu, scheduleToolbarFit, toolbarMenus } from './toolbar-ui.js';
-import { putBackGhost, applyJson, markModelChanged, render, setSelection } from './main.js';
+import { committedCircuit, putBackGhost, applyJson, markModelChanged, render, setSelection } from './main.js';
 import { setAttr } from './dom.js';
 import { promptText } from './annotation-tools.js';
 import { HOME_SCREEN_ADVICE, wantsHomeScreen, writesPicturePdf } from './web-app.js';
@@ -107,8 +107,7 @@ export function flushDraft() {
   try {
     // A tab can close during a pointer gesture. Persist only the committed
     // document, never the disposable preview clone.
-    const committed = editor.previewTransaction?.baseCircuit || editor.circuit;
-    const state = committed.toJSON();
+    const state = committedCircuit().toJSON();
     // A draft that matches its saved file stores the drawing one time.
     const clean = JSON.stringify(state) === editor.lastSavedSnapshot;
     windowSession.writeDraft({
@@ -897,6 +896,7 @@ async function openExampleDesign(path) {
 
 /** Run an action that replaces the open document, asking first when that can discard unsaved changes. */
 export function requestDocumentAction(description, run, cancel = null) {
+  putBackGhost();
   if (!hasUnsavedChanges()) {
     // Nothing to lose but what the windows show: that goes to the file first.
     if (windowsChanged()) void saveWindowState().then(run);

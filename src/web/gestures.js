@@ -369,11 +369,12 @@ export function pinJoinPoints(circuit, pins, carried = new Set()) {
     targets.get(key).add(netId);
   };
   const standing = new Set();
+  const netsByPin = circuit.netsByPin();
   for (const component of circuit.components.values()) {
     if (carried.has(component.refdes)) continue;
     for (const t of component.worldTerminals()) {
       standing.add(`${t.x},${t.y}`);
-      add(t.x, t.y, circuit.netOfTerminal({ comp: component.refdes, term: t.name })?.id || null);
+      add(t.x, t.y, netsByPin.get(`${component.refdes}.${t.name}`)?.id || null);
     }
   }
   const carriedNets = new Set(pins.map((pin) => pin.netId).filter(Boolean));
