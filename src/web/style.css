@@ -10820,6 +10820,10 @@ html.dark[data-accent] {
   gap: var(--space-2) var(--space-4);
   align-items: center;
 }
+.data-plot-pane-axes.data-plot-pane-scales { grid-template-columns: repeat(3, max-content); }
+.data-plot-scale { display: flex; align-items: center; gap: var(--space-4); }
+.data-plot-view + .data-plot-columns, .field-hint + .data-plot-columns { margin-top: var(--space-6); }
+.data-plot-left-out { flex-basis: 100%; margin: 0; }
 .data-plot-pane-head { color: var(--text-dim); font-size: var(--text-sm); }
 /* Narrow (the window docked), the fields shrink rather than scroll sideways. */
 .data-plot-pane-axes > input,

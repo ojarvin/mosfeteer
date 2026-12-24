@@ -36,19 +36,50 @@ export function traceIdCount(plot) {
 /** Whether a plot has more than one pane. */
 export const hasPanes = (plot) => Array.isArray(plot?.panes) && plot.panes.length > 1;
 
+/** The scale of an analysis plot's axis that has none of its own: a
+ *  response's frequency is on a log axis. */
+const usualScale = (plot, axis) => (plot?.kind === 'response' && axis === 'x' ? 'log' : 'linear');
+
+const usualScales = (plot) => ({ xScale: usualScale(plot, 'x'), yScale: usualScale(plot, 'y') });
+
+/** Whether the axes of a plot can be linear or log: not the complex plane
+ *  of a root locus. */
+export const takesScales = (plot) => !!plot && plot.kind !== 'locus';
+
+/** The scale of each axis of a pane of paneLayout: `{ x, y }`. A data
+ *  plot's axes have theirs with their names; an analysis plot keeps
+ *  `xScale` and `yScale`, each only where it is not the usual one. */
+export const paneScales = (pane) => ({ x: pane.x?.scale ?? pane.xScale ?? 'linear', y: pane.y?.scale ?? pane.yScale ?? 'linear' });
+
+/** `pane` of paneLayout with the scale of its axis `axis` set. */
+export const withPaneScale = (pane, axis, scale) => (pane[axis] ? { ...pane, [axis]: { ...pane[axis], scale } } : { ...pane, [`${axis}Scale`]: scale });
+
+/** The scales of `pane` as an analysis plot keeps them: those that are not `usual`. */
+const keptScales = (pane, usual) => Object.fromEntries(['xScale', 'yScale'].filter((key) => pane[key] && pane[key] !== usual[key]).map((key) => [key, pane[key]]));
+
+/** An analysis plot's scales as it keeps them for its first pane:
+ *  `{ xScale?, yScale? }`, a usual one left out. */
+export const ownScales = (plot) => keptScales(paneLayout({ kind: plot.kind, xScale: plot.xScale, yScale: plot.yScale }).panes[0], usualScales(plot));
+
 /** A plot's working layout: `{ panes: [{ row, col, traces: [id], x?, y?,
- *  view? }], share: { x, y } }`, the first pane's axes and zoom the plot's. */
+ *  xScale?, yScale?, view? }], share: { x, y } }`, the first pane's axes and
+ *  zoom the plot's. An analysis plot's panes each name both scales
+ *  (paneScales); a pane that keeps none has the first pane's. */
 export function paneLayout(plot) {
   const count = traceIdCount(plot);
   const data = plot?.kind === 'data';
-  const own = (source) => ({ ...(data ? { x: source.x, y: source.y } : {}), ...(source.view ? { view: source.view } : {}) });
+  const scale = (source, axis) => {
+    const own = source?.[`${axis}Scale`] ?? plot?.[`${axis}Scale`];
+    return takesScales(plot) && (own === 'log' || own === 'linear') ? own : usualScale(plot, axis);
+  };
+  const own = (source) => ({ ...(data ? { x: source.x, y: source.y } : { xScale: scale(source, 'x'), yScale: scale(source, 'y') }), ...(source.view ? { view: source.view } : {}) });
   if (!hasPanes(plot)) return { panes: [{ row: 0, col: 0, traces: Array.from({ length: count }, (_, i) => i), ...own(plot) }], share: { x: false, y: false } };
   const claimed = new Set(plot.panes.slice(1).flatMap((pane) => pane.traces || []));
   const panes = plot.panes.map((pane, k) => ({
     row: pane.row,
     col: pane.col,
     traces: k ? [...(pane.traces || [])] : Array.from({ length: count }, (_, i) => i).filter((id) => !claimed.has(id)),
-    ...own(k ? { x: pane.x || plot.x, y: pane.y || plot.y, view: pane.view } : plot),
+    ...own(k ? { ...pane, x: pane.x || plot.x, y: pane.y || plot.y } : plot),
   }));
   return { panes, share: { x: !!plot.share?.x, y: !!plot.share?.y } };
 }
@@ -89,10 +120,11 @@ export function remapCursorPanes(cursors, order) {
  */
 export function withPaneLayout(plot, layout) {
   const { layout: tidy, order } = compactLayout(layout);
-  const { panes: _panes, share: _share, view: _view, ...rest } = plot;
+  const { panes: _panes, share: _share, view: _view, xScale: _x, yScale: _y, ...rest } = plot;
   const data = plot.kind === 'data';
   const [first, ...others] = tidy.panes;
-  const next = { ...rest, ...(data && first.x ? { x: first.x, y: first.y } : {}), ...(first.view ? { view: first.view } : {}) };
+  const usual = usualScales(plot);
+  const next = { ...rest, ...(data && first.x ? { x: first.x, y: first.y } : {}), ...(data ? {} : keptScales(first, usual)), ...(first.view ? { view: first.view } : {}) };
   if (plot.cursors) next.cursors = remapCursorPanes(plot.cursors, order);
   if (!others.length) {
     if (next.cursors) next.cursors = next.cursors.map(({ pane: _pane, ...c }) => c);
@@ -100,7 +132,7 @@ export function withPaneLayout(plot, layout) {
   }
   next.panes = [{ row: first.row, col: first.col }, ...others.map((pane) => ({
     row: pane.row, col: pane.col, traces: [...pane.traces].sort((a, b) => a - b),
-    ...(data && pane.x ? { x: pane.x, y: pane.y } : {}), ...(pane.view ? { view: pane.view } : {}),
+    ...(data && pane.x ? { x: pane.x, y: pane.y } : {}), ...(data ? {} : keptScales(pane, { ...usual, ...first })), ...(pane.view ? { view: pane.view } : {}),
   }))];
   const share = { ...(tidy.share.x ? { x: true } : {}), ...(tidy.share.y ? { y: true } : {}) };
   if (Object.keys(share).length) next.share = share;
@@ -144,7 +176,7 @@ export function placeTrace(layout, id, target, side, { yLabel = null } = {}) {
     for (const pane of panes) if (pane[key] >= line) pane[key] += 1;
     at[key] = line;
   }
-  const axes = to.x ? { x: { ...to.x }, y: { ...to.y, ...(yLabel !== null ? { label: yLabel } : {}) } } : {};
+  const axes = to.x ? { x: { ...to.x }, y: { ...to.y, ...(yLabel !== null ? { label: yLabel } : {}) } } : { xScale: to.xScale, yScale: to.yScale };
   panes.push({ row: at.row, col: at.col, traces: [id], ...axes });
   return compactLayout({ ...layout, panes });
 }
@@ -191,25 +223,26 @@ export function remapPaneTraces(plot, base, order) {
 /**
  * A stored layout read back (a design file's `panes`, model.js): rows and
  * columns whole and small, each trace in one pane at most, the panes
- * after the first naming traces, compacted. `axis(a)` and `view(p, axes)`
+ * after the first naming traces, compacted. `axis(a)` and `view(p, pane)`
  * check a data plot's pane axes and a pane's zoom (`{ view }` or `{}`). Returns `{ panes, share }`
- * to spread on the plot, with `x`, `y`, `view` of the first pane when
+ * to spread on the plot, with `x`, `y`, the scales, `view` of the first pane when
  * compacting gave it another; `{}` for one pane.
  */
 export function readPanes(plot, count, { axis = null, view = () => ({}) } = {}) {
   if (!Array.isArray(plot?.panes) || plot.panes.length < 2) return {};
   const seen = new Set();
+  const scalesAt = axis ? [] : paneLayout({ ...plot, panes: plot.panes.map((pane) => pane || {}) }).panes.map(({ xScale, yScale }) => ({ xScale, yScale }));
   const cell = (v) => (Number.isInteger(v) && v >= 0 && v < MAX_PLOT_PANES ? v : null);
   const raw = plot.panes.slice(0, MAX_PLOT_PANES).map((pane, k) => {
     const traces = k ? (Array.isArray(pane?.traces) ? pane.traces : []).filter((id) => Number.isInteger(id) && id >= 0 && id < count && !seen.has(id) && seen.add(id)) : [];
-    const axes = axis ? { x: axis(k ? pane?.x || plot.x : plot.x), y: axis(k ? pane?.y || plot.y : plot.y) } : {};
+    const axes = axis ? { x: axis(k ? pane?.x || plot.x : plot.x), y: axis(k ? pane?.y || plot.y : plot.y) } : scalesAt[k];
     return { row: cell(pane?.row), col: cell(pane?.col), traces, ...axes, ...view(k ? pane : plot, axes) };
   });
   if (raw.some((pane) => pane.row === null || pane.col === null)) return {};
   raw[0].traces = Array.from({ length: count }, (_, i) => i).filter((id) => !seen.has(id));
   const cells = new Set(raw.map((pane) => `${pane.row},${pane.col}`));
   if (cells.size !== raw.length) return {};
-  const stored = withPaneLayout({ kind: axis ? 'data' : 'other', ...(plot.cursors ? { cursors: plot.cursors } : {}) }, { panes: raw, share: { x: plot.share?.x === true, y: plot.share?.y === true } });
+  const stored = withPaneLayout({ kind: plot.kind, ...(plot.cursors ? { cursors: plot.cursors } : {}) }, { panes: raw, share: { x: plot.share?.x === true, y: plot.share?.y === true } });
   const { kind: _kind, ...rest } = stored;
   return rest;
 }

@@ -88,7 +88,7 @@ test('a data plot\'s axes are named and scaled, zoomed and fitted, and its trace
   assert.throws(() => run(`annotation plottrace ${box.id} 1 rm`), /keeps one trace/);
   assert.throws(() => run(`annotation plotaxis ${box.id} z --scale log`), /usage: annotation plotaxis/);
   const plain = circuit.addAnnotation('box', { x: 0, y: 800, end: { x: 400, y: 1000 } });
-  assert.throws(() => run(`annotation plotaxis ${plain.id} x --scale log`), /is not a data plot/);
+  assert.throws(() => run(`annotation plotaxis ${plain.id} x --scale log`), /is not a plot with scales/);
 });
 
 test('a data plot read again keeps its place, axes, and zoom, and writes its legend where it was', () => {

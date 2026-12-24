@@ -265,6 +265,15 @@ columns separated by spaces (`src/core/csv-data.js`, `src/core/data-plot.js`,
   `annotation plotaxis`, `plotview`, and `plottrace` (N the trace id from
   1, the analysis's traces first; `--color` a palette name, `--hide` and
   `--show`, `--position M` a place in the list) edit it.
+- Each axis of any plot but a root locus is linear or log. A data plot's
+  scales are with its axis names; an analysis plot keeps `xScale` and
+  `yScale` only where they are not the usual ones (a response's x is log,
+  the others linear), for the plot and for each pane (`paneScales`,
+  `ownScales`, `src/core/plot-panes.js`; a pane without one has the
+  plot's). `plot-spec.js` `onScales` puts a kind's usual spec on them. An
+  update keeps them, but a spectrum's x scale is the one it was run for.
+  `setPlotAxis`, Plot settings, the ring's Log axis, and `plotaxis` set
+  them.
 - Annotating and Update plots never touch a data plot of a file. A sweep
   plot (`plot.sweep`) is drawn again by its sweep, and its Plot settings
   show the sweep's editor over the plot editor

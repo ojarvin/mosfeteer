@@ -19,7 +19,7 @@ import { TRACE_DRAWS, expressionPoints, normalizeExpr } from './expression-trace
 import { ownTraceCount } from './plot-spec.js';
 import { FIGURE_PLOT_KINDS, paneRowTops } from './plot-figure.js';
 import { plotFontSize } from './render.js';
-import { gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout } from './plot-panes.js';
+import { gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, takesScales, traceIdCount, withPaneLayout, withPaneScale } from './plot-panes.js';
 import { amplitudeDb } from './analysis/frequency.js';
 
 /** The colors a plot's traces take in turn: the analyses' eight, then
@@ -185,6 +185,10 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
     // update (a plot drawn with panes of its own, a Bode plot's, keeps the
     // way it was split after that).
     const { extra, cursors, panes, share } = target.plot || {};
+    // So do the scales of its axes, but a spectrum's frequency axis is the
+    // one it was run for.
+    const { xScale, yScale } = plot.kind === target.plot?.kind ? target.plot : {};
+    plot = { ...plot, ...(plot.role === 'spectrum' || !xScale ? {} : { xScale }), ...(yScale ? { yScale } : {}) };
     target.plot = normalizePlot({ ...plot, ...(extra ? { extra } : {}), ...(cursors ? { cursors } : {}), ...(panes && traceIdCount({ ...plot, extra }) === traceIdCount(target.plot) ? { panes, share } : {}) });
     // A plot from before figures is this tool's from now on.
     if (figure && !target.figure) target.figure = figure;
@@ -315,16 +319,20 @@ function installPanes(box, plot) {
   return true;
 }
 
-/** Name an axis ('x' or 'y') of a data plot, or set its scale ('linear',
- *  'log'). A zoom the new scale cannot show (at or under zero on log) goes.
+/** Set the scale ('linear', 'log') of an axis ('x' or 'y') of a plot, but not
+ *  of a root locus, or name an axis of a data plot. A zoom the new scale cannot show (at or under zero on log) goes.
  *  Returns whether anything changed. */
-export function setDataPlotAxis(box, axis, { label, scale, pane = 0 } = {}) {
-  const plot = dataPlotOf(box);
+export function setPlotAxis(box, axis, { label, scale, pane = 0 } = {}) {
+  const plot = box?.plot;
+  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" is not a plot with scales`);
+  if (label !== undefined && plot.kind !== 'data') throw new Error('the analysis names the axes of its plot: only the scale can change');
+  if (scale && !takesScales(plot)) throw new Error('the axes of a root locus are always linear');
   if (axis !== 'x' && axis !== 'y') throw new Error('the axis is x or y');
   if (scale !== undefined && scale !== 'log' && scale !== 'linear') throw new Error('the scale is log or linear');
   const layout = paneOf(plot, pane);
   const own = layout.panes[pane];
-  own[axis] = { ...own[axis], ...(label !== undefined ? { label } : {}), ...(scale ? { scale } : {}) };
+  if (label !== undefined) own[axis] = { ...own[axis], label };
+  if (scale) layout.panes[pane] = withPaneScale(own, axis, scale);
   return installPlot(box, withPaneLayout(plot, layout));
 }
 

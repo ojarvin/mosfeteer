@@ -73,6 +73,7 @@ import { onSheetRoomChange } from './floating-window.js';
 import { paneSize, worldPerPixel, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers } from './canvas-view.js';
 import { adoptDrawing, patchChildren, patchDrawing } from './svg-patch.js';
 import { syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } from './analysis-ui.js';
+import { createEdgePan } from './edge-pan.js';
 import { closeComponentContextMenu, openContextMenuAt, installContextMenu } from './context-menu.js';
 import { RIGHT_HOLD_MS, installRightPress, noteRightPress } from './right-press.js';
 import { installDoubleTaps, touchSurface } from './touch-surface.js';
@@ -2201,6 +2202,7 @@ export function stubSelection() {
 const STROKE_REACH_PX = 40;
 
 export function moveCursor(cellsX, cellsY) {
+  edgePan.stop();
   cursorPlaced = true;
   const next = { x: snap(cursor.x + cellsX * GRID), y: snap(cursor.y + cellsY * GRID) };
   cursor = wire && terminalSnap ? terminalSnapWorld(next) : next;
@@ -6213,7 +6215,7 @@ export function canvasMouseMove(ev) {
   if (!drag) {
     updateCanvasHover(w);
     // The cursor follows the mouse, always snapped to the nearest grid point.
-    // The view never pans on its own — pan manually with the middle button.
+    // Near an edge, a ghost moves the view slowly (edgePan).
     const point = mode === 'insert' && pendingPlace ? placementWorld(w, ev.shiftKey)
       : labelMode === 'line' || labelMode === 'arrow' ? draftPointAt(w, ev.shiftKey) : w;
     const nextCursor = cursorWorld(point);
@@ -6903,13 +6905,68 @@ canvasEl.addEventListener('mousedown', (ev) => {
   if (ev.button === 2) noteRightPress();
 });
 const isCompatibilityMove = compatibilityMoveFilter();
+/** Drags with nothing on its way to a place: they never move the view at an edge. */
+const STILL_DRAGS = new Set(['pan', 'zoom', 'marquee', 'deletemarquee', 'radial', 'radialpending', 'wirepick', 'copygrab', 'labelplace', 'bubblemove', 'sketch']);
+
+/** Something follows the pointer to its place: a part to put, a move, a copy,
+ *  a label, or a wire or an annotation that is being drawn. */
+function ghostFollowsPointer() {
+  if (quickAdd || inlineInput) return false;
+  if (mode === 'insert') return !!pendingPlace;
+  if (drag) return !STILL_DRAGS.has(drag.mode) && !!(drag.modal || drag.moved || ['copyghost', 'netlabelpaste'].includes(drag.mode));
+  return !!wire?.source || annotationPoints.length > 0 || !!annotationStart || ['net', 'annotation', 'equation', 'table'].includes(labelMode);
+}
+
+/** The canvas in client px, without the tool rail or the bars at its edges.
+ *  A finger that drags goes over a bar that is short, such as the touch bar. */
+function clearCanvasArea(ev) {
+  const { left, top, right, bottom } = document.querySelector('.canvas-pane').getBoundingClientRect();
+  const area = { left, top, right, bottom };
+  for (const bar of document.querySelectorAll('.canvas-pane > .mode-toolbar')) {
+    const r = bar.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    if (ev.pointerType === 'touch' && r.width < (right - left) / 2 && r.height < (bottom - top) / 2) continue;
+    if (r.height > r.width) {
+      if (r.left + r.width / 2 < (left + right) / 2) area.left = Math.max(area.left, r.right);
+      else area.right = Math.min(area.right, r.left);
+    } else if (r.top + r.height / 2 < (top + bottom) / 2) area.top = Math.max(area.top, r.bottom);
+    else area.bottom = Math.min(area.bottom, r.top);
+  }
+  return area;
+}
+
+/** The view that a ghost near an edge moves (edge-pan.js). */
+const edgePan = createEdgePan({
+  // A finger or a pen that is no longer down holds nothing. With a second
+  // finger the hand turns the ghost or zooms: the view stays.
+  active: (ev) => ghostFollowsPointer() && (ev.pointerType === 'mouse' || !ev.pointerType || !ev.buttons || touchInput.count() === 1),
+  area: clearCanvasArea,
+  move(dx, dy, ev) {
+    cancelViewAnimation();
+    const scale = worldPerPixel();
+    view.x += dx * scale;
+    view.y += dy * scale;
+    canvasMouseMove(ev);
+    if (ev.pointerType === 'touch') syncTouchLoupe(ev);
+    scheduleInteractionRender();
+  },
+});
+
+/** The mouse moved: over the rail or a window it only pans with a button down. */
+function followEdgePan(ev) {
+  if (ev.buttons || canvasEl.contains(ev.target)) edgePan.follow(ev);
+  else edgePan.stop();
+}
+
 function canvasPointerMove(ev) {
   // A press of a finger or a pen goes to touch-input.js (touch-surface.js).
   if (touchInput.owns(ev)) return;
   // A finger has no hover, and a palm beside the pen is not a pointer.
   if (ev.pointerType === 'touch') return;
   cursorPlaced = true;
-  if (!isCompatibilityMove(ev)) canvasMouseMove(ev);
+  if (isCompatibilityMove(ev)) return;
+  canvasMouseMove(ev);
+  followEdgePan(ev);
 }
 canvasEl.addEventListener('mousemove', canvasPointerMove);
 canvasEl.addEventListener('pointermove', canvasPointerMove);
@@ -6976,7 +7033,7 @@ function liftedPress(ev) {
   const event = touchPress(ev);
   if (!ghostLifted || ev.pointerType === 'pen') return event;
   const top = canvasEl.getBoundingClientRect().top;
-  return { ...event, clientY: Math.max(top, ev.clientY - GHOST_LIFT_PX) };
+  return { ...event, clientY: Math.max(top, ev.clientY - GHOST_LIFT_PX), fingerY: ev.clientY };
 }
 
 /** The drags of a wire or of its point: in the touch layout, a loupe shows them. */
@@ -7114,6 +7171,7 @@ const touchInput = touchSurface(canvasEl, {
   tap(ev) {
     forgetClicks();
     hideLoupe();
+    edgePan.stop();
     // A tap on the drawing closes the parts list.
     if (mode === 'insert' && !pendingPlace) {
       activateSelect();
@@ -7150,14 +7208,19 @@ const touchInput = touchSurface(canvasEl, {
     forgetClicks();
   },
   aim: (ev) => {
-    canvasMouseMove(liftedPress(ev));
+    const event = liftedPress(ev);
+    canvasMouseMove(event);
+    edgePan.follow(event);
     syncTouchLoupe(ev);
   },
   move: (ev) => {
-    canvasMouseMove(touchPress(ev));
+    const event = touchPress(ev);
+    canvasMouseMove(event);
+    edgePan.follow(event);
     syncTouchLoupe(ev);
   },
   release: (ev) => {
+    edgePan.stop();
     hideLoupe();
     canvasMouseUp(touchPress(ev));
   },
@@ -7168,6 +7231,7 @@ const touchInput = touchSurface(canvasEl, {
   },
   flip: (axis) => (axis === 'x' ? transformGhost('mirrorX', 'mirror-x') : transformGhost('mirrorY', 'mirror-y')),
   cancel() {
+    edgePan.stop();
     ghostLifted = false;
     hideLoupe();
     if (drag?.mode === 'sketch') sketchCancel();
@@ -7227,6 +7291,7 @@ const touchInput = touchSurface(canvasEl, {
     render();
   },
   pinchStart(points) {
+    edgePan.stop();
     cancelViewAnimation();
     pinch = pinchOf(points, view);
   },
@@ -7282,13 +7347,17 @@ function forwardCanvasMove(ev) {
     canvasPointerMove(ev);
     return;
   }
-  if (!shouldForwardCanvasMove(ev.target, canvasEl)) return;
+  if (canvasEl.contains(ev.target)) return;
+  if (!shouldForwardCanvasMove(ev.target, canvasEl)) { edgePan.stop(); return; }
   const r = document.querySelector('.canvas-pane')?.getBoundingClientRect();
-  if (!r || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) return;
+  if (!r || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) { edgePan.stop(); return; }
   canvasPointerMove(ev);
 }
 window.addEventListener('pointermove', forwardCanvasMove, true);
 window.addEventListener('mousemove', forwardCanvasMove, true);
+// The pointer left the page, or the page lost the keys: the view stops.
+document.documentElement.addEventListener('mouseleave', () => edgePan.stop());
+window.addEventListener('blur', () => edgePan.stop());
 canvasEl.addEventListener('mouseenter', () => {
   cursorInCanvas = true;
   scheduleInteractionRender();
@@ -7932,6 +8001,7 @@ function onNormalKey(key, shiftKey = false) {
         ghost.moved = true;
         recordMoveGhostMutation();
       }
+      edgePan.stop();
       followCursor();
     } else {
       moveCursor(nudgeKey[0], nudgeKey[1]);

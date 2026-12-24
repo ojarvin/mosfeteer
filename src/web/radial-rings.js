@@ -25,7 +25,8 @@ import { setHighlightFrom, switchGroupKey, switchPhases, switchState } from '../
 import { COLOR_PALETTE, DEFAULT_INK, resolveColor } from '../core/style.js';
 import { STACK_DEFAULT } from '../core/box-stack.js';
 import { partKind } from '../core/parts-table.js';
-import { setDataPlotAxis, takesFileTraces } from '../core/data-plot.js';
+import { setPlotAxis, takesFileTraces } from '../core/data-plot.js';
+import { paneLayout, paneScales, takesScales } from '../core/plot-panes.js';
 import { isSignalBlock } from '../core/transfer-function.js';
 import { quickAddPlacement } from './gestures.js';
 import { noteTip } from './onboarding.js';
@@ -370,15 +371,15 @@ function boxShapeItem(box) {
 
 const shapeRing = (label) => [COLOR, DASH, WIDTH, COPY, DELETE, MOVE, label.kind === 'box' ? boxShapeItem(label) : HEADS, ORDER];
 
-/** The other scale of a plot's frequency or data axis. */
+/** The other scale of a plot's horizontal axis. */
 function scaleItem(box) {
   const { plot } = box;
-  const data = plot.kind === 'data';
-  const spectrum = plot.role === 'spectrum';
-  const linear = data ? plot.x.scale !== 'log' : plot.xScale === 'linear';
-  return { label: linear ? 'Log axis' : 'Linear axis', title: `Make the horizontal axis ${linear ? 'logarithmic' : 'linear'}`, icon: 'plots', enabled: () => data || spectrum, run: () => {
-    if (data) edit(() => setDataPlotAxis(box, 'x', { scale: linear ? 'log' : 'linear' }));
-    else void updatePlot(box, { xScale: linear ? 'log' : 'linear' });
+  const linear = paneScales(paneLayout(plot).panes[0]).x === 'linear';
+  return { label: linear ? 'Log axis' : 'Linear axis', title: `Make the horizontal axis ${linear ? 'logarithmic' : 'linear'}`, icon: 'plots', enabled: () => takesFileTraces(box) && takesScales(plot), run: () => {
+    const scale = linear ? 'log' : 'linear';
+    // A spectrum is run again: its points are as close as its axis can show.
+    if (plot.role === 'spectrum') void updatePlot(box, { xScale: scale });
+    else edit(() => setPlotAxis(box, 'x', { scale }));
   } };
 }
 

@@ -47,6 +47,69 @@ describe('canvas editing', { skip: browserSkip() }, () => {
     await h.until(`${h.module('editor-state.js')}.then((m) => !!m.editor.pendingPlace)`);
   };
 
+  const paneBox = () => h.evaluate(`(() => { const r = document.querySelector('.canvas-pane').getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })()`);
+  const editorNow = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => ({ x: m.editor.view.x, y: m.editor.view.y, cursor: { ...m.editor.cursor }, history: m.editor.history.length }))`);
+  const hover = (p, options = { button: 'none', buttons: 0 }) => h.mouse('mouseMoved', p.x, p.y, options);
+
+  test('a part on its way moves the view slowly near an edge, and stays under the pointer; away from the edge the view stops', async () => {
+    await arm('resistor');
+    const pane = await paneBox();
+    const middle = { x: (pane.left + pane.right) / 2, y: (pane.top + pane.bottom) / 2 };
+    await hover(middle);
+    await h.settle();
+    const start = await editorNow();
+    const edge = { x: middle.x, y: pane.bottom - 2 };
+    const began = Date.now();
+    await hover(edge);
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.view.y > ${start.y} + 80)`);
+    // Never faster than the speed at the edge (300 px in a second), with room for the clock.
+    const scale = await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.worldPerPixel())`);
+    const moved = await editorNow();
+    assert.ok((moved.y - start.y) / scale <= 0.3 * (Date.now() - began) + 20);
+    assert.equal(moved.x, start.x);
+    await hover(middle);
+    await h.settle();
+    const still = await editorNow();
+    await h.settle();
+    assert.deepEqual(await editorNow(), still, 'the view stops');
+    const world = await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.clientToWorld(${middle.x}, ${middle.y}))`);
+    assert.ok(Math.abs(world.x - still.cursor.x) <= 20.01 && Math.abs(world.y - still.cursor.y) <= 20.01);
+    // With no ghost, the edge does nothing.
+    await h.key('Escape');
+    await h.key('Escape');
+    await hover(edge);
+    await h.settle();
+    assert.equal((await editorNow()).y, still.y);
+  });
+
+  test('a part that is dragged to an edge goes on with the view, and one undo puts it back', async () => {
+    const middle = await viewPoint(0.7, 0.5);
+    await h.evaluate(`window.__run('add resistor RX --at ${middle.x} ${middle.y}')`);
+    await h.settle();
+    const place = () => circuit(`({ x: c.components.get('RX').transform.x, y: c.components.get('RX').transform.y })`);
+    const before = await place();
+    const box = await circuit(`c.components.get('RX').bboxWorld()`);
+    const from = await at(box.x + box.w / 2, box.y + box.h / 2);
+    const pane = await paneBox();
+    const held = { button: 'left', buttons: 1 };
+    await hover(from);
+    await h.mouse('mousePressed', from.x, from.y);
+    await hover({ x: from.x, y: from.y - 60 }, held);
+    const start = await editorNow();
+    await hover({ x: from.x, y: pane.top + 2 }, held);
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.view.y < ${start.y} - 80)`);
+    await h.mouse('mouseReleased', from.x, pane.top + 2);
+    await h.settle();
+    const after = await editorNow();
+    await h.settle();
+    assert.equal((await editorNow()).y, after.y, 'the release stops the view');
+    const now = await place();
+    const shown = await at(now.x + (box.x + box.w / 2 - before.x), now.y + (box.y + box.h / 2 - before.y));
+    assert.ok(Math.abs(shown.y - (pane.top + 2)) < 80, `the part is under the pointer: ${shown.y}`);
+    await h.key('u');
+    assert.deepEqual(await place(), before);
+  });
+
   test('any tool is picked straight from another, dropping its uncommitted work; re-picking Wire keeps the draft', async () => {
     await h.key('w');
     await clickAt(-120, 0); // M1's gate

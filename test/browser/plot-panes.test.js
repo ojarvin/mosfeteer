@@ -101,6 +101,40 @@ describe('plot panes', { skip: browserSkip() }, () => {
     await h.open('panes');
   });
 
+  test('an analysis plot has a scale for each axis in its settings, for each subplot too; Apply keeps them', async () => {
+    await h.open('response');
+    const settle = () => h.settle();
+    const openIt = () => h.evaluate(`${h.module('editor-state.js')}.then((s) => ${h.module('data-plot-ui.js')}.then((m) => m.openPlotSettings([...s.editor.circuit.labels.values()].find((l) => l.plot))))`);
+    const scales = () => h.evaluate(`[...document.querySelectorAll('.plot-settings-window [data-axis-scale]')].map((s) => s.dataset.axisScale + ':' + s.value)`);
+    const choose = (n, value) => h.evaluate(`(() => { const s = document.querySelectorAll('.plot-settings-window [data-axis-scale]')[${n}]; s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const leftOut = () => h.evaluate(`document.querySelector('.data-plot-left-out').checkVisibility()`);
+    const kept = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => { const { plot } = [...m.editor.circuit.labels.values()].find((l) => l.plot); return [plot.xScale || null, plot.yScale || null, plot.panes?.[1]?.yScale || null]; })`);
+    await openIt();
+    await h.until(`!!document.querySelector('.plot-settings-window .plot-view svg path')`);
+    assert.deepEqual(await scales(), ['x:log', 'y:linear']);
+    assert.equal(await h.evaluate(`document.querySelectorAll('.plot-settings-window [data-axis-label]').length`), 0);
+    assert.equal(await leftOut(), false);
+    await choose(0, 'linear');
+    await choose(1, 'log');
+    await settle();
+    assert.equal(await leftOut(), true, 'the values below 0 dB are not shown');
+    await h.evaluate(`${button('.plot-settings-window', 'Apply')}.click()`);
+    await h.until(`!document.querySelector('.plot-settings-window')`);
+    assert.deepEqual(await kept(), ['linear', 'log', null]);
+    // A subplot has its own.
+    await openIt();
+    await h.until(`!!document.querySelector('.plot-settings-window .data-plot-curve')`);
+    assert.deepEqual(await scales(), ['x:linear', 'y:log']);
+    await h.evaluate(`(() => { const row = document.querySelectorAll('.plot-settings-window .data-plot-curve')[1]; row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); row.focus(); row.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true })); })()`);
+    await h.until(`document.querySelectorAll('.plot-settings-window [data-axis-scale]').length === 4`);
+    await choose(1, 'linear');
+    assert.deepEqual(await scales(), ['x:linear', 'y:linear', 'x:linear', 'y:log']);
+    await h.evaluate(`${button('.plot-settings-window', 'Apply')}.click()`);
+    await h.until(`!document.querySelector('.plot-settings-window')`);
+    assert.deepEqual(await kept(), ['linear', null, 'log']);
+    await h.open('panes');
+  });
+
   test('a legend not yet measured follows its plot when the plot moves first (Arrange), rather than going back', async () => {
     await h.open('panes');
     const id = await h.evaluate(`Promise.all([${h.module('main.js')}, ${h.module('editor-state.js')}, import(new URL('../core/data-plot.js', document.querySelector('script[src="main.js"]').src).href)]).then(([m, s, d]) => {

@@ -16,7 +16,7 @@
  */
 
 import { locusNotes, swingLimit, swingLimitText } from './bode-figure.js';
-import { firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace } from './plot-panes.js';
+import { firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace, paneScales } from './plot-panes.js';
 import { fromU, specView } from './plot-scale.js';
 import { PLOT_FLOOR_DB, SPECTRUM_FLOOR_DB } from './analysis/frequency.js';
 import { textWithMathTex } from './tex-markup.js';
@@ -61,20 +61,47 @@ function responseY(plot, phase) {
   };
 }
 
+/**
+ * `spec` with its axes on the scales `{ x, y }` ('log', 'linear'), which an
+ * analysis plot's settings can change. A linear axis made log loses what
+ * only a linear one has: whole steps, a floor, and the values at or under
+ * zero that it includes. Its range starts at the least positive x of
+ * `series`. A log axis of frequency made linear starts at 0.
+ */
+function onScales(spec, scales, series = spec.series) {
+  const next = { ...spec };
+  if (scales.x !== spec.x.scale) {
+    const { range, step: _step, include, ...x } = spec.x;
+    const xs = series.flatMap((s) => s.points.map(([v]) => v)).filter((v) => v > 0 && Number.isFinite(v));
+    const low = range && xs.length ? Math.max(range[0], xs.reduce((a, b) => Math.min(a, b))) : null;
+    next.x = { ...x, scale: scales.x, ...(scales.x === 'linear' ? { range: [0, range[1]], include } : low !== null && low < range[1] ? { range: [low, range[1]] } : {}) };
+  }
+  if (scales.y !== spec.y.scale) {
+    const { step: _step, floor: _floor, ceiling, include, ...y } = spec.y;
+    next.y = { ...y, scale: scales.y, include: (include || []).filter((v) => v > 0), ...(ceiling > 0 ? { ceiling: Math.log10(ceiling) } : {}) };
+  }
+  next.key = next.x === spec.x && next.y === spec.y ? spec.key : `${spec.key}:${scales.x}:${scales.y}`;
+  return next;
+}
+
 /** A frequency response (signal-flow.js `responsePlot`); a Bode plot's
  *  phases (`phaseOf`) as curves of their own, `phase` (paneSpecs gives
  *  them their axis). */
 export function responseSpec(plot) {
+  return onScales(usualResponse(plot), paneScales(paneLayout(plot).panes[0]));
+}
+
+/** responseSpec on its usual scales. */
+function usualResponse(plot) {
   const phase = plot.quantity === 'phase';
   return {
     key: `response:${plot.role || ''}:${phase ? 'phase' : plot.units || 'db'}:${plot.axis}`,
     title: phase ? 'Phase responses' : plot.role === 'spectrum' ? 'Spectra' : 'Magnitude responses',
     x: {
-      scale: plot.xScale === 'linear' ? 'linear' : 'log',
+      scale: 'log',
       label: plot.axis === 'normalized' ? 'f/f_{s}' : plot.axis === 'hz' ? 'f' : 'ω',
       title: plot.axis === 'normalized' ? 'Frequency (f/f_{s})' : plot.axis === 'hz' ? 'Frequency (Hz)' : 'Angular frequency (rad/s)',
-      // A linear axis starts at 0.
-      range: [plot.xScale === 'linear' ? 0 : pow10(plot.range.low), pow10(plot.range.high)],
+      range: [pow10(plot.range.low), pow10(plot.range.high)],
     },
     y: responseY(plot, phase),
     series: plot.traces.map((trace, index) => ({ trace, index })).filter(({ trace }) => !trace.hidden && !(trace.phaseOf !== undefined && plot.traces[trace.phaseOf]?.hidden)).flatMap(({ trace, index }) => [
@@ -235,11 +262,20 @@ export const ownTraceCount = (plot) => (plot.kind === 'locus' ? 1 : plot.traces?
 
 /** The spec of any plot on the drawing that a window shows: an analysis
  *  plot with the traces added to it from files over its own, or a data
- *  plot, and its markers (plot-cursors.js). Null for a Bode sketch, which
- *  windows show as two plots. */
+ *  plot, and its markers (plot-cursors.js), on the scales of its axes.
+ *  Null for a Bode sketch, which windows show as two plots. */
 export function plotSpec(plot) {
+  const spec = usualSpec(plot);
+  return spec && scaledSpec(spec, plot, paneScales(paneLayout(plot).panes[0]));
+}
+
+/** `spec` of `plot` on `scales`, its x range over the traces from files too. */
+const scaledSpec = (spec, plot, scales) => (plot.kind === 'data' || spec.equal ? spec : withExtraRange(onScales(spec, scales), plot));
+
+/** plotSpec on the usual scales of its kind, before its x range is widened. */
+function usualSpec(plot) {
   const own = plot.kind === 'data' ? dataSpec(plot)
-    : plot.kind === 'response' ? responseSpec(plot)
+    : plot.kind === 'response' ? usualResponse(plot)
     : plot.kind === 'step' || plot.kind === 'wave' ? stepSpec(plot)
     : plot.kind === 'swing' ? swingSpec(plot)
     : plot.kind === 'locus' ? locusSpec(plot)
@@ -249,7 +285,7 @@ export function plotSpec(plot) {
   if (!plot.extra) return spec;
   const parametric = plot.kind === 'locus' ? { parametric: true } : {};
   const base = ownTraceCount(plot);
-  return { ...withExtraRange(spec, plot), series: [...spec.series, ...plot.extra.map((trace, k) => ({ trace: base + k, label: trace.label, color: trace.color, role: 'curve', ...drawOf(trace), points: trace.points.map(([x, y]) => [x, y]), ...parametric }))] };
+  return { ...spec, series: [...spec.series, ...plot.extra.map((trace, k) => ({ trace: base + k, label: trace.label, color: trace.color, role: 'curve', ...drawOf(trace), points: trace.points.map(([x, y]) => [x, y]), ...parametric }))] };
 }
 
 /**
@@ -267,14 +303,14 @@ export function plotSpec(plot) {
  * each column's highest pane. One pane is the plot's own spec.
  */
 export function paneSpecs(plot) {
-  const base = plotSpec(plot);
+  const base = usualSpec(plot);
   if (!base) return null;
   const layout = paneLayout(plot);
   const { rows, cols } = gridSize(layout);
   const share = layout.share;
   const all = (base.cursors || []).map((cursor, index) => ({ cursor, index }));
   if (!hasPanes(plot)) {
-    return { rows: 1, cols: 1, share, layout, panes: [{ row: 0, col: 0, spec: base, cursors: all.map(({ index }) => index), x: { numbers: true }, y: { numbers: true }, marks: true }] };
+    return { rows: 1, cols: 1, share, layout, panes: [{ row: 0, col: 0, spec: plotSpec(plot), cursors: all.map(({ index }) => index), x: { numbers: true }, y: { numbers: true }, marks: true }] };
   }
   const paneOf = (series) => paneOfTrace(layout, series.trace ?? 0);
   const data = plot.kind === 'data';
@@ -290,6 +326,10 @@ export function paneSpecs(plot) {
       const phaseOf = (k2) => base.series.some((s) => s.phase && s.role === 'curve' && paneOf(s) === k2) && !base.series.some((s) => !s.phase && s.role !== 'band' && s.trace !== undefined && paneOf(s) === k2);
       const phase = plot.quantity === 'phase' || phaseOf(share.y ? 0 : k);
       if (phase !== (plot.quantity === 'phase')) spec = { ...spec, y: responseY(plot, phase), hlines: phase ? [] : [{ y: 0, role: 'zero' }] };
+    }
+    if (!data) {
+      const scales = (axis) => paneScales(share[axis] ? layout.panes[0] : pane)[axis];
+      spec = scaledSpec(spec, plot, { x: scales('x'), y: scales('y') });
     }
     // Notes and crosses are the first trace's.
     if (paneOfTrace(layout, 0) !== k) spec = { ...spec, notes: [], crosses: [] };

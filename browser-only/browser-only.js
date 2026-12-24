@@ -21119,14 +21119,14 @@ __exports.evaluate = evaluate;
 __exports.commandHelp = commandHelp;
 __exports.runCommand = runCommand;
 let plotCsv, plotSeries; __bind(() => { ({ plotCsv, plotSeries } = __require("src/core/plot-export.js")); });
-let appendPlotTraces, plotTraceList, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace; __bind(() => { ({ appendPlotTraces, plotTraceList, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace } = __require("src/core/data-plot.js")); });
+let appendPlotTraces, plotTraceList, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace; __bind(() => { ({ appendPlotTraces, plotTraceList, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace } = __require("src/core/data-plot.js")); });
 let TRACE_COLORS, analyzeSignalFlow, complexText, transferTex; __bind(() => { ({ TRACE_COLORS, analyzeSignalFlow, complexText, transferTex } = __require("src/core/analysis/signal-flow.js")); });
 let analyzeLogic; __bind(() => { ({ analyzeLogic } = __require("src/core/analysis/logic.js")); });
 let analyzeSwitchedCap; __bind(() => { ({ analyzeSwitchedCap } = __require("src/core/analysis/switched-cap.js")); });
 let deriveSmallSignal, smallSignalRequest; __bind(() => { ({ deriveSmallSignal, smallSignalRequest } = __require("src/core/analysis/derive.js")); });
 let sketchValues; __bind(() => { ({ sketchValues } = __require("src/core/analysis/bode.js")); });
 let numericLoopGain, numericSmallSignal; __bind(() => { ({ numericLoopGain, numericSmallSignal } = __require("src/core/analysis/engine.js")); });
-let PANE_SIDES, magnitudeOverPhase, paneLayout; __bind(() => { ({ PANE_SIDES, magnitudeOverPhase, paneLayout } = __require("src/core/plot-panes.js")); });
+let PANE_SIDES, magnitudeOverPhase, paneLayout, paneScales; __bind(() => { ({ PANE_SIDES, magnitudeOverPhase, paneLayout, paneScales } = __require("src/core/plot-panes.js")); });
 let BODE_QUANTITIES, NUMERIC_KEYS, bodeUnits, bodeAsymptotesShown, bodeParameters, bodePlotInHz, bodeRatios, bodeResponsePlot, bodeSketchOf, bodeTraceLabel; __bind(() => { ({ BODE_QUANTITIES, NUMERIC_KEYS, bodeUnits, bodeAsymptotesShown, bodeParameters, bodePlotInHz, bodeRatios, bodeResponsePlot, bodeSketchOf, bodeTraceLabel } = __require("src/core/analysis/bode-plot.js")); });
 let ANALYSIS_OPTION_DEFAULTS; __bind(() => { ({ ANALYSIS_OPTION_DEFAULTS } = __require("src/core/analysis/options.js")); });
 let logicEquations, logicTable, signalFlowTable, smallSignalTable, switchedCapTable, synthesisEquations, synthesisTable; __bind(() => { ({ logicEquations, logicTable, signalFlowTable, smallSignalTable, switchedCapTable, synthesisEquations, synthesisTable } = __require("src/core/analysis/annotation-tables.js")); });
@@ -21717,7 +21717,8 @@ return [
 '                                   and --ratio means a magnitude ratio. --every N reads one row in N (the default is all rows).',
 '                                   The command guesses the options that you do not set. The design keeps the traces, not the file.',
 '  annotation plotcsv PLOT [--traces N,N] [--sep comma|semicolon|tab] [--decimal point|comma] - Show the numbers of a plot as CSV text. The traces start at 1.',
-'  annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] [--pane M] - Set the name or the scale of an axis of a data plot, in pane M (from 1).',
+'  annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] [--pane M] - Set the scale of an axis of a plot, or the name of an axis of a data plot, in pane M (from 1).',
+'                                   A log axis shows only the values above zero. The axes of a root locus are always linear.',
 '  annotation plotview PLOT x|y LOW HIGH|fit [--pane M] - Zoom an axis of a data plot, or fit it to the data, in pane M (from 1).',
 '  annotation plotpane PLOT N into|above|below|left|right [M] - Move trace N into pane M, or into a new pane on that side of pane M.',
 '                                   The traces start at 1: first the traces of the plot, then the traces from files. The panes start at 1,',
@@ -23252,9 +23253,10 @@ const box = circuit.labels.get(pos[1]);
 const usage = 'usage: annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] [--pane M]';
 if (!box || !['x', 'y'].includes(pos[2]) || pos.length !== 3 || (!flags.label && !flags.scale)) throw new Error(usage);
 const pane = paneFlag(usage);
-const changed = setDataPlotAxis(box, pos[2], { label: flags.label?.[0], scale: flags.scale?.[0], pane });
-const axis = paneLayout(box.plot).panes[pane][pos[2]];
-return result(`${box.id}: ${pos[2]} axis ${axis.scale}${axis.label ? `, "${axis.label}"` : ''}`, box.toJSON(), changed);
+const changed = setPlotAxis(box, pos[2], { label: flags.label?.[0], scale: flags.scale?.[0], pane });
+const own = paneLayout(box.plot).panes[pane];
+const name = own[pos[2]]?.label;
+return result(`${box.id}: ${pos[2]} axis ${paneScales(own)[pos[2]]}${name ? `, "${name}"` : ''}`, box.toJSON(), changed);
 }
 if (op === 'plotview') {
 const box = circuit.labels.get(pos[1]);
@@ -25344,7 +25346,7 @@ __exports.placeDataPlot = placeDataPlot;
 __exports.writePlot = writePlot;
 __exports.plotLegendStack = plotLegendStack;
 __exports.stackPlotLegend = stackPlotLegend;
-__exports.setDataPlotAxis = setDataPlotAxis;
+__exports.setPlotAxis = setPlotAxis;
 __exports.setDataPlotView = setDataPlotView;
 __exports.placePlotTrace = placePlotTrace;
 __exports.swapPlotPanes = swapPlotPanes;
@@ -25373,7 +25375,7 @@ let TRACE_DRAWS, expressionPoints, normalizeExpr; __bind(() => { ({ TRACE_DRAWS,
 let ownTraceCount; __bind(() => { ({ ownTraceCount } = __require("src/core/plot-spec.js")); });
 let FIGURE_PLOT_KINDS, paneRowTops; __bind(() => { ({ FIGURE_PLOT_KINDS, paneRowTops } = __require("src/core/plot-figure.js")); });
 let plotFontSize; __bind(() => { ({ plotFontSize } = __require("src/core/render.js")); });
-let gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout; __bind(() => { ({ gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout } = __require("src/core/plot-panes.js")); });
+let gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, takesScales, traceIdCount, withPaneLayout, withPaneScale; __bind(() => { ({ gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, takesScales, traceIdCount, withPaneLayout, withPaneScale } = __require("src/core/plot-panes.js")); });
 let amplitudeDb; __bind(() => { ({ amplitudeDb } = __require("src/core/analysis/frequency.js")); });
 const DATA_TRACE_COLORS = Object.freeze([...TRACE_COLORS, ...['crimson', 'indigo', 'cyan', 'magenta', 'green', 'blue', 'lime', 'slate'].map((token) => COLOR_PALETTE[token])]);
 const PLOT_BOX = { w: 20, h: 12 };
@@ -25476,6 +25478,8 @@ return old ? { ...trace, ...(old.name ? { name: old.name } : {}), ...(old.keepCo
 if (plot.kind === 'locus') plot = keep(plot);
 else if (Array.isArray(plot.traces)) plot = { ...plot, traces: plot.traces.map(keep) };
 const { extra, cursors, panes, share } = target.plot || {};
+const { xScale, yScale } = plot.kind === target.plot?.kind ? target.plot : {};
+plot = { ...plot, ...(plot.role === 'spectrum' || !xScale ? {} : { xScale }), ...(yScale ? { yScale } : {}) };
 target.plot = normalizePlot({ ...plot, ...(extra ? { extra } : {}), ...(cursors ? { cursors } : {}), ...(panes && traceIdCount({ ...plot, extra }) === traceIdCount(target.plot) ? { panes, share } : {}) });
 if (figure && !target.figure) target.figure = figure;
 for (const label of circuit.plotLegend(target)) circuit.removeLabel(label.id);
@@ -25565,13 +25569,17 @@ if (!installPlot(box, plot)) return false;
 restackRows(box.circuit, box, had);
 return true;
 }
-function setDataPlotAxis(box, axis, { label, scale, pane = 0 } = {}) {
-const plot = dataPlotOf(box);
+function setPlotAxis(box, axis, { label, scale, pane = 0 } = {}) {
+const plot = box?.plot;
+if (!takesFileTraces(box)) throw new Error(`"${box?.id}" is not a plot with scales`);
+if (label !== undefined && plot.kind !== 'data') throw new Error('the analysis names the axes of its plot: only the scale can change');
+if (scale && !takesScales(plot)) throw new Error('the axes of a root locus are always linear');
 if (axis !== 'x' && axis !== 'y') throw new Error('the axis is x or y');
 if (scale !== undefined && scale !== 'log' && scale !== 'linear') throw new Error('the scale is log or linear');
 const layout = paneOf(plot, pane);
 const own = layout.panes[pane];
-own[axis] = { ...own[axis], ...(label !== undefined ? { label } : {}), ...(scale ? { scale } : {}) };
+if (label !== undefined) own[axis] = { ...own[axis], label };
+if (scale) layout.panes[pane] = withPaneScale(own, axis, scale);
 return installPlot(box, withPaneLayout(plot, layout));
 }
 function setDataPlotView(box, axis, range, { pane = 0 } = {}) {
@@ -28143,7 +28151,7 @@ let fanStacks, normalizeStack, segmentEnters, stackRects, stackedBoxes, wireEcho
 let PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex; __bind(() => { ({ PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex } = __require("src/core/part-value.js")); });
 let MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_TYPES, mosSizeTex, normalizeMosSize, parseMosSize; __bind(() => { ({ MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_TYPES, mosSizeTex, normalizeMosSize, parseMosSize } = __require("src/core/mos-size.js")); });
 let cursorsOf; __bind(() => { ({ cursorsOf } = __require("src/core/plot-cursors.js")); });
-let readPanes, traceIdCount; __bind(() => { ({ readPanes, traceIdCount } = __require("src/core/plot-panes.js")); });
+let ownScales, paneLayout, paneScales, readPanes, traceIdCount; __bind(() => { ({ ownScales, paneLayout, paneScales, readPanes, traceIdCount } = __require("src/core/plot-panes.js")); });
 let MAX_DATA_TRACES; __bind(() => { ({ MAX_DATA_TRACES } = __require("src/core/csv-data.js")); });
 let normalizeExpr; __bind(() => { ({ normalizeExpr } = __require("src/core/expression-trace.js")); });
 let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
@@ -29093,8 +29101,7 @@ const at = new Map(live.map((t, i) => [t.index, i]));
 const traces = live.map(({ index: _index, ...t }) => (t.phaseOf === undefined ? t : { ...t, phaseOf: at.get(t.phaseOf) }));
 if (!traces.length || traces.every((t) => t.phaseOf !== undefined)) return null;
 const band = (Array.isArray(plot.band) ? plot.band : []).filter((f) => finite(f) && f > 0).slice(0, 2).map((f) => round(f, 6));
-const positiveX = plot.xScale !== 'linear';
-return panedPlot({ kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range: { low, high }, ...(positiveX ? {} : { xScale: 'linear' }), traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(['loop', 'spectrum'].includes(plot.role) ? { role: plot.role } : {}), ...(plot.symbol === 'T' ? { symbol: 'T' } : {}), ...sourceOf(plot), ...viewOf(plot, { positiveX }), ...extraOf(plot, { positiveX }), ...cursorsOf(plot) }, plot, { positiveX });
+return panedPlot({ kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range: { low, high }, ...ownScales(plot), traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(['loop', 'spectrum'].includes(plot.role) ? { role: plot.role } : {}), ...(plot.symbol === 'T' ? { symbol: 'T' } : {}), ...sourceOf(plot), ...scaledView(plot), ...extraOf(plot, { positiveX: plot.xScale !== 'linear' }), ...cursorsOf(plot) }, plot);
 }
 function traceEdits(trace) {
 const name = typeof trace?.name === 'string' ? trace.name.trim().slice(0, 400) : '';
@@ -29113,9 +29120,18 @@ const x = pair(plot.view?.x, positiveX);
 const y = pair(plot.view?.y, positiveY);
 return x || y ? { view: { ...(x ? { x } : {}), ...(y ? { y } : {}) } } : {};
 }
-function panedPlot(normal, plot, { axis = null, positiveX = false } = {}) {
-const view = (source, axes) => viewOf(source || {}, { positiveX: positiveX || axes.x?.scale === 'log', positiveY: axes.y?.scale === 'log' });
-return { ...normal, ...readPanes({ ...plot, cursors: normal.cursors }, traceIdCount(normal), { axis, view }) };
+function scaledView(plot) {
+const { x, y } = paneScales(paneLayout({ ...plot, panes: undefined }).panes[0]);
+return viewOf(plot, { positiveX: x === 'log', positiveY: y === 'log' });
+}
+function panedPlot(normal, plot, { axis = null } = {}) {
+const view = (source, pane) => {
+const scales = paneScales(pane);
+return viewOf(source || {}, { positiveX: scales.x === 'log', positiveY: scales.y === 'log' });
+};
+const panes = readPanes({ ...plot, kind: normal.kind, cursors: normal.cursors }, traceIdCount(normal), { axis, view });
+const { xScale: _x, yScale: _y, ...bare } = normal;
+return { ...(panes.panes ? bare : normal), ...panes };
 }
 const MAX_PLOT_EXTRA = MAX_DATA_TRACES;
 function extraOf(plot, { positiveX = false } = {}) {
@@ -29170,7 +29186,7 @@ color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
 points: (Array.isArray(trace?.points) ? trace.points : []).filter((p) => finite(p?.t) && finite(p?.y)).slice(0, 4000).map((p) => ({ t: round(p.t, 6), y: round(p.y, 6) })),
 })).filter((trace) => trace.points.length > 1);
 if (!traces.length) return null;
-return panedPlot({ kind: plot.kind === 'wave' ? 'wave' : 'step', unit: plot.unit === 'n' ? 'n' : 't', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
+return panedPlot({ kind: plot.kind === 'wave' ? 'wave' : 'step', unit: plot.unit === 'n' ? 'n' : 't', range: { low, high }, ...ownScales(plot), traces, ...scaledView(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
 }
 const MAX_PLOT_POINTS = 160000;
 function leastEvery(lengths, max = MAX_PLOT_POINTS) {
@@ -29252,7 +29268,7 @@ points: (Array.isArray(trace?.points) ? trace.points : [])
 ...traceEdits(trace),
 })).filter((trace) => trace.points.length > 1);
 if (!traces.length) return null;
-return panedPlot({ kind: 'swing', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
+return panedPlot({ kind: 'swing', range: { low, high }, ...ownScales(plot), traces, ...scaledView(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
 }
 class LabelInstance {
 constructor(circuit, opts = {}) {
@@ -37288,17 +37304,28 @@ const own = plot?.kind === 'locus' ? 1 : Array.isArray(plot?.traces) ? plot.trac
 return own + (Array.isArray(plot?.extra) ? plot.extra.length : 0);
 }
 const hasPanes = (plot) => Array.isArray(plot?.panes) && plot.panes.length > 1;
+const usualScale = (plot, axis) => (plot?.kind === 'response' && axis === 'x' ? 'log' : 'linear');
+const usualScales = (plot) => ({ xScale: usualScale(plot, 'x'), yScale: usualScale(plot, 'y') });
+const takesScales = (plot) => !!plot && plot.kind !== 'locus';
+const paneScales = (pane) => ({ x: pane.x?.scale ?? pane.xScale ?? 'linear', y: pane.y?.scale ?? pane.yScale ?? 'linear' });
+const withPaneScale = (pane, axis, scale) => (pane[axis] ? { ...pane, [axis]: { ...pane[axis], scale } } : { ...pane, [`${axis}Scale`]: scale });
+const keptScales = (pane, usual) => Object.fromEntries(['xScale', 'yScale'].filter((key) => pane[key] && pane[key] !== usual[key]).map((key) => [key, pane[key]]));
+const ownScales = (plot) => keptScales(paneLayout({ kind: plot.kind, xScale: plot.xScale, yScale: plot.yScale }).panes[0], usualScales(plot));
 function paneLayout(plot) {
 const count = traceIdCount(plot);
 const data = plot?.kind === 'data';
-const own = (source) => ({ ...(data ? { x: source.x, y: source.y } : {}), ...(source.view ? { view: source.view } : {}) });
+const scale = (source, axis) => {
+const own = source?.[`${axis}Scale`] ?? plot?.[`${axis}Scale`];
+return takesScales(plot) && (own === 'log' || own === 'linear') ? own : usualScale(plot, axis);
+};
+const own = (source) => ({ ...(data ? { x: source.x, y: source.y } : { xScale: scale(source, 'x'), yScale: scale(source, 'y') }), ...(source.view ? { view: source.view } : {}) });
 if (!hasPanes(plot)) return { panes: [{ row: 0, col: 0, traces: Array.from({ length: count }, (_, i) => i), ...own(plot) }], share: { x: false, y: false } };
 const claimed = new Set(plot.panes.slice(1).flatMap((pane) => pane.traces || []));
 const panes = plot.panes.map((pane, k) => ({
 row: pane.row,
 col: pane.col,
 traces: k ? [...(pane.traces || [])] : Array.from({ length: count }, (_, i) => i).filter((id) => !claimed.has(id)),
-...own(k ? { x: pane.x || plot.x, y: pane.y || plot.y, view: pane.view } : plot),
+...own(k ? { ...pane, x: pane.x || plot.x, y: pane.y || plot.y } : plot),
 }));
 return { panes, share: { x: !!plot.share?.x, y: !!plot.share?.y } };
 }
@@ -37324,10 +37351,11 @@ return k > 0 ? { ...rest, pane: k } : rest;
 }
 function withPaneLayout(plot, layout) {
 const { layout: tidy, order } = compactLayout(layout);
-const { panes: _panes, share: _share, view: _view, ...rest } = plot;
+const { panes: _panes, share: _share, view: _view, xScale: _x, yScale: _y, ...rest } = plot;
 const data = plot.kind === 'data';
 const [first, ...others] = tidy.panes;
-const next = { ...rest, ...(data && first.x ? { x: first.x, y: first.y } : {}), ...(first.view ? { view: first.view } : {}) };
+const usual = usualScales(plot);
+const next = { ...rest, ...(data && first.x ? { x: first.x, y: first.y } : {}), ...(data ? {} : keptScales(first, usual)), ...(first.view ? { view: first.view } : {}) };
 if (plot.cursors) next.cursors = remapCursorPanes(plot.cursors, order);
 if (!others.length) {
 if (next.cursors) next.cursors = next.cursors.map(({ pane: _pane, ...c }) => c);
@@ -37335,7 +37363,7 @@ return next;
 }
 next.panes = [{ row: first.row, col: first.col }, ...others.map((pane) => ({
 row: pane.row, col: pane.col, traces: [...pane.traces].sort((a, b) => a - b),
-...(data && pane.x ? { x: pane.x, y: pane.y } : {}), ...(pane.view ? { view: pane.view } : {}),
+...(data && pane.x ? { x: pane.x, y: pane.y } : {}), ...(data ? {} : keptScales(pane, { ...usual, ...first })), ...(pane.view ? { view: pane.view } : {}),
 }))];
 const share = { ...(tidy.share.x ? { x: true } : {}), ...(tidy.share.y ? { y: true } : {}) };
 if (Object.keys(share).length) next.share = share;
@@ -37367,7 +37395,7 @@ const line = step > 0 ? to[key] + 1 : to[key];
 for (const pane of panes) if (pane[key] >= line) pane[key] += 1;
 at[key] = line;
 }
-const axes = to.x ? { x: { ...to.x }, y: { ...to.y, ...(yLabel !== null ? { label: yLabel } : {}) } } : {};
+const axes = to.x ? { x: { ...to.x }, y: { ...to.y, ...(yLabel !== null ? { label: yLabel } : {}) } } : { xScale: to.xScale, yScale: to.yScale };
 panes.push({ row: at.row, col: at.col, traces: [id], ...axes });
 return compactLayout({ ...layout, panes });
 }
@@ -37397,17 +37425,18 @@ return { ...plot, panes: plot.panes.map((pane, k) => (k ? { ...pane, traces: (pa
 function readPanes(plot, count, { axis = null, view = () => ({}) } = {}) {
 if (!Array.isArray(plot?.panes) || plot.panes.length < 2) return {};
 const seen = new Set();
+const scalesAt = axis ? [] : paneLayout({ ...plot, panes: plot.panes.map((pane) => pane || {}) }).panes.map(({ xScale, yScale }) => ({ xScale, yScale }));
 const cell = (v) => (Number.isInteger(v) && v >= 0 && v < MAX_PLOT_PANES ? v : null);
 const raw = plot.panes.slice(0, MAX_PLOT_PANES).map((pane, k) => {
 const traces = k ? (Array.isArray(pane?.traces) ? pane.traces : []).filter((id) => Number.isInteger(id) && id >= 0 && id < count && !seen.has(id) && seen.add(id)) : [];
-const axes = axis ? { x: axis(k ? pane?.x || plot.x : plot.x), y: axis(k ? pane?.y || plot.y : plot.y) } : {};
+const axes = axis ? { x: axis(k ? pane?.x || plot.x : plot.x), y: axis(k ? pane?.y || plot.y : plot.y) } : scalesAt[k];
 return { row: cell(pane?.row), col: cell(pane?.col), traces, ...axes, ...view(k ? pane : plot, axes) };
 });
 if (raw.some((pane) => pane.row === null || pane.col === null)) return {};
 raw[0].traces = Array.from({ length: count }, (_, i) => i).filter((id) => !seen.has(id));
 const cells = new Set(raw.map((pane) => `${pane.row},${pane.col}`));
 if (cells.size !== raw.length) return {};
-const stored = withPaneLayout({ kind: axis ? 'data' : 'other', ...(plot.cursors ? { cursors: plot.cursors } : {}) }, { panes: raw, share: { x: plot.share?.x === true, y: plot.share?.y === true } });
+const stored = withPaneLayout({ kind: plot.kind, ...(plot.cursors ? { cursors: plot.cursors } : {}) }, { panes: raw, share: { x: plot.share?.x === true, y: plot.share?.y === true } });
 const { kind: _kind, ...rest } = stored;
 return rest;
 }
@@ -37425,6 +37454,10 @@ share: { x: true },
 }
 __exports.PANE_SIDES = PANE_SIDES;
 __exports.hasPanes = hasPanes;
+__exports.takesScales = takesScales;
+__exports.paneScales = paneScales;
+__exports.withPaneScale = withPaneScale;
+__exports.ownScales = ownScales;
 __exports.lowestInColumn = lowestInColumn;
 __exports.highestInColumn = highestInColumn;
 __exports.firstInRow = firstInRow;
@@ -37678,7 +37711,7 @@ __exports.bodeSpecs = bodeSpecs;
 __exports.plotSpec = plotSpec;
 __exports.paneSpecs = paneSpecs;
 let locusNotes, swingLimit, swingLimitText; __bind(() => { ({ locusNotes, swingLimit, swingLimitText } = __require("src/core/bode-figure.js")); });
-let firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace; __bind(() => { ({ firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace } = __require("src/core/plot-panes.js")); });
+let firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace, paneScales; __bind(() => { ({ firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace, paneScales } = __require("src/core/plot-panes.js")); });
 let fromU, specView; __bind(() => { ({ fromU, specView } = __require("src/core/plot-scale.js")); });
 let PLOT_FLOOR_DB, SPECTRUM_FLOOR_DB; __bind(() => { ({ PLOT_FLOOR_DB, SPECTRUM_FLOOR_DB } = __require("src/core/analysis/frequency.js")); });
 let textWithMathTex; __bind(() => { ({ textWithMathTex } = __require("src/core/tex-markup.js")); });
@@ -37704,16 +37737,34 @@ floor: phase ? null : plot.units === 'dBFS' ? SPECTRUM_FLOOR_DB : PLOT_FLOOR_DB,
 ...(plot.role === 'spectrum' && plot.traces.some((trace) => trace.points.some((p) => p.db <= SPECTRUM_FLOOR_DB)) ? { include: [EMPTY_SPECTRUM_DB] } : {}),
 };
 }
+function onScales(spec, scales, series = spec.series) {
+const next = { ...spec };
+if (scales.x !== spec.x.scale) {
+const { range, step: _step, include, ...x } = spec.x;
+const xs = series.flatMap((s) => s.points.map(([v]) => v)).filter((v) => v > 0 && Number.isFinite(v));
+const low = range && xs.length ? Math.max(range[0], xs.reduce((a, b) => Math.min(a, b))) : null;
+next.x = { ...x, scale: scales.x, ...(scales.x === 'linear' ? { range: [0, range[1]], include } : low !== null && low < range[1] ? { range: [low, range[1]] } : {}) };
+}
+if (scales.y !== spec.y.scale) {
+const { step: _step, floor: _floor, ceiling, include, ...y } = spec.y;
+next.y = { ...y, scale: scales.y, include: (include || []).filter((v) => v > 0), ...(ceiling > 0 ? { ceiling: Math.log10(ceiling) } : {}) };
+}
+next.key = next.x === spec.x && next.y === spec.y ? spec.key : `${spec.key}:${scales.x}:${scales.y}`;
+return next;
+}
 function responseSpec(plot) {
+return onScales(usualResponse(plot), paneScales(paneLayout(plot).panes[0]));
+}
+function usualResponse(plot) {
 const phase = plot.quantity === 'phase';
 return {
 key: `response:${plot.role || ''}:${phase ? 'phase' : plot.units || 'db'}:${plot.axis}`,
 title: phase ? 'Phase responses' : plot.role === 'spectrum' ? 'Spectra' : 'Magnitude responses',
 x: {
-scale: plot.xScale === 'linear' ? 'linear' : 'log',
+scale: 'log',
 label: plot.axis === 'normalized' ? 'f/f_{s}' : plot.axis === 'hz' ? 'f' : 'ω',
 title: plot.axis === 'normalized' ? 'Frequency (f/f_{s})' : plot.axis === 'hz' ? 'Frequency (Hz)' : 'Angular frequency (rad/s)',
-range: [plot.xScale === 'linear' ? 0 : pow10(plot.range.low), pow10(plot.range.high)],
+range: [pow10(plot.range.low), pow10(plot.range.high)],
 },
 y: responseY(plot, phase),
 series: plot.traces.map((trace, index) => ({ trace, index })).filter(({ trace }) => !trace.hidden && !(trace.phaseOf !== undefined && plot.traces[trace.phaseOf]?.hidden)).flatMap(({ trace, index }) => [
@@ -37845,8 +37896,13 @@ hlines: [-360, -180, 0, 180].map((y) => ({ y, role: 'zero' })),
 }
 const ownTraceCount = (plot) => (plot.kind === 'locus' ? 1 : plot.traces?.length || 0);
 function plotSpec(plot) {
+const spec = usualSpec(plot);
+return spec && scaledSpec(spec, plot, paneScales(paneLayout(plot).panes[0]));
+}
+const scaledSpec = (spec, plot, scales) => (plot.kind === 'data' || spec.equal ? spec : withExtraRange(onScales(spec, scales), plot));
+function usualSpec(plot) {
 const own = plot.kind === 'data' ? dataSpec(plot)
-: plot.kind === 'response' ? responseSpec(plot)
+: plot.kind === 'response' ? usualResponse(plot)
 : plot.kind === 'step' || plot.kind === 'wave' ? stepSpec(plot)
 : plot.kind === 'swing' ? swingSpec(plot)
 : plot.kind === 'locus' ? locusSpec(plot)
@@ -37856,17 +37912,17 @@ const spec = { ...own, ...(plot.cursors ? { cursors: plot.cursors } : {}) };
 if (!plot.extra) return spec;
 const parametric = plot.kind === 'locus' ? { parametric: true } : {};
 const base = ownTraceCount(plot);
-return { ...withExtraRange(spec, plot), series: [...spec.series, ...plot.extra.map((trace, k) => ({ trace: base + k, label: trace.label, color: trace.color, role: 'curve', ...drawOf(trace), points: trace.points.map(([x, y]) => [x, y]), ...parametric }))] };
+return { ...spec, series: [...spec.series, ...plot.extra.map((trace, k) => ({ trace: base + k, label: trace.label, color: trace.color, role: 'curve', ...drawOf(trace), points: trace.points.map(([x, y]) => [x, y]), ...parametric }))] };
 }
 function paneSpecs(plot) {
-const base = plotSpec(plot);
+const base = usualSpec(plot);
 if (!base) return null;
 const layout = paneLayout(plot);
 const { rows, cols } = gridSize(layout);
 const share = layout.share;
 const all = (base.cursors || []).map((cursor, index) => ({ cursor, index }));
 if (!hasPanes(plot)) {
-return { rows: 1, cols: 1, share, layout, panes: [{ row: 0, col: 0, spec: base, cursors: all.map(({ index }) => index), x: { numbers: true }, y: { numbers: true }, marks: true }] };
+return { rows: 1, cols: 1, share, layout, panes: [{ row: 0, col: 0, spec: plotSpec(plot), cursors: all.map(({ index }) => index), x: { numbers: true }, y: { numbers: true }, marks: true }] };
 }
 const paneOf = (series) => paneOfTrace(layout, series.trace ?? 0);
 const data = plot.kind === 'data';
@@ -37881,6 +37937,10 @@ spec = { ...spec, key: `data:${own('x').scale}:${own('y').scale}:pane${k}:${rows
 const phaseOf = (k2) => base.series.some((s) => s.phase && s.role === 'curve' && paneOf(s) === k2) && !base.series.some((s) => !s.phase && s.role !== 'band' && s.trace !== undefined && paneOf(s) === k2);
 const phase = plot.quantity === 'phase' || phaseOf(share.y ? 0 : k);
 if (phase !== (plot.quantity === 'phase')) spec = { ...spec, y: responseY(plot, phase), hlines: phase ? [] : [{ y: 0, role: 'zero' }] };
+}
+if (!data) {
+const scales = (axis) => paneScales(share[axis] ? layout.panes[0] : pane)[axis];
+spec = scaledSpec(spec, plot, { x: scales('x'), y: scales('y') });
 }
 if (paneOfTrace(layout, 0) !== k) spec = { ...spec, notes: [], crosses: [] };
 const mine = all.filter(({ cursor }) => (cursor.kind === 'point' ? paneOfTrace(layout, cursor.trace) === k : cursor.kind === 'vertical' && share.x ? true : (cursor.pane || 0) === k));
@@ -61854,7 +61914,7 @@ __exports.openPlotSettings = openPlotSettings;
 __exports.installDataPlotUi = installDataPlotUi;
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces; __bind(() => { ({ MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces } = __require("src/core/csv-data.js")); });
-let DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor; __bind(() => { ({ DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor } = __require("src/core/data-plot.js")); });
+let DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor; __bind(() => { ({ DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor } = __require("src/core/data-plot.js")); });
 let MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot; __bind(() => { ({ MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot } = __require("src/core/model.js")); });
 let ownTraceCount, paneSpecs, plotSpec; __bind(() => { ({ ownTraceCount, paneSpecs, plotSpec } = __require("src/core/plot-spec.js")); });
 let MAX_CURSOR_LABEL, MAX_PLOT_CURSORS, cursorCurves, cursorNumber, cursorReadings, cursorValue; __bind(() => { ({ MAX_CURSOR_LABEL, MAX_PLOT_CURSORS, cursorCurves, cursorNumber, cursorReadings, cursorValue } = __require("src/core/plot-cursors.js")); });
@@ -61862,7 +61922,7 @@ let plainTex; __bind(() => { ({ plainTex } = __require("src/core/bode-figure.js"
 let createPaneGrid; __bind(() => { ({ createPaneGrid } = __require("src/web/plot-pane-grid.js")); });
 let expressionPoints, normalizeExpr; __bind(() => { ({ expressionPoints, normalizeExpr } = __require("src/core/expression-trace.js")); });
 let calculate; __bind(() => { ({ calculate } = __require("src/core/calculator.js")); });
-let compactLayout, paneBeside, paneLayout, paneOfTrace, placeTrace, remapCursorPanes, swapPanes, withPaneLayout; __bind(() => { ({ compactLayout, paneBeside, paneLayout, paneOfTrace, placeTrace, remapCursorPanes, swapPanes, withPaneLayout } = __require("src/core/plot-panes.js")); });
+let compactLayout, paneBeside, paneLayout, paneOfTrace, paneScales, placeTrace, remapCursorPanes, swapPanes, takesScales, withPaneLayout, withPaneScale; __bind(() => { ({ compactLayout, paneBeside, paneLayout, paneOfTrace, paneScales, placeTrace, remapCursorPanes, swapPanes, takesScales, withPaneLayout, withPaneScale } = __require("src/core/plot-panes.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
@@ -61974,6 +62034,7 @@ const zooms = keepZoom ? grid.zooms() : [];
 const plot = bare();
 const panes = plot ? paneSpecs(plot) : null;
 grid.set(panes, plot?.cursors || []);
+sayLeftOut(panes);
 if (keepZoom && zooms.some(Boolean) && plot) grid.zoomTo(zooms);
 shareRow.hidden = !panes || panes.panes.length < 2;
 grid.highlight(picked && !picked.removed ? picked.pane || 0 : -1);
@@ -61981,10 +62042,17 @@ badges();
 for (const axis of ['x', 'y']) shareRow.querySelector(`[data-share="${axis}"]`).checked = !!draft.share[axis];
 };
 const axes = el('div', { class: 'data-plot-columns' });
+const leftOut = el('p', { class: 'field-hint data-plot-left-out', role: 'status', hidden: true });
+const sayLeftOut = (panes) => {
+const out = (panes?.panes || []).some(({ spec }) => ['x', 'y'].some((axis, i) => spec[axis].scale === 'log'
+&& spec.series.some((s) => s.trace !== undefined && s.points.some((p) => p[i] !== null && p[i] <= 0))));
+leftOut.hidden = !out;
+leftOut.textContent = out ? 'A log axis does not show the values at or below zero.' : '';
+};
 let axesDrawn = 0;
 const drawAxes = () => {
 axesDrawn = draft.panes.length;
-axes.replaceChildren(...(base ? [] : draft.panes.length > 1 ? [paneAxes()] : [axisFields('x'), axisFields('y')]));
+axes.replaceChildren(...(draft.panes.length > 1 ? [paneAxes()] : ['x', 'y'].map(base ? scaleField : axisFields)), leftOut);
 };
 const grip = (trace, name) => el('button', { type: 'button', class: 'data-plot-trace-grip', text: '⠿', title: 'Drag to a subplot (Alt+arrows)', 'aria-label': `Drag ${name} to a subplot`,
 onpointerdown: (ev) => dragTrace(ev, trace, name) });
@@ -62050,31 +62118,38 @@ DRAWS.map(([v, t]) => el('option', { value: v, text: t, selected: (trace.draw ||
 ...(actions || [slot(), slot(), slot()]),
 ]);
 };
+const scaleSelect = (k, axis) => el('select', { 'data-axis-scale': axis, 'data-pane': String(k), disabled: !!base && !takesScales(base),
+...(base && !takesScales(base) ? { title: 'A root locus is on the complex plane. Its axes are always linear.' } : {}),
+...(draft.panes.length > 1 ? { 'aria-label': `Subplot ${k + 1} ${axis} axis scale` } : {}),
+onchange: (ev) => {
+draft.panes[k] = withPaneScale(draft.panes[k], axis, ev.target.value);
+if (k === 0 && !base) draft[axis] = draft.panes[0][axis];
+if (k === 0) onAxis(axis);
+show({ keepZoom: false });
+} }, SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: paneScales(draft.panes[k])[axis] === v })));
 const axisFields = (axis) => el('fieldset', { class: 'data-plot-axis' }, [
 el('legend', { text: axis === 'x' ? 'X axis' : 'Y axis' }),
 el('label', { class: 'data-plot-field' }, [el('span', { text: 'Name' }),
 el('input', { type: 'text', value: draft[axis].label, 'data-axis-label': axis, spellcheck: 'false', oninput: (ev) => { draft[axis].label = ev.target.value; onAxis(axis); show(); } })]),
-el('label', { class: 'data-plot-field' }, [el('span', { text: 'Scale' }),
-el('select', { 'data-axis-scale': axis, onchange: (ev) => { draft[axis].scale = ev.target.value; onAxis(axis); show({ keepZoom: false }); } },
-SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: draft[axis].scale === v })))]),
+el('label', { class: 'data-plot-field' }, [el('span', { text: 'Scale' }), scaleSelect(0, axis)]),
 ]);
-const setPaneAxis = (k, axis, change, options) => {
+const scaleField = (axis) => el('label', { class: 'data-plot-scale' }, [el('span', { text: `${axis.toUpperCase()} scale` }), scaleSelect(0, axis)]);
+const namePaneAxis = (k, axis, label) => {
 const pane = draft.panes[k];
-pane[axis] = { ...pane[axis], ...change };
+pane[axis] = { ...pane[axis], label };
 if (k === 0) { draft[axis] = pane[axis]; onAxis(axis); }
-show(options);
+show();
 };
-const paneAxes = () => el('div', { class: 'data-plot-pane-axes', role: 'group', 'aria-label': 'Subplot axes' }, [
-el('span'), el('span', { class: 'data-plot-pane-head', text: 'X name' }), el('span', { class: 'data-plot-pane-head', text: 'X scale' }), el('span', { class: 'data-plot-pane-head', text: 'Y name' }), el('span', { class: 'data-plot-pane-head', text: 'Y scale' }),
+const paneHead = (text) => el('span', { class: 'data-plot-pane-head', text });
+const paneAxes = () => el('div', { class: `data-plot-pane-axes${base ? ' data-plot-pane-scales' : ''}`, role: 'group', 'aria-label': 'Subplot axes' }, [
+el('span'), ...(base ? ['X scale', 'Y scale'] : ['X name', 'X scale', 'Y name', 'Y scale']).map(paneHead),
 ...draft.panes.flatMap((pane, k) => [
 el('span', { class: 'data-plot-pane-name', text: `Subplot ${k + 1}` }),
-...['x', 'y'].flatMap((axis) => (draft.share[axis] && k > 0 ? [el('span', { class: 'field-hint', text: 'shared' }), el('span')] : [
-el('input', { type: 'text', value: pane[axis].label, 'data-axis-label': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis name`, spellcheck: 'false',
-oninput: (ev) => setPaneAxis(k, axis, { label: ev.target.value }) }),
-el('select', { 'data-axis-scale': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis scale`,
-onchange: (ev) => setPaneAxis(k, axis, { scale: ev.target.value }, { keepZoom: false }) },
-SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: pane[axis].scale === v }))),
-])),
+...['x', 'y'].flatMap((axis) => (draft.share[axis] && k > 0 ? [el('span', { class: 'field-hint', text: 'shared' }), ...(base ? [] : [el('span')])] : [
+base ? null : el('input', { type: 'text', value: pane[axis].label, 'data-axis-label': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis name`, spellcheck: 'false',
+oninput: (ev) => namePaneAxis(k, axis, ev.target.value) }),
+scaleSelect(k, axis),
+].slice(base ? 1 : 0))),
 ]),
 ]);
 const shareRow = el('div', { class: 'data-plot-share', hidden: true }, [['x', 'Share x'], ['y', 'Share y']].map(([axis, text]) => el('label', { class: 'data-plot-check' }, [
@@ -62333,7 +62408,7 @@ const text = String(curve.name ?? '').trim();
 return text && text !== `$${curve.label}$` ? text : '';
 };
 function applyDraft(circuit, box, draft) {
-if (box.plot.kind === 'data') for (const axis of ['x', 'y']) setDataPlotAxis(box, axis, { label: draft[axis].label, scale: draft[axis].scale });
+if (box.plot.kind === 'data') for (const axis of ['x', 'y']) setPlotAxis(box, axis, { label: draft[axis].label, scale: draft[axis].scale });
 const first = addedFirst(box.plot);
 const own = draft.traces.filter((trace) => trace.index !== undefined);
 for (const trace of own) if (!trace.removed) setPlotTrace(circuit, box, first + trace.index, { label: trace.label, color: trace.color, draw: trace.draw || 'line', ...(trace.expr ? { expr: trace.expr } : {}) });
@@ -62633,7 +62708,7 @@ setPlotLayout(target, layout);
 placed = { box: target, legend: editor.circuit.plotLegend(target) };
 } else if (target) {
 const legend = replaceDataPlotTraces(editor.circuit, target, plot);
-for (const axis of ['x', 'y']) setDataPlotAxis(target, axis, plot[axis]);
+for (const axis of ['x', 'y']) setPlotAxis(target, axis, plot[axis]);
 for (const axis of ['x', 'y']) setDataPlotView(target, axis, plot.view?.[axis] || null);
 applyCursors(target, plotEdit);
 setPlotLayout(target, layout);
@@ -62858,7 +62933,7 @@ const traces = [...own, ...shown.filter((trace) => !trace.sweep)].map(({ label, 
 const plotBox = target();
 replaceDataPlotTraces(circuit, plotBox, { traces }, { math: own.length });
 plotBox.plot = normalizePlot({ ...plotBox.plot, sweep: { ...sweepEdit.spec(), count: own.length } });
-for (const axis of ['x', 'y']) setDataPlotAxis(plotBox, axis, { label: draft[axis].label, scale: draft[axis].scale });
+for (const axis of ['x', 'y']) setPlotAxis(plotBox, axis, { label: draft[axis].label, scale: draft[axis].scale });
 },
 };
 }
@@ -64908,6 +64983,82 @@ __exports.easeOut = easeOut;
 __exports.easeIn = easeIn;
 __exports.easeInOut = easeInOut;
 __exports.easeSpring = easeSpring;
+};
+
+__modules["src/web/edge-pan.js"] = function (__require, __exports) {
+__exports.edgeVelocity = edgeVelocity;
+__exports.createEdgePan = createEdgePan;
+const EDGE_ZONE = 56;
+const EDGE_ZONE_PART = 0.14;
+const EDGE_SPEED = 300;
+const EDGE_EASE_MS = 500;
+const EDGE_IDLE_REACH = 1.5;
+const MAX_FRAME_MS = 50;
+function pull(distance, length) {
+const zone = Math.min(EDGE_ZONE, length * EDGE_ZONE_PART);
+const depth = Math.max(0, Math.min(1, 1 - distance / zone));
+return depth * depth;
+}
+function edgeVelocity({ x, y, below = y }, area) {
+const w = area.right - area.left;
+const h = area.bottom - area.top;
+if (!(w > 0 && h > 0)) return { x: 0, y: 0 };
+return {
+x: EDGE_SPEED * (pull(area.right - x, w) - pull(x - area.left, w)) + 0,
+y: EDGE_SPEED * (pull(area.bottom - below, h) - pull(y - area.top, h)) + 0,
+};
+}
+function createEdgePan({ active, area, move }) {
+let last = null;
+let frame = 0;
+let then = 0;
+let ease = 0;
+let left = null;
+function stop() {
+if (frame) cancelAnimationFrame(frame);
+frame = 0;
+ease = 0;
+last = null;
+}
+function velocity() {
+if (!last || !active(last)) return null;
+const v = edgeVelocity({ x: last.clientX, y: last.clientY, below: last.fingerY }, area(last));
+return v.x || v.y ? v : null;
+}
+function step(now) {
+frame = 0;
+const v = velocity();
+if (!v || left <= 0) { stop(); return; }
+const ms = Math.max(0, Math.min(MAX_FRAME_MS, now - then));
+then = now;
+ease = Math.min(1, ease + ms / EDGE_EASE_MS);
+const s = (ease * ease * ms) / 1000;
+left -= Math.hypot(v.x, v.y) * s;
+if (s > 0) move(v.x * s, v.y * s, last);
+if (last) frame = requestAnimationFrame(step);
+}
+return {
+follow(ev) {
+last = {
+type: ev.type, button: ev.button, buttons: ev.buttons, detail: ev.detail, clientX: ev.clientX, clientY: ev.clientY, fingerY: ev.fingerY,
+pointerId: ev.pointerId, pointerType: ev.pointerType, timeStamp: ev.timeStamp,
+shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey, target: ev.target, preventDefault() {},
+};
+if (!velocity()) { stop(); return; }
+const clear = area(last);
+left = EDGE_IDLE_REACH * Math.max(clear.right - clear.left, clear.bottom - clear.top);
+if (frame) return;
+then = performance.now();
+frame = requestAnimationFrame(step);
+},
+stop,
+running: () => !!frame,
+};
+}
+__exports.EDGE_ZONE = EDGE_ZONE;
+__exports.EDGE_SPEED = EDGE_SPEED;
+__exports.EDGE_EASE_MS = EDGE_EASE_MS;
+__exports.EDGE_IDLE_REACH = EDGE_IDLE_REACH;
 };
 
 __modules["src/web/editor-state.js"] = function (__require, __exports) {
@@ -68133,6 +68284,7 @@ steps: [
 'Click **New** in the toolbar. Type a name for the design, and then press `Enter` to save the design.',
 'Press `i` to open the parts list. Type some letters of the part name, for example ``nmos`` or ``resistor``. Press `Enter`.',
 'Click the drawing to put the part there. To turn the part before you put it, press `r`. Press `Esc` to stop.',
+'To put or move a part outside the view, hold it near an edge of the drawing area. The view then moves slowly in that direction.',
 'Press `w`. Click a pin, and then click a different pin. A wire connects the two pins. You can also drag from a pin to start a wire.',
 'Use the same procedure to add a ``supply``, a ``ground``, an ``input`` port, and an ``output`` port. Connect them to the circuit with wires.',
 'Press `l` and type a net name. Click a wire to give that name to the net of the wire. Press `Esc` to stop.',
@@ -68766,7 +68918,7 @@ steps: [
 'Choose **Data plot…** in the **More** menu and select a CSV or text file. You can also drop the file on the drawing.',
 'Make sure that the editor reads the file correctly. The editor guesses the separator, the decimal sign, and **Rows before the data**. You can change each one.',
 'Under **Columns**, tick the X column and the Y columns to plot. **All** ticks all Y columns. **None** unticks them.',
-'Set the name and the **Scale** of each axis. Set the name and the color of each trace.',
+'Set the name of each axis, and set its **Scale** to **Linear** or **Log**. Set the name and the color of each trace.',
 'Click **Place** to put the plot on the drawing. To open the settings again later, double-click the plot.',
 ],
 sections: [
@@ -68785,6 +68937,8 @@ items: [
 'To plot several files together, select or drop them at the same time. The editor reads all files in the same way as the first file. Each trace has the name of its file.',
 'To see one dialog for each file, untick the box below the columns.',
 'Very large or very small axis numbers show an SI prefix, for example 25µ for 2.5·10⁻⁵. All numbers on an axis use the same prefix.',
+'You can also set the **Scale** of each axis of an analysis plot. An update from the analysis keeps the scales. The axes of a root locus are always linear.',
+'A log axis does not show the values at or below zero.',
 '**Add expression** adds a trace from an expression in x, as in a waveform plot.',
 'The arrows next to a trace move it up or down the list. A trace lower in the list is drawn on top. Its legend entry moves with it.',
 'To hide a trace, untick it. The plot keeps the trace, but does not draw it or show it in the legend.',
@@ -68808,7 +68962,7 @@ items: [
 'When a subplot has no traces, the editor removes it.',
 '**Share x** gives all subplots one x axis, with numbers below the lowest subplot.',
 '**Share y** gives all subplots one y axis, with numbers on the left of the first subplot in each row.',
-'Each subplot of a data plot has its own axis names and scales.',
+'Each subplot has its own scales. In a data plot, each subplot also has its own axis names.',
 'To move a trace with the keyboard, click the trace in the list. Then press Alt and an arrow key. The trace moves into the subplot on that side, or into a new subplot.',
 'The trace stays selected for the next move. To release it, click a different item or press Escape.',
 'Each row and each subplot shows the number of its subplot.',
@@ -73194,6 +73348,7 @@ let onSheetRoomChange; __bind(() => { ({ onSheetRoomChange } = __require("src/we
 let paneSize, worldPerPixel, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers; __bind(() => { ({ paneSize, worldPerPixel, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers } = __require("src/web/canvas-view.js")); });
 let adoptDrawing, patchChildren, patchDrawing; __bind(() => { ({ adoptDrawing, patchChildren, patchDrawing } = __require("src/web/svg-patch.js")); });
 let syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock; __bind(() => { ({ syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } = __require("src/web/analysis-ui.js")); });
+let createEdgePan; __bind(() => { ({ createEdgePan } = __require("src/web/edge-pan.js")); });
 let closeComponentContextMenu, openContextMenuAt, installContextMenu; __bind(() => { ({ closeComponentContextMenu, openContextMenuAt, installContextMenu } = __require("src/web/context-menu.js")); });
 let RIGHT_HOLD_MS, installRightPress, noteRightPress; __bind(() => { ({ RIGHT_HOLD_MS, installRightPress, noteRightPress } = __require("src/web/right-press.js")); });
 let installDoubleTaps, touchSurface; __bind(() => { ({ installDoubleTaps, touchSurface } = __require("src/web/touch-surface.js")); });
@@ -74856,6 +75011,7 @@ render();
 }
 const STROKE_REACH_PX = 40;
 function moveCursor(cellsX, cellsY) {
+edgePan.stop();
 cursorPlaced = true;
 const next = { x: snap(cursor.x + cellsX * GRID), y: snap(cursor.y + cellsY * GRID) };
 cursor = wire && terminalSnap ? terminalSnapWorld(next) : next;
@@ -78701,11 +78857,52 @@ ev.preventDefault();
 if (ev.button === 2) noteRightPress();
 });
 const isCompatibilityMove = compatibilityMoveFilter();
+const STILL_DRAGS = new Set(['pan', 'zoom', 'marquee', 'deletemarquee', 'radial', 'radialpending', 'wirepick', 'copygrab', 'labelplace', 'bubblemove', 'sketch']);
+function ghostFollowsPointer() {
+if (quickAdd || inlineInput) return false;
+if (mode === 'insert') return !!pendingPlace;
+if (drag) return !STILL_DRAGS.has(drag.mode) && !!(drag.modal || drag.moved || ['copyghost', 'netlabelpaste'].includes(drag.mode));
+return !!wire?.source || annotationPoints.length > 0 || !!annotationStart || ['net', 'annotation', 'equation', 'table'].includes(labelMode);
+}
+function clearCanvasArea(ev) {
+const { left, top, right, bottom } = document.querySelector('.canvas-pane').getBoundingClientRect();
+const area = { left, top, right, bottom };
+for (const bar of document.querySelectorAll('.canvas-pane > .mode-toolbar')) {
+const r = bar.getBoundingClientRect();
+if (!r.width || !r.height) continue;
+if (ev.pointerType === 'touch' && r.width < (right - left) / 2 && r.height < (bottom - top) / 2) continue;
+if (r.height > r.width) {
+if (r.left + r.width / 2 < (left + right) / 2) area.left = Math.max(area.left, r.right);
+else area.right = Math.min(area.right, r.left);
+} else if (r.top + r.height / 2 < (top + bottom) / 2) area.top = Math.max(area.top, r.bottom);
+else area.bottom = Math.min(area.bottom, r.top);
+}
+return area;
+}
+const edgePan = createEdgePan({
+active: (ev) => ghostFollowsPointer() && (ev.pointerType === 'mouse' || !ev.pointerType || !ev.buttons || touchInput.count() === 1),
+area: clearCanvasArea,
+move(dx, dy, ev) {
+cancelViewAnimation();
+const scale = worldPerPixel();
+view.x += dx * scale;
+view.y += dy * scale;
+canvasMouseMove(ev);
+if (ev.pointerType === 'touch') syncTouchLoupe(ev);
+scheduleInteractionRender();
+},
+});
+function followEdgePan(ev) {
+if (ev.buttons || canvasEl.contains(ev.target)) edgePan.follow(ev);
+else edgePan.stop();
+}
 function canvasPointerMove(ev) {
 if (touchInput.owns(ev)) return;
 if (ev.pointerType === 'touch') return;
 cursorPlaced = true;
-if (!isCompatibilityMove(ev)) canvasMouseMove(ev);
+if (isCompatibilityMove(ev)) return;
+canvasMouseMove(ev);
+followEdgePan(ev);
 }
 canvasEl.addEventListener('mousemove', canvasPointerMove);
 canvasEl.addEventListener('pointermove', canvasPointerMove);
@@ -78755,7 +78952,7 @@ function liftedPress(ev) {
 const event = touchPress(ev);
 if (!ghostLifted || ev.pointerType === 'pen') return event;
 const top = canvasEl.getBoundingClientRect().top;
-return { ...event, clientY: Math.max(top, ev.clientY - GHOST_LIFT_PX) };
+return { ...event, clientY: Math.max(top, ev.clientY - GHOST_LIFT_PX), fingerY: ev.clientY };
 }
 const LOUPE_DRAGS = new Set(['pinwire', 'wirestroke', 'wirepick', 'wireseg', 'floatingwire', 'annotationendpoint', 'annotationbend']);
 function syncTouchLoupe(ev) {
@@ -78858,6 +79055,7 @@ return target && !mustSelectBeforeDrag(target) ? 'press' : 'pan';
 tap(ev) {
 forgetClicks();
 hideLoupe();
+edgePan.stop();
 if (mode === 'insert' && !pendingPlace) {
 activateSelect();
 return;
@@ -78891,14 +79089,19 @@ click(touchPress(ev, true));
 forgetClicks();
 },
 aim: (ev) => {
-canvasMouseMove(liftedPress(ev));
+const event = liftedPress(ev);
+canvasMouseMove(event);
+edgePan.follow(event);
 syncTouchLoupe(ev);
 },
 move: (ev) => {
-canvasMouseMove(touchPress(ev));
+const event = touchPress(ev);
+canvasMouseMove(event);
+edgePan.follow(event);
 syncTouchLoupe(ev);
 },
 release: (ev) => {
+edgePan.stop();
 hideLoupe();
 canvasMouseUp(touchPress(ev));
 },
@@ -78909,6 +79112,7 @@ return direction > 0 ? transformGhost('rotate', 'rotate') : transformGhost('rota
 },
 flip: (axis) => (axis === 'x' ? transformGhost('mirrorX', 'mirror-x') : transformGhost('mirrorY', 'mirror-y')),
 cancel() {
+edgePan.stop();
 ghostLifted = false;
 hideLoupe();
 if (drag?.mode === 'sketch') sketchCancel();
@@ -78962,6 +79166,7 @@ drag = drag.resume || null;
 render();
 },
 pinchStart(points) {
+edgePan.stop();
 cancelViewAnimation();
 pinch = pinchOf(points, view);
 },
@@ -79009,13 +79214,16 @@ if (drag?.mode === 'radial' && !canvasEl.contains(ev.target)) {
 canvasPointerMove(ev);
 return;
 }
-if (!shouldForwardCanvasMove(ev.target, canvasEl)) return;
+if (canvasEl.contains(ev.target)) return;
+if (!shouldForwardCanvasMove(ev.target, canvasEl)) { edgePan.stop(); return; }
 const r = document.querySelector('.canvas-pane')?.getBoundingClientRect();
-if (!r || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) return;
+if (!r || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) { edgePan.stop(); return; }
 canvasPointerMove(ev);
 }
 window.addEventListener('pointermove', forwardCanvasMove, true);
 window.addEventListener('mousemove', forwardCanvasMove, true);
+document.documentElement.addEventListener('mouseleave', () => edgePan.stop());
+window.addEventListener('blur', () => edgePan.stop());
 canvasEl.addEventListener('mouseenter', () => {
 cursorInCanvas = true;
 scheduleInteractionRender();
@@ -79538,6 +79746,7 @@ cursor = { x: from.x + dx, y: from.y + dy };
 ghost.moved = true;
 recordMoveGhostMutation();
 }
+edgePan.stop();
 followCursor();
 } else {
 moveCursor(nudgeKey[0], nudgeKey[1]);
@@ -86127,7 +86336,8 @@ let setHighlightFrom, switchGroupKey, switchPhases, switchState; __bind(() => { 
 let COLOR_PALETTE, DEFAULT_INK, resolveColor; __bind(() => { ({ COLOR_PALETTE, DEFAULT_INK, resolveColor } = __require("src/core/style.js")); });
 let STACK_DEFAULT; __bind(() => { ({ STACK_DEFAULT } = __require("src/core/box-stack.js")); });
 let partKind; __bind(() => { ({ partKind } = __require("src/core/parts-table.js")); });
-let setDataPlotAxis, takesFileTraces; __bind(() => { ({ setDataPlotAxis, takesFileTraces } = __require("src/core/data-plot.js")); });
+let setPlotAxis, takesFileTraces; __bind(() => { ({ setPlotAxis, takesFileTraces } = __require("src/core/data-plot.js")); });
+let paneLayout, paneScales, takesScales; __bind(() => { ({ paneLayout, paneScales, takesScales } = __require("src/core/plot-panes.js")); });
 let isSignalBlock; __bind(() => { ({ isSignalBlock } = __require("src/core/transfer-function.js")); });
 let quickAddPlacement; __bind(() => { ({ quickAddPlacement } = __require("src/web/gestures.js")); });
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
@@ -86396,12 +86606,11 @@ return { label: 'Shape', icon: 'rectangle', children: [
 const shapeRing = (label) => [COLOR, DASH, WIDTH, COPY, DELETE, MOVE, label.kind === 'box' ? boxShapeItem(label) : HEADS, ORDER];
 function scaleItem(box) {
 const { plot } = box;
-const data = plot.kind === 'data';
-const spectrum = plot.role === 'spectrum';
-const linear = data ? plot.x.scale !== 'log' : plot.xScale === 'linear';
-return { label: linear ? 'Log axis' : 'Linear axis', title: `Make the horizontal axis ${linear ? 'logarithmic' : 'linear'}`, icon: 'plots', enabled: () => data || spectrum, run: () => {
-if (data) edit(() => setDataPlotAxis(box, 'x', { scale: linear ? 'log' : 'linear' }));
-else void updatePlot(box, { xScale: linear ? 'log' : 'linear' });
+const linear = paneScales(paneLayout(plot).panes[0]).x === 'linear';
+return { label: linear ? 'Log axis' : 'Linear axis', title: `Make the horizontal axis ${linear ? 'logarithmic' : 'linear'}`, icon: 'plots', enabled: () => takesFileTraces(box) && takesScales(plot), run: () => {
+const scale = linear ? 'log' : 'linear';
+if (plot.role === 'spectrum') void updatePlot(box, { xScale: scale });
+else edit(() => setPlotAxis(box, 'x', { scale }));
 } };
 }
 const plotRing = (box) => [

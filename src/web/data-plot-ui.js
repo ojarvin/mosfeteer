@@ -15,7 +15,7 @@
 
 import { element as el } from './dom.js';
 import { MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces } from '../core/csv-data.js';
-import { DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor } from '../core/data-plot.js';
+import { DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor } from '../core/data-plot.js';
 import { MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot } from '../core/model.js';
 import { ownTraceCount, paneSpecs, plotSpec } from '../core/plot-spec.js';
 import { MAX_CURSOR_LABEL, MAX_PLOT_CURSORS, cursorCurves, cursorNumber, cursorReadings, cursorValue } from '../core/plot-cursors.js';
@@ -23,7 +23,7 @@ import { plainTex } from '../core/bode-figure.js';
 import { createPaneGrid } from './plot-pane-grid.js';
 import { expressionPoints, normalizeExpr } from '../core/expression-trace.js';
 import { calculate } from '../core/calculator.js';
-import { compactLayout, paneBeside, paneLayout, paneOfTrace, placeTrace, remapCursorPanes, swapPanes, withPaneLayout } from '../core/plot-panes.js';
+import { compactLayout, paneBeside, paneLayout, paneOfTrace, paneScales, placeTrace, remapCursorPanes, swapPanes, takesScales, withPaneLayout, withPaneScale } from '../core/plot-panes.js';
 import { editor } from './editor-state.js';
 import { logLine } from './status-bar-ui.js';
 import { canvasEl } from './elements.js';
@@ -109,7 +109,7 @@ function select(label, id, choices, value, onchange) {
  * removed); `onAxis(axis)` hears an axis edited by hand; `onMove()` hears
  * the traces reordered (by default only the draft is). A later trace draws
  * over an earlier one. `base`, an analysis plot, makes the draft's traces
- * those added to it from files: its axes are its own then, and it can keep
+ * those added to it from files: the analysis names its axes then, and it can keep
  * none; its own traces are `draft.curves` (`{ id, label, color, on, pane }`),
  * and the traces it does not list `draft.fixed` (`{ id, pane, phase }`, a
  * Bode plot's phase with `phase`), which stay in their panes. A trace's handle
@@ -179,6 +179,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     const plot = bare();
     const panes = plot ? paneSpecs(plot) : null;
     grid.set(panes, plot?.cursors || []);
+    sayLeftOut(panes);
     if (keepZoom && zooms.some(Boolean) && plot) grid.zoomTo(zooms);
     shareRow.hidden = !panes || panes.panes.length < 2;
     grid.highlight(picked && !picked.removed ? picked.pane || 0 : -1);
@@ -186,11 +187,19 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     for (const axis of ['x', 'y']) shareRow.querySelector(`[data-share="${axis}"]`).checked = !!draft.share[axis];
   };
   const axes = el('div', { class: 'data-plot-columns' });
+  // Said when a log axis leaves out values.
+  const leftOut = el('p', { class: 'field-hint data-plot-left-out', role: 'status', hidden: true });
+  const sayLeftOut = (panes) => {
+    const out = (panes?.panes || []).some(({ spec }) => ['x', 'y'].some((axis, i) => spec[axis].scale === 'log'
+      && spec.series.some((s) => s.trace !== undefined && s.points.some((p) => p[i] !== null && p[i] <= 0))));
+    leftOut.hidden = !out;
+    leftOut.textContent = out ? 'A log axis does not show the values at or below zero.' : '';
+  };
   // How many panes the axis fields were drawn for.
   let axesDrawn = 0;
   const drawAxes = () => {
     axesDrawn = draft.panes.length;
-    axes.replaceChildren(...(base ? [] : draft.panes.length > 1 ? [paneAxes()] : [axisFields('x'), axisFields('y')]));
+    axes.replaceChildren(...(draft.panes.length > 1 ? [paneAxes()] : ['x', 'y'].map(base ? scaleField : axisFields)), leftOut);
   };
   // A trace's handle: dragged to a pane, or to a side of one.
   const grip = (trace, name) => el('button', { type: 'button', class: 'data-plot-trace-grip', text: '⠿', title: 'Drag to a subplot (Alt+arrows)', 'aria-label': `Drag ${name} to a subplot`,
@@ -271,34 +280,43 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
       ...(actions || [slot(), slot(), slot()]),
     ]);
   };
+  /** The scale of an axis of pane k: linear or log, but always linear on a root locus. */
+  const scaleSelect = (k, axis) => el('select', { 'data-axis-scale': axis, 'data-pane': String(k), disabled: !!base && !takesScales(base),
+    ...(base && !takesScales(base) ? { title: 'A root locus is on the complex plane. Its axes are always linear.' } : {}),
+    ...(draft.panes.length > 1 ? { 'aria-label': `Subplot ${k + 1} ${axis} axis scale` } : {}),
+    onchange: (ev) => {
+      draft.panes[k] = withPaneScale(draft.panes[k], axis, ev.target.value);
+      if (k === 0 && !base) draft[axis] = draft.panes[0][axis];
+      if (k === 0) onAxis(axis);
+      show({ keepZoom: false });
+    } }, SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: paneScales(draft.panes[k])[axis] === v })));
   const axisFields = (axis) => el('fieldset', { class: 'data-plot-axis' }, [
     el('legend', { text: axis === 'x' ? 'X axis' : 'Y axis' }),
     el('label', { class: 'data-plot-field' }, [el('span', { text: 'Name' }),
       el('input', { type: 'text', value: draft[axis].label, 'data-axis-label': axis, spellcheck: 'false', oninput: (ev) => { draft[axis].label = ev.target.value; onAxis(axis); show(); } })]),
-    el('label', { class: 'data-plot-field' }, [el('span', { text: 'Scale' }),
-      el('select', { 'data-axis-scale': axis, onchange: (ev) => { draft[axis].scale = ev.target.value; onAxis(axis); show({ keepZoom: false }); } },
-        SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: draft[axis].scale === v })))]),
+    el('label', { class: 'data-plot-field' }, [el('span', { text: 'Scale' }), scaleSelect(0, axis)]),
   ]);
-  /** Pane k's axis edited: the pane the draft has now (each show makes
+  // An analysis names the axes of its plot: each has only its scale.
+  const scaleField = (axis) => el('label', { class: 'data-plot-scale' }, [el('span', { text: `${axis.toUpperCase()} scale` }), scaleSelect(0, axis)]);
+  /** Pane k's axis named: the pane the draft has now (each show makes
    *  them anew), the first pane's the plot's own. */
-  const setPaneAxis = (k, axis, change, options) => {
+  const namePaneAxis = (k, axis, label) => {
     const pane = draft.panes[k];
-    pane[axis] = { ...pane[axis], ...change };
+    pane[axis] = { ...pane[axis], label };
     if (k === 0) { draft[axis] = pane[axis]; onAxis(axis); }
-    show(options);
+    show();
   };
   // Several panes: a row of axes each, a shared axis's on the first only.
-  const paneAxes = () => el('div', { class: 'data-plot-pane-axes', role: 'group', 'aria-label': 'Subplot axes' }, [
-    el('span'), el('span', { class: 'data-plot-pane-head', text: 'X name' }), el('span', { class: 'data-plot-pane-head', text: 'X scale' }), el('span', { class: 'data-plot-pane-head', text: 'Y name' }), el('span', { class: 'data-plot-pane-head', text: 'Y scale' }),
+  const paneHead = (text) => el('span', { class: 'data-plot-pane-head', text });
+  const paneAxes = () => el('div', { class: `data-plot-pane-axes${base ? ' data-plot-pane-scales' : ''}`, role: 'group', 'aria-label': 'Subplot axes' }, [
+    el('span'), ...(base ? ['X scale', 'Y scale'] : ['X name', 'X scale', 'Y name', 'Y scale']).map(paneHead),
     ...draft.panes.flatMap((pane, k) => [
       el('span', { class: 'data-plot-pane-name', text: `Subplot ${k + 1}` }),
-      ...['x', 'y'].flatMap((axis) => (draft.share[axis] && k > 0 ? [el('span', { class: 'field-hint', text: 'shared' }), el('span')] : [
-        el('input', { type: 'text', value: pane[axis].label, 'data-axis-label': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis name`, spellcheck: 'false',
-          oninput: (ev) => setPaneAxis(k, axis, { label: ev.target.value }) }),
-        el('select', { 'data-axis-scale': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis scale`,
-          onchange: (ev) => setPaneAxis(k, axis, { scale: ev.target.value }, { keepZoom: false }) },
-        SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: pane[axis].scale === v }))),
-      ])),
+      ...['x', 'y'].flatMap((axis) => (draft.share[axis] && k > 0 ? [el('span', { class: 'field-hint', text: 'shared' }), ...(base ? [] : [el('span')])] : [
+        base ? null : el('input', { type: 'text', value: pane[axis].label, 'data-axis-label': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis name`, spellcheck: 'false',
+          oninput: (ev) => namePaneAxis(k, axis, ev.target.value) }),
+        scaleSelect(k, axis),
+      ].slice(base ? 1 : 0))),
     ]),
   ]);
   const shareRow = el('div', { class: 'data-plot-share', hidden: true }, [['x', 'Share x'], ['y', 'Share y']].map(([axis, text]) => el('label', { class: 'data-plot-check' }, [
@@ -593,8 +611,8 @@ const curveName = (curve) => {
 /** The edits the plot editor made to `box`'s own traces (`draft.traces`
  *  with an `index`) and axes, inside a commit. */
 function applyDraft(circuit, box, draft) {
-  // An analysis plot's axes are its own.
-  if (box.plot.kind === 'data') for (const axis of ['x', 'y']) setDataPlotAxis(box, axis, { label: draft[axis].label, scale: draft[axis].scale });
+  // An analysis names its plot's axes; their scales are of the layout (setPlotLayout).
+  if (box.plot.kind === 'data') for (const axis of ['x', 'y']) setPlotAxis(box, axis, { label: draft[axis].label, scale: draft[axis].scale });
   // The draft counts the traces from files from 0; the plot after its own.
   const first = addedFirst(box.plot);
   const own = draft.traces.filter((trace) => trace.index !== undefined);
@@ -969,7 +987,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
       } else if (target) {
         // Its axes, as edited here, and the zoom shown.
         const legend = replaceDataPlotTraces(editor.circuit, target, plot);
-        for (const axis of ['x', 'y']) setDataPlotAxis(target, axis, plot[axis]);
+        for (const axis of ['x', 'y']) setPlotAxis(target, axis, plot[axis]);
         for (const axis of ['x', 'y']) setDataPlotView(target, axis, plot.view?.[axis] || null);
         applyCursors(target, plotEdit);
         setPlotLayout(target, layout);
@@ -1237,7 +1255,7 @@ function sweepSettings(target, draft, plotEdit) {
       const plotBox = target();
       replaceDataPlotTraces(circuit, plotBox, { traces }, { math: own.length });
       plotBox.plot = normalizePlot({ ...plotBox.plot, sweep: { ...sweepEdit.spec(), count: own.length } });
-      for (const axis of ['x', 'y']) setDataPlotAxis(plotBox, axis, { label: draft[axis].label, scale: draft[axis].scale });
+      for (const axis of ['x', 'y']) setPlotAxis(plotBox, axis, { label: draft[axis].label, scale: draft[axis].scale });
     },
   };
 }

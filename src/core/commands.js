@@ -1,12 +1,12 @@
 import { plotCsv, plotSeries } from './plot-export.js';
-import { appendPlotTraces, plotTraceList, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace } from './data-plot.js';
+import { appendPlotTraces, plotTraceList, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace } from './data-plot.js';
 import { TRACE_COLORS, analyzeSignalFlow, complexText, transferTex } from './analysis/signal-flow.js';
 import { analyzeLogic } from './analysis/logic.js';
 import { analyzeSwitchedCap } from './analysis/switched-cap.js';
 import { deriveSmallSignal, smallSignalRequest } from './analysis/derive.js';
 import { sketchValues } from './analysis/bode.js';
 import { numericLoopGain, numericSmallSignal } from './analysis/engine.js';
-import { PANE_SIDES, magnitudeOverPhase, paneLayout } from './plot-panes.js';
+import { PANE_SIDES, magnitudeOverPhase, paneLayout, paneScales } from './plot-panes.js';
 import { BODE_QUANTITIES, NUMERIC_KEYS, bodeUnits, bodeAsymptotesShown, bodeParameters, bodePlotInHz, bodeRatios, bodeResponsePlot, bodeSketchOf, bodeTraceLabel } from './analysis/bode-plot.js';
 import { ANALYSIS_OPTION_DEFAULTS } from './analysis/options.js';
 import { logicEquations, logicTable, signalFlowTable, smallSignalTable, switchedCapTable, synthesisEquations, synthesisTable } from './analysis/annotation-tables.js';
@@ -641,7 +641,8 @@ export function commandHelp() {
     '                                   and --ratio means a magnitude ratio. --every N reads one row in N (the default is all rows).',
     '                                   The command guesses the options that you do not set. The design keeps the traces, not the file.',
     '  annotation plotcsv PLOT [--traces N,N] [--sep comma|semicolon|tab] [--decimal point|comma] - Show the numbers of a plot as CSV text. The traces start at 1.',
-    '  annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] [--pane M] - Set the name or the scale of an axis of a data plot, in pane M (from 1).',
+    '  annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] [--pane M] - Set the scale of an axis of a plot, or the name of an axis of a data plot, in pane M (from 1).',
+    '                                   A log axis shows only the values above zero. The axes of a root locus are always linear.',
     '  annotation plotview PLOT x|y LOW HIGH|fit [--pane M] - Zoom an axis of a data plot, or fit it to the data, in pane M (from 1).',
     '  annotation plotpane PLOT N into|above|below|left|right [M] - Move trace N into pane M, or into a new pane on that side of pane M.',
     '                                   The traces start at 1: first the traces of the plot, then the traces from files. The panes start at 1,',
@@ -2328,9 +2329,10 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const usage = 'usage: annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] [--pane M]';
     if (!box || !['x', 'y'].includes(pos[2]) || pos.length !== 3 || (!flags.label && !flags.scale)) throw new Error(usage);
     const pane = paneFlag(usage);
-    const changed = setDataPlotAxis(box, pos[2], { label: flags.label?.[0], scale: flags.scale?.[0], pane });
-    const axis = paneLayout(box.plot).panes[pane][pos[2]];
-    return result(`${box.id}: ${pos[2]} axis ${axis.scale}${axis.label ? `, "${axis.label}"` : ''}`, box.toJSON(), changed);
+    const changed = setPlotAxis(box, pos[2], { label: flags.label?.[0], scale: flags.scale?.[0], pane });
+    const own = paneLayout(box.plot).panes[pane];
+    const name = own[pos[2]]?.label;
+    return result(`${box.id}: ${pos[2]} axis ${paneScales(own)[pos[2]]}${name ? `, "${name}"` : ''}`, box.toJSON(), changed);
   }
   if (op === 'plotview') {
     const box = circuit.labels.get(pos[1]);

@@ -134,7 +134,7 @@ describe('touch', { skip: browserSkip() }, () => {
   test('a second finger turns, flips, and zooms a new part, which lands above the first finger', async () => {
     const count = await ed('c.components.size');
     await h.evaluate(`${h.module('insert-menu.js')}.then((m) => m.beginPlacing('nmos'))`);
-    const shown = await at(400, 320);
+    const shown = await at(400, 160);
     // The ghost goes above the finger that drags it: the finger does not hide it.
     const held = { x: shown.x, y: shown.y + GHOST_LIFT };
     await touch('touchStart', paper);
@@ -796,5 +796,26 @@ describe('touch', { skip: browserSkip() }, () => {
     }
     await h.send('Emulation.setDeviceMetricsOverride', { width: 1180, height: 820, deviceScaleFactor: 1, mobile: false });
     await h.settle();
+  });
+
+  test('a ghost that a finger drags to an edge moves the view, until the finger lifts', async () => {
+    await h.evaluate(`${h.module('insert-menu.js')}.then((m) => m.beginPlacing('resistor'))`);
+    const pane = await h.evaluate(`(() => { const r = document.querySelector('.canvas-pane').getBoundingClientRect(); return { right: r.right, y: r.top + r.height / 2 }; })()`);
+    const before = await view();
+    await touch('touchStart', { x: pane.right - 300, y: pane.y });
+    for (const x of [250, 150, 60, 3]) await touch('touchMove', { x: pane.right - x, y: pane.y });
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.view.x > ${before.x} + 80)`);
+    // A second finger holds the view: it turns the ghost.
+    const edge = { x: pane.right - 3, y: pane.y };
+    const still = async (why) => {
+      await h.settle();
+      const now = await view();
+      await h.settle();
+      assert.equal((await view()).x, now.x, why);
+    };
+    await touch('touchStart', edge, { x: edge.x - 120, y: edge.y });
+    await still('two fingers');
+    await touch('touchEnd');
+    await still('no finger');
   });
 });

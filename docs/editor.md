@@ -214,6 +214,13 @@ a pin; the wires; a label beside a wire; a part's body. A click, a
 double-click, the context menu, the radial menu, the hover, and the stacked
 click all read it; a new pointer action reads it too. The Move tool keeps
 its own source rule (`selectedSetMoveSource`).
+A ghost near an edge of the canvas (a part to place, a move, a copy, a
+label, a wire on its way: `ghostFollowsPointer`, main.js) moves the view
+slowly (`src/web/edge-pan.js`): faster nearer to the edge, eased in, and only
+for a set distance with no move of the pointer. The edges are those of the
+canvas without the tool rail and the bars (`clearCanvasArea`), and each step
+gives the pointer's last event to `canvasMouseMove` again, so the ghost
+stays under it. A pan, a box, a ring, and the sketch never do it.
 A right press is a tap (the context menu on release), a hold (the radial
 menu), or a drag (a zoom box). The browser's `contextmenu` event of a right
 press never acts: `src/web/right-press.js` stops it, whether it comes before

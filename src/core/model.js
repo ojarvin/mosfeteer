@@ -29,7 +29,7 @@ import { fanStacks, normalizeStack, segmentEnters, stackRects, stackedBoxes, wir
 import { PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex } from './part-value.js';
 import { MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_TYPES, mosSizeTex, normalizeMosSize, parseMosSize } from './mos-size.js';
 import { cursorsOf } from './plot-cursors.js';
-import { readPanes, traceIdCount } from './plot-panes.js';
+import { ownScales, paneLayout, paneScales, readPanes, traceIdCount } from './plot-panes.js';
 import { MAX_DATA_TRACES } from './csv-data.js';
 import { normalizeExpr } from './expression-trace.js';
 import { numberText } from './number-text.js';
@@ -1390,9 +1390,7 @@ function normalizeResponsePlot(plot) {
   const traces = live.map(({ index: _index, ...t }) => (t.phaseOf === undefined ? t : { ...t, phaseOf: at.get(t.phaseOf) }));
   if (!traces.length || traces.every((t) => t.phaseOf !== undefined)) return null;
   const band = (Array.isArray(plot.band) ? plot.band : []).filter((f) => finite(f) && f > 0).slice(0, 2).map((f) => round(f, 6));
-  // A spectrum's frequency axis can be linear, from 0: a view of it too.
-  const positiveX = plot.xScale !== 'linear';
-  return panedPlot({ kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range: { low, high }, ...(positiveX ? {} : { xScale: 'linear' }), traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(['loop', 'spectrum'].includes(plot.role) ? { role: plot.role } : {}), ...(plot.symbol === 'T' ? { symbol: 'T' } : {}), ...sourceOf(plot), ...viewOf(plot, { positiveX }), ...extraOf(plot, { positiveX }), ...cursorsOf(plot) }, plot, { positiveX });
+  return panedPlot({ kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range: { low, high }, ...ownScales(plot), traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(['loop', 'spectrum'].includes(plot.role) ? { role: plot.role } : {}), ...(plot.symbol === 'T' ? { symbol: 'T' } : {}), ...sourceOf(plot), ...scaledView(plot), ...extraOf(plot, { positiveX: plot.xScale !== 'linear' }), ...cursorsOf(plot) }, plot);
 }
 
 /**
@@ -1426,12 +1424,24 @@ function viewOf(plot, { positiveX = false, positiveY = false } = {}) {
   return x || y ? { view: { ...(x ? { x } : {}), ...(y ? { y } : {}) } } : {};
 }
 
+/** An analysis plot's zoom, as its axes can show it: a log axis is positive. */
+function scaledView(plot) {
+  const { x, y } = paneScales(paneLayout({ ...plot, panes: undefined }).panes[0]);
+  return viewOf(plot, { positiveX: x === 'log', positiveY: y === 'log' });
+}
+
 /** `normal` (a plot normalized but for its panes) with the subplots
  *  `plot` names (plot-panes.js): a data plot's panes with axes of their
- *  own, `axis` checking them. */
-function panedPlot(normal, plot, { axis = null, positiveX = false } = {}) {
-  const view = (source, axes) => viewOf(source || {}, { positiveX: positiveX || axes.x?.scale === 'log', positiveY: axes.y?.scale === 'log' });
-  return { ...normal, ...readPanes({ ...plot, cursors: normal.cursors }, traceIdCount(normal), { axis, view }) };
+ *  own, `axis` checking them; an analysis plot's with their scales. */
+function panedPlot(normal, plot, { axis = null } = {}) {
+  const view = (source, pane) => {
+    const scales = paneScales(pane);
+    return viewOf(source || {}, { positiveX: scales.x === 'log', positiveY: scales.y === 'log' });
+  };
+  const panes = readPanes({ ...plot, kind: normal.kind, cursors: normal.cursors }, traceIdCount(normal), { axis, view });
+  // The first pane after compacting can have other scales, or the usual ones.
+  const { xScale: _x, yScale: _y, ...bare } = normal;
+  return { ...(panes.panes ? bare : normal), ...panes };
 }
 
 /** The most traces added to an analysis plot from files (`plot.extra`),
@@ -1439,8 +1449,8 @@ function panedPlot(normal, plot, { axis = null, positiveX = false } = {}) {
 export const MAX_PLOT_EXTRA = MAX_DATA_TRACES;
 
 /** Traces added to an analysis plot from files: `extra: [{ label, color,
- *  points: [[x, y]] }]` in the plot's own units (a response's x a positive
- *  frequency), to six digits, as many as a data plot's. Updating the
+ *  points: [[x, y]] }]` in the plot's own units (on a response's log axis x is
+ *  a positive frequency), to six digits, as many as a data plot's. Updating the
  *  plot from its analysis keeps them. */
 function extraOf(plot, { positiveX = false } = {}) {
   const read = (Array.isArray(plot.extra) ? plot.extra : []).slice(0, MAX_PLOT_EXTRA).map((trace) => ({
@@ -1503,7 +1513,7 @@ function normalizeStepPlot(plot) {
   })).filter((trace) => trace.points.length > 1);
   if (!traces.length) return null;
   // A waveform (the time-domain plot's) is drawn as a step response is, in time.
-  return panedPlot({ kind: plot.kind === 'wave' ? 'wave' : 'step', unit: plot.unit === 'n' ? 'n' : 't', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
+  return panedPlot({ kind: plot.kind === 'wave' ? 'wave' : 'step', unit: plot.unit === 'n' ? 'n' : 't', range: { low, high }, ...ownScales(plot), traces, ...scaledView(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
 }
 
 /** The most points a plot keeps of its traces from files, all of them
@@ -1631,7 +1641,7 @@ function normalizeSwingPlot(plot) {
     ...traceEdits(trace),
   })).filter((trace) => trace.points.length > 1);
   if (!traces.length) return null;
-  return panedPlot({ kind: 'swing', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
+  return panedPlot({ kind: 'swing', range: { low, high }, ...ownScales(plot), traces, ...scaledView(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
 }
 
 export class LabelInstance {
