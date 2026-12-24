@@ -530,7 +530,7 @@ export function renderDetail() {
     return;
   }
   if (isTransientCopyGhostRef(comp.refdes)) {
-    detailEl.innerHTML = '<div class="no-items">Copy ghost — commit it to inspect its terminals</div>';
+    detailEl.innerHTML = '<div class="no-items">Click the drawing to put the copy. Then you can inspect its terminals.</div>';
     return;
   }
 

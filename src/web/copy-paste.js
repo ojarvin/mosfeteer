@@ -258,7 +258,10 @@ export function copySelection({ quiet = false, alone = false } = {}) {
     style: styleSource?.style || null,
   };
 
-  if (!quiet) logLine(`copied ${comps.length} component(s), ${freeLabels.length} label(s), ${nets.length} net(s), ${fragments.length} wire island(s)`);
+  if (!quiet) {
+    const counts = [[comps.length, 'component'], [freeLabels.length, 'label'], [nets.length, 'net'], [fragments.length, 'separate wire']];
+    logLine(`Copied ${counts.filter(([n]) => n).map(([n, what]) => `${n} ${what}${n === 1 ? '' : 's'}`).join(', ')}.`);
+  }
   return true;
 }
 
@@ -595,7 +598,7 @@ async function pasteImage(file) {
     return;
   }
   if (image.src.length > MAX_IMAGE_DATA) {
-    logLine('The picture is too large to keep in the document, even scaled down.', 'error');
+    logLine('The picture is too large to keep in the design, even scaled down.', 'error');
     return;
   }
   const w = Math.max(2 * GRID, snap(Math.min(START_WIDTH, image.width)));
@@ -679,7 +682,7 @@ function pastedNetName(copied, refMap) {
 /** Paste the clipboard at the cursor (re-centered on the selection anchor). */
 export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
   if (!editor.clipboard) {
-    logLine('nothing copied');
+    logLine('There is nothing to paste. Copy some objects first.');
     return;
   }
   // A copied net label has no place of its own: the user picks its wire. Only

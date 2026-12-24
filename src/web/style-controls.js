@@ -238,7 +238,7 @@ export function pasteStyleChoices() {
 export function pasteStyleFields(fields) {
   const style = editor.clipboard?.style;
   if (!style) {
-    logLine('nothing copied');
+    logLine('There is no style to paste. Copy one object first.');
     return false;
   }
   noteTip('style-paste');
@@ -283,7 +283,7 @@ function applyStyleToSelected(style) {
 
 export function pasteStyle() {
   if (!editor.clipboard?.style) {
-    logLine(editor.clipboard ? 'style paste requires a single copied object' : 'nothing copied');
+    logLine(editor.clipboard ? 'You can paste a style only from one object. Copy one object.' : 'There is no style to paste. Copy one object first.');
     return false;
   }
   noteTip('style-paste');

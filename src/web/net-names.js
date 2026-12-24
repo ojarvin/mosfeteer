@@ -101,7 +101,7 @@ export async function confirmNamedConnection(name, conflicts) {
   const target = port ? `port ${port.refdes}` : 'an existing named net';
   return confirmChoice({
     title: 'Connect named nets?',
-    message: `The name ${name} is already used by ${target}. Connect this net to the existing name by its name only?${shortedPartsWarning(conflicts)}`,
+    message: `The name ${name} is already used by ${target}. Connect this net to it by name, without a wire?${shortedPartsWarning(conflicts)}`,
     confirmLabel: 'Connect',
     cancelLabel: 'Keep separate',
   });

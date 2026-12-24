@@ -1652,7 +1652,7 @@ export function applyLayoutPlan(plan) {
     for (const id of netsTouching(refs)) touched.add(id);
     for (const id of touched) {
       const net = circuit.nets.get(id);
-      if (net && circuit.rerouteNet(net, 'refresh') === false) throw new Error(`unable to reroute net ${id}`);
+      if (net && circuit.rerouteNet(net, 'refresh') === false) throw new Error(`there is no clear route for net ${id}. Move a part to make room.`);
     }
     circuit.syncJunctionSolders();
     circuit.invalidateRoutingCache();
@@ -1660,7 +1660,7 @@ export function applyLayoutPlan(plan) {
     markModelChanged();
     layoutPreviewRects = [];
     logLine(plan.exact !== false ? 'aligned selection'
-      : plan.kind === 'distribute' ? 'distributed on grid; adjacent intervals differ by at most one cell'
+      : plan.kind === 'distribute' ? 'spaced evenly on the grid; the gaps differ by one cell at most'
         : 'aligned to the nearest grid point; exact alignment falls between grid points');
     render();
     return true;
@@ -2036,7 +2036,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
           || beforeTerminals.get(id) !== netTerminalPositionKey(circuit, net);
         const routeArg = componentTerminalMoves(circuit, refs, beforeComponents);
         if (terminalsChanged && rerouteNet(net, routeArg) === false) {
-          throw new Error(`unable to reroute net ${id} safely`);
+          throw new Error(`there is no clear route for net ${id}. Move a part to make room.`);
         }
       }
     }
@@ -2094,7 +2094,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
  *  when one cannot follow. */
 function rerouteTouchedNets(refs, moved, options = {}) {
   const id = rerouteTouchedNetsIn(circuit, refs, moved, options);
-  if (id !== null) throw new Error(`unable to reroute net ${id} safely`);
+  if (id !== null) throw new Error(`there is no clear route for net ${id}. Move a part to make room.`);
 }
 
 /** A box that catches only some vertices of lines or arrows, and no whole
@@ -4093,7 +4093,7 @@ function finishWireStroke(stroke) {
   const plan = stroke.plan();
   const shorts = plan.links.filter((link) => link.reason === 'short');
   if (!plan.wires.length) {
-    logLine(shorts.length ? 'stroke: no wires (they short nets)' : 'stroke: no pins joined');
+    logLine(shorts.length ? 'The stroke added no wires, because they short two nets.' : 'The stroke added no wires. Start on a pin and cross a different pin.');
     return;
   }
   const before = snapshot();
@@ -4169,7 +4169,7 @@ function doWireClick(x, y, terminalHit) {
       hintLine(`WIRE: from ${hit.refdes}.${hit.term} · click a terminal to finish · Enter ends here`);
       noteWireToolStart();
     } else if (hit.refdes === wire.source.refdes && hit.term === wire.source.term) {
-      logLine('same terminal — click the other terminal');
+      logLine('The wire starts at this terminal. Click a different terminal.');
     } else {
       try {
         connectWireToTerminal(hit);
@@ -4200,7 +4200,7 @@ function doWireClick(x, y, terminalHit) {
     // Build the wire in segments: each empty-space click appends a bend point.
     wire.points.push({ x, y });
     cursor = { x, y };
-    hintLine(`wire segment @ (${x},${y}) — click more points or commit`);
+    hintLine(`WIRE: from the wire at (${x},${y}) · click points, then a target · Enter ends here`);
   } else {
     // Starting a wire needs no terminal: click any grid point (or a wire) and
     // the draft grows from there.
@@ -4276,7 +4276,7 @@ function startWireAt(w) {
       k = target.segmentIndex - 1;
     } else ({ P, k } = projectOnNet(wireHit.net, w, wireHit.branch));
     if (k < 0) {
-      logLine('no junction point on that wire');
+      logLine('A wire cannot connect at this point. Click a different point on the wire.');
       return;
     }
     wire.source = { x: P.x, y: P.y, netId: wireHit.net.id };
@@ -4287,7 +4287,7 @@ function startWireAt(w) {
     wire.source = { x: snap(w.x), y: snap(w.y) };
     wire.points = [];
     cursor = { x: snap(w.x), y: snap(w.y) };
-    hintLine('wire from a free point — click points, then commit');
+    hintLine('WIRE: from a free point · click points, then a target · Enter ends here');
   }
 }
 
@@ -4312,7 +4312,7 @@ export function commitWireAtCursor() {
   }
   const path = draftRoutePath(wire, cursor);
   if (!path || path.length < 2) {
-    logLine('unable to route wire safely');
+    logLine('There is no clear route for the wire. Move a part to make room.');
     render();
     return;
   }
@@ -4344,7 +4344,7 @@ export function connectWireToTerminal(dst, before = null) {
   // Circuit#wireTo autoroute the connection a second time with its defaults.
   const draftPath = draftRoutePath(wire, end);
   if (!draftPath || draftPath.length < 2) {
-    logLine('unable to route wire safely');
+    logLine('There is no clear route for the wire. Move a part to make room.');
     return;
   }
   const points = draftPath ? draftPath.slice(1, -1) : wire.points;
@@ -4373,7 +4373,7 @@ function joinWireToNet(wireHit, selectedTarget = null) {
   let k;
   if (targetIdentity) {
     if (targetIdentity.netId !== wireHit.net.id || targetIdentity.pathIndex !== wireHit.branch) {
-      logLine('wire target must be on the selected wire');
+      logLine('Click a point on the selected wire, or select a different wire first.');
       return;
     }
     P = targetIdentity.point;
@@ -4400,20 +4400,20 @@ function joinWireToNet(wireHit, selectedTarget = null) {
     };
   }
   if (k < 0) {
-    logLine('no junction point on that wire');
+    logLine('A wire cannot connect at this point. Click a different point on the wire.');
     return;
   }
   if (src.refdes) {
     const srcNet = circuit.netOfTerminal(`${src.refdes}.${src.term}`);
     if (srcNet && srcNet.id === wireHit.net.id) {
-      logLine('already the same net');
+      logLine('These points are on the same net already.');
       return;
     }
   }
   const before = snapshot();
   const draftPath = draftRoutePath(wire, P);
   if (!draftPath || draftPath.length < 2) {
-    logLine('unable to route wire safely');
+    logLine('There is no clear route for the wire. Move a part to make room.');
     return;
   }
   const points = draftPath.slice(1, -1);
@@ -6581,7 +6581,7 @@ function dropWireRuns() {
         // endpoint is not necessarily the final junction coordinate. The
         // helper owns that topology update; only reject a pin collision.
         if ([...circuit.components.values()].some((c) => c.worldTerminals().some((t) => t.x === point.x && t.y === point.y))) {
-          throw new Error(`managed bridge junction landed on a component pin on ${id}`);
+          throw new Error(`a junction of net ${id} lands on a pin`);
         }
       }
     }
@@ -7566,7 +7566,7 @@ function onWireKey(key) {
       wire.points = [];
       hintLine(`WIRE: from ${comp.refdes}.${key} · click or type the target terminal`);
     } else if (comp.refdes === wire.source.refdes && key === wire.source.term) {
-      logLine('same terminal');
+      logLine('The wire starts at this terminal. Type a different terminal.');
     } else {
       try {
         connectWireToTerminal({ refdes: comp.refdes, term: key });
@@ -8474,7 +8474,7 @@ export function activateDelete() {
 export function activateWire() {
   // Re-clicking Wire is intentionally harmless: a toolbar click must not lose
   // a partially drawn path, including its manually entered waypoints.
-  if (hasWireDraft()) { logLine('active interaction retained'); render(); return; }
+  if (hasWireDraft()) { logLine('A wire is not complete. Click a pin or a wire to complete it, or press Esc to cancel it.'); render(); return; }
   leaveActiveInteraction();
   disarmTools();
   terminalSnap = !!altHeld;
@@ -8963,7 +8963,7 @@ try {
   restoreStartup().then(async (showAtlas) => {
     await syncActiveCircuit();
     if (showAtlas) await openAtlas({ startup: true });
-  }).catch((err) => logLine(`Cannot restore the last document: ${err.message}`, 'error'))
+  }).catch((err) => logLine(`Cannot restore the last design: ${err.message}`, 'error'))
     .finally(revealStartup);
   startSessionHeartbeat();
   syncActiveCircuit(); // pick up the agent's active circuit immediately
@@ -8975,7 +8975,7 @@ try {
 } catch (err) {
   const b = banner();
   if (b) {
-    b.textContent = `Init failed: ${err && err.message ? err.message : err}`;
+    b.textContent = `The editor cannot start: ${err && err.message ? err.message : err}`;
     b.classList.add('error');
   }
   throw err;

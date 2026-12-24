@@ -865,7 +865,7 @@ function openTimingDialog() {
     state.seen = { circuit: editor.circuit, revision: editor.modelRevision };
     if (first && drawnTimingDiagram(editor.circuit)) fitView({ animate: true });
     render();
-    logLine(first ? 'drew the timing diagram on the drawing; it now follows the timing editor' : 'moved the timing diagram under the drawing');
+    logLine(first ? 'Added the timing diagram to the drawing. It now changes with the timing editor.' : 'Moved the timing diagram below the drawing.');
   };
 
   // Which pairs (of phase keys) are kept apart now: the explicit list, or
@@ -899,7 +899,7 @@ function openTimingDialog() {
     auto.addEventListener('click', () => { state.gaps = state.gaps === 'auto' ? activePairs() : 'auto'; renderPairs(); redraw(); });
     head.append(auto);
     if (own.length < 2) {
-      head.append(element('span', { class: 'timing-pairs-none', text: 'two rows needed' }));
+      head.append(element('span', { class: 'timing-pairs-none', text: 'needs two rows' }));
       return;
     }
     const matrix = element('table', { class: 'timing-pairs-matrix' });

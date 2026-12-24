@@ -345,11 +345,11 @@ function constraintsBlock(current) {
 
 function runBlock(current) {
   const budget = el('input', { type: 'text', class: 'signal-flow-optimize-field', 'aria-label': 'Evaluations', title: 'Most candidates to score', value: String(current.evaluations), onchange: (ev) => { const v = Math.round(Number(ev.target.value)); if (v >= 50) { current.evaluations = v; changed(); } } });
-  const prune = el('input', { type: 'checkbox', 'aria-label': 'Zero coefficients that barely matter' });
+  const prune = el('input', { type: 'checkbox', 'aria-label': 'Set coefficients with almost no effect to zero' });
   prune.checked = current.prune !== false;
   prune.addEventListener('change', () => { current.prune = prune.checked; changed(); });
   return el('div', { class: 'signal-flow-optimize-group' }, [
-    el('label', { class: 'signal-flow-spectrum-toggle', title: 'Try small coefficients at zero' }, [prune, el('span', { text: 'Zero coefficients that barely matter' })]),
+    el('label', { class: 'signal-flow-spectrum-toggle', title: 'Try small coefficients at zero' }, [prune, el('span', { text: 'Set coefficients with almost no effect to zero' })]),
     el('div', { class: 'signal-flow-swing-controls' }, [
       controlPair('Candidates', budget),
       controlPair('', el('button', { type: 'button', class: 'signal-flow-optimize-run', text: 'Run', onclick: () => (running ? running.stop() : run()) })),
@@ -458,7 +458,7 @@ function sensitivityBlock(entries, specs, sources) {
     ]);
   };
   return el('div', { class: 'signal-flow-optimize-sensitivity' }, [
-    el('div', { class: 'signal-flow-optimize-heading', text: fragile.length ? `Sensitive to ${fragile.length === 1 ? 'one coefficient' : `${fragile.length} coefficients`}` : 'Sensitivity: none fragile' }),
+    el('div', { class: 'signal-flow-optimize-heading', text: fragile.length ? `Sensitive to ${fragile.length === 1 ? 'one coefficient' : `${fragile.length} coefficients`}` : 'Sensitivity: no coefficient is sensitive' }),
     el('p', { class: 'field-hint', text: `The largest change of a transfer-function spec when one coefficient changes by 1%. The swing test has too much noise for this measurement. A mark shows ${SENSITIVE_DB} dB or more for each 1%, or an unstable result at 1%. The parts of that coefficient must match to that accuracy. "On a limit" means that a 1% change fails a limit that the result just meets.` }),
     gridTable(['Coefficient', 'Change'], entries.map(row)),
   ]);
@@ -883,7 +883,7 @@ function run() {
         const groups = coefficientGroups(circuit, names).map((group) => group.names);
         const candidates = pruneCandidates(names, best.own, groups);
         if (candidates.length) {
-          say(`Trying ${candidates.length === 1 ? 'a coefficient that barely matters' : `${candidates.length} coefficients that barely matter`} at zero, verified at length...`);
+          say(`Trying ${candidates.length === 1 ? 'a coefficient with almost no effect' : `${candidates.length} coefficients with almost no effect`} at zero, verified at length...`);
           final = await driveSearch(pruneSearch(candidates, { own: best.own, start: best.score, links }), pool);
         }
       }

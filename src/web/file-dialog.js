@@ -23,8 +23,8 @@ function svgIcon(name) {
 }
 
 const TITLES = {
-  open: ['Open document', 'Open'],
-  save: ['Save document as', 'Save'],
+  open: ['Open design', 'Open'],
+  save: ['Save design as', 'Save'],
   folder: ['Choose workspace folder', 'Use this folder'],
 };
 
@@ -44,7 +44,7 @@ export function showFileDialog(persistence, { mode = 'open', dir = '', name = ''
   const pathInput = element('input', { type: 'text', class: 'file-dialog-path', 'aria-label': 'Folder path', spellcheck: 'false', autocomplete: 'off' });
   const status = element('p', { class: 'file-dialog-status', role: 'status' });
   const list = element('ul', { class: 'file-dialog-list', role: 'listbox', tabindex: '0', 'aria-label': 'Folder contents' });
-  const nameInput = element('input', { type: 'text', class: 'file-dialog-name', value: name, 'aria-label': 'Document name', spellcheck: 'false', autocomplete: 'off' });
+  const nameInput = element('input', { type: 'text', class: 'file-dialog-name', value: name, 'aria-label': 'Design name', spellcheck: 'false', autocomplete: 'off' });
   const actionButton = element('button', { type: 'submit', class: 'confirm-action', text: actionLabel });
   const navButton = (icon, label, onclick) => element('button', { type: 'button', class: 'icon-button', title: label, 'aria-label': label, html: svgIcon(icon), onclick });
   const newFolderButton = element('button', { type: 'button', html: `${svgIcon('new-folder')}<span>New folder</span>`, onclick: () => startNewFolder() });
@@ -130,7 +130,7 @@ export function showFileDialog(persistence, { mode = 'open', dir = '', name = ''
       ? `"${listing.missing}" no longer exists (renamed or moved?). The dialog shows the nearest folder above it.`
       : mode === 'folder'
         ? `${visible.length} folder${visible.length === 1 ? '' : 's'}`
-        : visible.length ? `${documents} document file${documents === 1 ? '' : 's'}` : 'This folder is empty.');
+        : visible.length ? `${documents} design file${documents === 1 ? '' : 's'}` : 'This folder is empty.');
     updateAction();
   }
 

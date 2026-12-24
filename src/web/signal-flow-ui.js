@@ -1500,7 +1500,7 @@ function placePlot(plot, shown, { source = 'signal-flow', view = null } = {}) {
   alignLabelColumn(written.ids, { left: written.left, top: written.top });
   setSelection([]);
   setLabelSelection([written.box.id]);
-  logLine(target ? 'updated the plot on the drawing in place' : 'placed the graph on the drawing; drag to move it, its corners to resize');
+  logLine(target ? 'Updated the plot on the drawing.' : 'Added the plot to the drawing. Drag it to move it. Drag its corners to change its size.');
   render();
 }
 

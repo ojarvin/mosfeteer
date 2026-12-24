@@ -64,7 +64,7 @@ export function moveLabelSafely(label, x, y) {
   try {
     if (label?.isNetLabel?.()) {
       const placement = editor.circuit.nets.has(label.netId) ? editor.circuit.netLabelDragPlacement(label, { x, y }) : null;
-      if (!placement) throw new Error('net label has no drawable path');
+      if (!placement) throw new Error('this net has no wire to put the label on');
       x = placement.anchor.x;
       y = placement.anchor.y;
       label.netSide = placement.side;
@@ -556,7 +556,7 @@ export function placeNetLabelAt(world, placement = null) {
   setSelection([]);
   setLabelSelection([label.id]);
   editor.selectedNets = new Set([net.id]);
-  logLine(`${provisional ? 'provisional net label' : `placed net label "${net.name}"`} on ${net.id} @ (${point.x},${point.y})`);
+  logLine(`${provisional ? 'placed a net label to name' : `placed net label "${net.name}"`} on ${net.id} @ (${point.x},${point.y})`);
   render();
   if (provisional) inlineEditLabel(label, { provisional: true, initialSnapshot: label._provisionalInitialSnapshot, initialName: label._provisionalInitialName });
   return true;

@@ -137,11 +137,11 @@ export function renderStatus() {
       : '';
   const touch = usingTouch();
   const parts = [];
-  if (editor.analysisPick) parts.push('click a wire or pin for the analysis node · Esc cancel');
+  if (editor.analysisPick) parts.push('click a wire or pin for the analysis node · Esc cancels');
   if (touch && editor.mode === 'insert' && editor.pendingPlace) {
     parts.push(`place ${editor.pendingPlace.kind === 'label' ? 'label' : editor.pendingPlace.type} · drag it, then let go${editor.pendingPlace.kind === 'component' ? ` · ${GHOST_FINGERS}` : ''}`);
   } else if (editor.mode === 'insert') {
-    parts.push(editor.pendingPlace ? `place ${editor.pendingPlace.kind === 'label' ? 'label' : editor.pendingPlace.type} @ click/Enter · arrows move · R/Shift+R/Ctrl+R · Alt symmetric · Esc cancel` : editor.insertQuery ? `~${editor.insertQuery} · Enter pick` : 'type or alias to filter · Esc exit');
+    parts.push(editor.pendingPlace ? `place ${editor.pendingPlace.kind === 'label' ? 'label' : editor.pendingPlace.type} · click or Enter puts it · arrows move it · r turns it · Shift+R mirrors it · hold Alt for a mirrored pair · Esc cancels` : editor.insertQuery ? `parts like "${editor.insertQuery}" · Enter picks the marked one` : 'type the name of a part · Esc exits');
   }
   if (editor.symmetry) {
     const mirroring = editor.drag?.mode === 'copyghost' ? !!editor.drag.ghost?.mirror : !!symmetryTwin();
@@ -149,19 +149,19 @@ export function renderStatus() {
       ? `SYMMETRY about ${symmetryAxisText()}${editor.symmetry.settled ? ' (held)' : ''}${editor.activeSymmetryCells ? ` · ${editor.activeSymmetryCells} ${editor.activeSymmetryCells === 1 ? 'cell' : 'cells'} each side, ${editor.activeSymmetryCells * 2} apart` : ''}${mirroring ? (editor.drag?.mode === 'copyghost' ? ' · commits both' : ' · Enter places both') : ' · on the axis'}`
       : `SYMMETRY armed at (${editor.symmetry.pin.x},${editor.symmetry.pin.y}) · move to mirror`);
   }
-  if (editor.labelMode === 'net') parts.push('click wire · selected/highlighted net resolves crossings · Esc cancel');
+  if (editor.labelMode === 'net') parts.push('click a wire to label its net · where two nets cross, select one of them first · Esc ends');
   if (editor.labelMode === 'highlight') parts.push('click a wire, pin, net label, rail marker, or port to cycle its net color · 8 removes all · Esc exits');
-  if (editor.labelMode === 'annotation') parts.push('click anywhere for free text · Esc cancel');
-  if (editor.labelMode === 'equation') parts.push('click anywhere for LaTeX equation · Enter/blur commit · Esc cancel');
+  if (editor.labelMode === 'annotation') parts.push('click anywhere to put free text · Esc cancels');
+  if (editor.labelMode === 'equation') parts.push('click anywhere to put a LaTeX equation · Enter keeps it · Esc cancels');
   if (editor.labelMode === 'table') parts.push('click to place a table, then pick its size · Esc exits');
   if (editor.wire) {
     parts.push(
       `${editor.terminalSnap ? 'TERMINAL SNAP · ' : ''}` + (editor.wire.source
         ? editor.wire.source.fixed
-          ? `WIRE fixed endpoint @ (${editor.wire.source.fixed.point.x},${editor.wire.source.fixed.point.y}) → click points / target`
+          ? `WIRE from (${editor.wire.source.fixed.point.x},${editor.wire.source.fixed.point.y}) · click points, then a target`
           : editor.wire.source.refdes
-            ? `WIRE ${editor.wire.source.refdes}.${editor.wire.source.term} → terminal click commits · other clicks guide · Enter commits`
-            : `WIRE (${editor.wire.source.x},${editor.wire.source.y}) → terminal click commits · other clicks guide · Enter commits`
+            ? `WIRE from ${editor.wire.source.refdes}.${editor.wire.source.term} · click a terminal to complete it · other clicks add corners · Enter ends it here`
+            : `WIRE from (${editor.wire.source.x},${editor.wire.source.y}) · click a terminal to complete it · other clicks add corners · Enter ends it here`
         : `WIRE (${editor.wire.routeStyle || editor.routeMode}): click a terminal or point to start${editor.terminalSnap ? ' · drag to wire the pins passed' : ''}`),
     );
   }
@@ -177,7 +177,7 @@ export function renderStatus() {
   if (suggestion) parts.push(suggestion);
   if (editor.netWarnings.length) parts.push('⚠ wire overlap with another net (highlighted)');
   if (editor.unroutedPins.length) parts.push(`⚠ ${editor.unroutedPins.map(({ ref }) => ref).join(', ')}: no room for the wire (circled) · move a part, then reroute`);
-  if (editor.circuit.netNameWarnings?.length) parts.push('⚠ merged net names require reconciliation');
+  if (editor.circuit.netNameWarnings?.length) parts.push('⚠ joined nets had different names · run Design Check (x)');
   if (editor.clipboardNotice) parts.unshift(editor.clipboardNotice);
   const fields = statusFields({
     mode: editor.analysisPick ? 'PICK NET' : interaction.label,

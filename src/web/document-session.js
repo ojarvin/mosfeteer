@@ -50,7 +50,7 @@ function renderDeleteWording() {
   if (forget === deleteWording) return;
   deleteWording = forget;
   if (deleteCircuitBtn) {
-    setButtonText(deleteCircuitBtn, forget ? 'Remove from list…' : 'Delete document…');
+    setButtonText(deleteCircuitBtn, forget ? 'Remove from list…' : 'Delete design…');
     deleteCircuitBtn.title = forget ? 'The file stays on disk' : '';
   }
 }
@@ -215,7 +215,7 @@ async function refreshCircuitList() {
   try {
     editor.workspaceState = await persistence.workspace();
   } catch (err) {
-    logLine(`Cannot list documents: ${err.message}`, 'error');
+    logLine(`Cannot list designs: ${err.message}`, 'error');
     return;
   }
   syncFolderActions();
@@ -235,7 +235,7 @@ async function refreshCircuitList() {
   const clearable = persistence.browserOnly ? (folder ? recent : documents).filter((doc) => doc.path !== editor.currentDocumentPath).length : 0;
   const signature = JSON.stringify([groups.map(([name, items]) => [name, items.map((item) => [label(item), item.path])]), lockedFolder, clearable]);
   if (circuitSelectEl.dataset.signature !== signature) {
-    const children = [new Option(documents.length || recentEntries.length ? 'Open document…' : 'No documents yet', '')];
+    const children = [new Option(documents.length || recentEntries.length ? 'Open design…' : 'No designs yet', '')];
     for (const [name, items] of groups) {
       if (!items.length) continue;
       const group = document.createElement('optgroup');
@@ -263,7 +263,7 @@ async function refreshCircuitList() {
   circuitSelectEl.value = editor.currentDocumentPath || '';
   circuitSelectEl.title = editor.currentDocumentPath
     ? editor.currentDocumentPath
-    : persistence.browserOnly ? 'Open a document file or a folder of documents' : `Open a document from ${editor.workspaceState.workspace}`;
+    : persistence.browserOnly ? 'Open a design file or a folder of designs' : `Open a design from ${editor.workspaceState.workspace}`;
 }
 
 /**
@@ -296,7 +296,7 @@ async function clearOpenedFiles() {
   const keepsOpen = (folder ? recent : documents).some((doc) => doc.path === editor.currentDocumentPath);
   const clear = await confirmChoice({
     title: 'Clear opened files from the list?',
-    message: `This removes ${count} opened file${count === 1 ? '' : 's'} from the document list${keepsOpen ? ', but not the file that you edit' : ''}. The files stay on disk${folder ? `, and folder “${folder.name}” stays open` : ''}.`,
+    message: `This removes ${count} opened file${count === 1 ? '' : 's'} from the design list${keepsOpen ? ', but not the file that you edit' : ''}. The files stay on disk${folder ? `, and folder “${folder.name}” stays open` : ''}.`,
     confirmLabel: 'Clear list',
   });
   if (!clear) return;
@@ -305,9 +305,9 @@ async function clearOpenedFiles() {
     circuitSelectEl.dataset.signature = '';
     await refreshCircuitList();
     await documentListChanged();
-    logLine(`Removed ${removed} file${removed === 1 ? '' : 's'} from the document list. The files stay on disk.`);
+    logLine(`Removed ${removed} file${removed === 1 ? '' : 's'} from the design list. The files stay on disk.`);
   } catch (err) {
-    logLine(`Cannot clear the document list: ${err.message}`, 'error');
+    logLine(`Cannot clear the design list: ${err.message}`, 'error');
   }
 }
 
@@ -337,7 +337,7 @@ export async function restoreStartup() {
   if (openPath) window.history.replaceState(null, '', window.location.pathname);
   await listPromise;
   const folder = editor.workspaceState?.folder;
-  if (folder?.locked) logLine(`The browser needs permission to open folder “${folder.name}” again: choose “Allow access to folder” in the document list.`);
+  if (folder?.locked) logLine(`The browser needs permission to open folder “${folder.name}” again: choose “Allow access to folder” in the design list.`);
   if (openPath && openPath !== editor.currentDocumentPath) await openDocumentPath(openPath);
   else void checkOpenFileChanged();
   return opensOnAtlas({ openPath, documents: editor.workspaceState?.documents, browserOnly: persistence.browserOnly });
@@ -554,7 +554,7 @@ async function writeCircuit(chosen, overwriteNewer) {
     }
   }
   if (!validDocumentName(name)) {
-    logLine('Enter a document name. Names cannot start with "." or contain / \\ : * ? " < > |.', 'error');
+    logLine('Enter a design name. Names cannot start with "." or contain / \\ : * ? " < > |.', 'error');
     circuitNameEl.focus();
     return false;
   }
@@ -576,8 +576,8 @@ async function writeCircuit(chosen, overwriteNewer) {
     } catch (err) {
       if (err.code !== 'exists' && err.code !== 'changed') throw err;
       const replace = await confirmChoice(err.code === 'exists' ? {
-        title: 'Replace existing document?',
-        message: `A document named "${name}" already exists in ${displayPath(target.dir || editor.currentDocumentDir || editor.workspaceState?.workspace)}. Replacing it overwrites its contents.`,
+        title: 'Replace existing design?',
+        message: `A design named "${name}" already exists in ${displayPath(target.dir || editor.currentDocumentDir || editor.workspaceState?.workspace)}. Replacing it overwrites its contents.`,
         confirmLabel: 'Replace',
         danger: true,
       } : {
@@ -625,7 +625,7 @@ async function writeCircuit(chosen, overwriteNewer) {
     return true;
   } catch (err) {
     if (err.code === 'canceled') logLine(`Save canceled${err.message === 'save canceled' ? '' : `: ${err.message}`}.`);
-    else logLine(`Cannot save document: ${err.message}`, 'error');
+    else logLine(`Cannot save design: ${err.message}`, 'error');
     return false;
   } finally {
     editor.saveInFlight -= 1;
@@ -666,7 +666,7 @@ async function loadCircuit(path, quiet = false, options = {}) {
     // A transient load failure (active circuit whose file does not exist yet)
     // is retried by syncActiveCircuit on the next poll — log only the first.
     if (err.code === 'canceled') logLine(`Open canceled: ${err.message}.`);
-    else if (!quiet) logLine(`Cannot open document: ${err.message}`, 'error');
+    else if (!quiet) logLine(`Cannot open design: ${err.message}`, 'error');
     return false;
   }
 }
@@ -937,7 +937,7 @@ export async function openDocumentDialog() {
     if (choice.paths?.length > 1) {
       circuitSelectEl.dataset.signature = '';
       await refreshCircuitList();
-      logLine(`Added ${choice.paths.length} documents to the document list. Press Shift+Backspace to see them in the Atlas.`);
+      logLine(`Added ${choice.paths.length} designs to the design list. Press Shift+Backspace to see them in the Atlas.`);
     }
     requestCircuitLoad(choice.path);
   } catch (err) {
@@ -986,18 +986,18 @@ export async function addDocumentFiles() {
   circuitSelectEl.dataset.signature = '';
   await refreshCircuitList();
   const count = choice.paths?.length || 1;
-  logLine(`Added ${count} document${count === 1 ? '' : 's'} to the document list.`);
+  logLine(`Added ${count} design${count === 1 ? '' : 's'} to the design list.`);
   await documentListChanged();
   return true;
 }
 
 function workspaceFolderMessage() {
   const workspace = editor.workspaceState;
-  if (!persistence.browserOnly) return `Workspace folder is now ${displayPath(workspace.workspace)}. New documents are saved there.`;
+  if (!persistence.browserOnly) return `Workspace folder is now ${displayPath(workspace.workspace)}. New designs are saved there.`;
   const count = (workspace.documents || []).length;
   const found = `${count} document${count === 1 ? '' : 's'}`;
   return workspace.folder?.writable
-    ? `Opened folder “${workspace.folder.name}” (${found}). Saving writes its files in place, and new documents are saved there.`
+    ? `Opened folder “${workspace.folder.name}” (${found}). Saving writes its files in place, and new designs are saved there.`
     : `Read folder “${workspace.folder?.name}” (${found}). This browser cannot write to the folder, so saving downloads a copy.`;
 }
 
@@ -1010,7 +1010,7 @@ async function revealCurrentDocument() {
   try {
     await persistence.reveal(editor.currentDocumentPath);
   } catch (err) {
-    logLine(`Cannot show the document folder: ${err.message}`, 'error');
+    logLine(`Cannot show the design folder: ${err.message}`, 'error');
   }
 }
 
@@ -1124,7 +1124,7 @@ let renaming = false;
 function beginDocumentRename() {
   for (const [button, menu] of toolbarMenus) closeToolbarMenu(button, menu);
   if (!canRenameDocument()) {
-    logLine(editor.currentDocumentPath ? 'This document\'s file cannot be renamed here: open its folder as the workspace first.' : 'Save the document first; then it can be renamed.', 'error');
+    logLine(editor.currentDocumentPath ? 'This design\'s file cannot be renamed here: open its folder as the workspace first.' : 'Save the design first; then it can be renamed.', 'error');
     return;
   }
   renaming = true;
@@ -1163,7 +1163,7 @@ async function writeRenamedDesign(oldPath, name, { dir = null } = {}) {
   const oldName = current ? editor.currentCircuitName : documentNameForPath(oldPath);
   if (!oldPath || name === oldName) return null;
   if (!validDocumentName(name)) {
-    logLine('Enter a document name. Names cannot start with "." or contain / \\ : * ? " < > |.', 'error');
+    logLine('Enter a design name. Names cannot start with "." or contain / \\ : * ? " < > |.', 'error');
     return null;
   }
   editor.syncGeneration += 1;
@@ -1178,7 +1178,7 @@ async function writeRenamedDesign(oldPath, name, { dir = null } = {}) {
       data = await withFileAccess(() => persistence.save({ ...(dir ? { dir } : {}), name }, saved.state, { overwrite: false }));
     } catch (err) {
       if (err.code !== 'exists') throw err;
-      logLine(`A document named "${name}" already exists there. Use a different name.`, 'error');
+      logLine(`A design named "${name}" already exists there. Use a different name.`, 'error');
       return null;
     }
     await withFileAccess(() => persistence.delete(oldPath));
@@ -1200,7 +1200,7 @@ async function writeRenamedDesign(oldPath, name, { dir = null } = {}) {
     return data;
   } catch (err) {
     if (err.code === 'canceled') logLine('Rename canceled.');
-    else logLine(`Cannot rename the document: ${err.message}`, 'error');
+    else logLine(`Cannot rename the design: ${err.message}`, 'error');
     return null;
   } finally {
     editor.saveInFlight -= 1;
@@ -1278,10 +1278,10 @@ export function deleteDocuments(paths) {
   const unsaved = list.includes(editor.currentDocumentPath) && hasUnsavedChanges()
     ? ' and discards the open design\'s unsaved changes' : '';
   deleteDialogMessage.textContent = forget
-    ? `This takes ${what} off the document list${unsaved}. The files stay on disk.`
+    ? `This takes ${what} off the design list${unsaved}. The files stay on disk.`
     : `This permanently deletes ${what}${unsaved}. This cannot be undone.`;
   const title = document.getElementById('delete-dialog-title');
-  if (title) title.textContent = forget ? 'Remove from the list?' : list.length === 1 ? 'Delete document file?' : `Delete ${list.length} document files?`;
+  if (title) title.textContent = forget ? 'Remove from the list?' : list.length === 1 ? 'Delete design file?' : `Delete ${list.length} design files?`;
   const confirm = document.getElementById('confirm-delete');
   if (confirm) setButtonText(confirm, forget ? 'Remove from list' : list.length === 1 ? 'Delete file' : 'Delete files');
   askWithDialog(deleteDialog);
@@ -1304,7 +1304,7 @@ async function runDelete(paths, forget) {
     }
     await refreshCircuitList();
     const names = done.map((path) => `"${documentNameForPath(path)}"`).join(', ');
-    if (done.length) logLine(forget ? `Removed ${names} from the document list; the files stay on disk.` : `Deleted ${names}.`);
+    if (done.length) logLine(forget ? `Removed ${names} from the design list; the files stay on disk.` : `Deleted ${names}.`);
   } finally {
     editor.deleteInFlight = false;
     renderSaveState();
@@ -1515,12 +1515,12 @@ async function openDroppedDocuments(dropped) {
     return;
   }
   if (!result.paths.length) {
-    logLine('Drop .json document files or a folder of them to open them.', 'error');
+    logLine('Drop .json files, or a folder with .json files, to open them.', 'error');
     return;
   }
   // Over the Atlas, dropped designs join the desk instead of opening.
   if (await documentListChanged()) return;
-  if (result.paths.length > 1) logLine(`Added ${result.paths.length} documents to the document list. Press Shift+Backspace to see them in the Atlas.`);
+  if (result.paths.length > 1) logLine(`Added ${result.paths.length} designs to the design list. Press Shift+Backspace to see them in the Atlas.`);
   requestCircuitLoad(result.paths[0]);
 }
 
@@ -1742,7 +1742,7 @@ export function installDocumentSession() {
     }
     const file = [...ev.dataTransfer.files].find((candidate) => /\.json$/i.test(candidate.name));
     if (!file) {
-      logLine('Drop a .json document file to open it.', 'error');
+      logLine('Drop a .json design file to open it.', 'error');
       return;
     }
     let state;

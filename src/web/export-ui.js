@@ -569,7 +569,7 @@ function setExportDialogTarget() {
   exportDialog.dataset.target = exportTarget ? 'atlas' : 'document';
   exportDialog.dataset.content = exportTarget ? 'drawing' : exportContent;
   const title = document.getElementById('export-dialog-title');
-  if (title) title.textContent = exportTarget ? 'Export atlas' : 'Export document';
+  if (title) title.textContent = exportTarget ? 'Export atlas' : 'Export design';
   const content = document.getElementById('export-atlas-content');
   if (content) {
     content.hidden = !exportTarget;

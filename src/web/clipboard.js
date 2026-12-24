@@ -22,7 +22,7 @@ export function writeDrawingToClipboard(svg, {
   embedFont = withEmbeddedMathFont,
   rasterize = svgToPngDataUrl,
 } = {}) {
-  if (!clipboard?.write || !ClipboardItem) throw new Error('image clipboard is unavailable in this browser');
+  if (!clipboard?.write || !ClipboardItem) throw new Error('this browser cannot copy images');
   const png = Promise.resolve().then(() => embedFont(svg)).then((value) => rasterize(value, scale, { dpi })).then(pngDataUrlBlob);
   // A browser can reject the write before consuming the payload promise.
   // Keep a preparation error observed in that case as well.

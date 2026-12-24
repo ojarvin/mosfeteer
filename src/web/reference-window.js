@@ -604,7 +604,7 @@ function copyPicture(win) {
   let write;
   try {
     if (win.pasted) {
-      if (!navigator.clipboard?.write || typeof ClipboardItem !== 'function') throw new Error('image clipboard is unavailable in this browser');
+      if (!navigator.clipboard?.write || typeof ClipboardItem !== 'function') throw new Error('this browser cannot copy images');
       const png = pngOf(win.pasted.src);
       png.catch(() => {});
       write = navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);

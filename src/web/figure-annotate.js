@@ -59,6 +59,6 @@ export function installArrangeFigures() {
     let moved = 0;
     commit(() => { moved = arrangeFigures(editor.circuit); });
     render();
-    logLine(moved ? `arranged the annotations: ${moved} moved` : 'the annotations are where they go already');
+    logLine(moved ? `Moved ${moved} annotation${moved === 1 ? '' : 's'} to the default position${moved === 1 ? '' : 's'}.` : 'The annotations are in their default positions already.');
   });
 }

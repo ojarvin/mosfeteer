@@ -38,8 +38,8 @@ test('image clipboard starts its write synchronously with the PNG alone', async 
 });
 
 test('unsupported browsers and rejected clipboard writes expose errors', async () => {
-  assert.throws(() => writeDrawingToClipboard('<svg/>', { clipboard: {}, ClipboardItem: ClipboardItemStub }), /unavailable/);
-  assert.throws(() => writeDrawingToClipboard('<svg/>', { clipboard: { write() {} }, ClipboardItem: null }), /unavailable/);
+  assert.throws(() => writeDrawingToClipboard('<svg/>', { clipboard: {}, ClipboardItem: ClipboardItemStub }), /this browser cannot copy images/);
+  assert.throws(() => writeDrawingToClipboard('<svg/>', { clipboard: { write() {} }, ClipboardItem: null }), /this browser cannot copy images/);
   await assert.rejects(writeDrawingToClipboard('<svg/>', {
     ClipboardItem: ClipboardItemStub,
     clipboard: { write: async () => { throw new Error('permission denied'); } },

@@ -1695,17 +1695,17 @@ function checkMenuItems({ links, unsaved, unreadable }) {
     for (const broken of links) {
       const where = `${broken.name}: ${brokenLinkPlaces(broken)} → ${broken.link}`;
       if (broken.to) {
-        items.push(item(`Relink ${where} to ${broken.to}`, `No design is called ${broken.link} now; ${broken.to} was saved under that name`, () => void relinkOnDesk([broken])));
+        items.push(item(`Relink ${where} to ${broken.to}`, `No design has the name ${broken.link} now. ${broken.to} had that name before.`, () => void relinkOnDesk([broken])));
       } else {
         const why = broken.candidates.length
-          ? `No design is called ${broken.link} now; ${broken.candidates.join(' and ')} were all saved under that name, so pick one`
-          : `No design in the workspace is or was called ${broken.link}`;
+          ? `No design has the name ${broken.link} now. ${broken.candidates.join(' and ')} had that name before. Select one of them`
+          : `No design in the workspace has or had the name ${broken.link}`;
         const how = broken.parts.length ? `with ${parts(broken.parts)} selected (right-click, Link to design)` : '(edit the link in its notes)';
         items.push(item(`Open ${where}`, `${why}: opens ${broken.name} ${how}`, () => void openAtParts(broken)));
       }
     }
     const fixable = links.filter((broken) => broken.to);
-    if (fixable.length > 1) items.push(item(`Relink all ${fixable.length}`, 'Relink each to the design saved under its name', () => void relinkOnDesk(fixable)));
+    if (fixable.length > 1) items.push(item(`Relink all ${fixable.length}`, 'Link each one to the design that had its name before', () => void relinkOnDesk(fixable)));
   }
   if (unsaved) {
     items.push(heading('Unsaved changes'));

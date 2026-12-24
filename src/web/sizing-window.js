@@ -700,7 +700,7 @@ function pasteText(text) {
     }
   }
   if (!edits.length) {
-    say('Nothing here takes that.', 'error');
+    say('No selected cell can take the copied value.', 'error');
     return 0;
   }
   return applyEdits(edits, 'Pasted');

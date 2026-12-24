@@ -499,7 +499,7 @@ function placeModelInDrawing() {
   setSelection(added.components, undefined, true);
   setLabelSelection(added.labels, undefined, true);
   if (!added.updated) fitView({ animate: true });
-  logLine(added.updated ? 'Updated the small-signal model on the drawing in place' : `Placed the small-signal model below the drawing: ${added.components.length} drawing-only parts`, 'status');
+  logLine(added.updated ? 'Updated the small-signal model on the drawing.' : `Placed the small-signal model below the drawing: ${added.components.length} drawing-only parts`, 'status');
 }
 
 /**

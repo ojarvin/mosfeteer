@@ -274,8 +274,8 @@ function renderList() {
     return;
   }
   if (!file.entries) {
-    message('This file\'s history does not fit its drawing (was the file edited outside Mosfeteer?), so it cannot be read. It stays in the file until you remove it.');
-    win.list.replaceChildren(el('li', {}, [el('button', { type: 'button', class: 'history-afresh window-action', text: 'Remove it and start afresh', onclick: () => void startAfresh() })]));
+    message('This file\'s history does not fit its drawing (did a different program change the file?). Mosfeteer cannot read it. It stays in the file until you remove it.');
+    win.list.replaceChildren(el('li', {}, [el('button', { type: 'button', class: 'history-afresh window-action', text: 'Remove the unreadable history', onclick: () => void startAfresh() })]));
     return;
   }
   message(file.entries.some((entry) => entry.outside)

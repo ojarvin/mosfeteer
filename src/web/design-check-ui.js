@@ -34,19 +34,20 @@ export function clearDiagnosticFocus() {
 }
 
 function evaluationText(report) {
+  const count = (key, one, many = `${one}s`) => { const n = report[key]?.length; return n && `${n} ${n === 1 ? one : many}`; };
   const problems = [
-    report.unconnectedTerminals?.length && `${report.unconnectedTerminals.length} unconnected terminal(s)`,
-    report.unroutedPins?.length && `${report.unroutedPins.length} pin(s) with no wire to their net`,
-    report.overlappingBBoxes?.length && `${report.overlappingBBoxes.length} overlapping bbox pair(s)`,
-    report.wireThroughBBoxes?.length && `${report.wireThroughBBoxes.length} wire/body violation(s)`,
-    report.diagonalWireSegments?.length && `${report.diagonalWireSegments.length} diagonal segment(s)`,
-    report.gridViolations?.length && `${report.gridViolations.length} grid violation(s)`,
-    report.crossNetOverlaps?.length && `${report.crossNetOverlaps.length} cross-net overlap(s)`,
-    report.labelComponentOverlaps?.length && `${report.labelComponentOverlaps.length} label/component overlap(s)`,
-    report.wideCaptions?.length && `${report.wideCaptions.length} caption(s) larger than the block`,
-    report.labelOverlaps?.length && `${report.labelOverlaps.length} label overlap(s)`,
-    report.netNameWarnings?.length && `${report.netNameWarnings.length} merged net name conflict(s)`,
-    report.brokenLinks?.length && `${report.brokenLinks.length} broken link(s)`,
+    count('unconnectedTerminals', 'unconnected terminal'),
+    count('unroutedPins', 'pin with no wire to its net', 'pins with no wire to their nets'),
+    count('overlappingBBoxes', 'pair of overlapping parts', 'pairs of overlapping parts'),
+    count('wireThroughBBoxes', 'wire through a part', 'wires through a part'),
+    count('diagonalWireSegments', 'diagonal wire segment'),
+    count('gridViolations', 'object off the grid', 'objects off the grid'),
+    count('crossNetOverlaps', 'overlap of wires of two nets', 'overlaps of wires of two nets'),
+    count('labelComponentOverlaps', 'label on a part', 'labels on a part'),
+    count('wideCaptions', 'caption larger than its block', 'captions larger than their blocks'),
+    count('labelOverlaps', 'overlap of two labels', 'overlaps of two labels'),
+    count('netNameWarnings', 'conflict of net names', 'conflicts of net names'),
+    count('brokenLinks', 'broken link'),
   ].filter(Boolean);
   return problems.length ? `Check: ${problems.join('; ')}` : 'Check: no issues found';
 }
@@ -95,10 +96,10 @@ function brokenLinkIssues() {
     to: broken.to,
     message: `${brokenLinkPlaces(broken)} → ${broken.link}`,
     hint: broken.to
-      ? `No design is called ${broken.link} now; ${broken.to} was saved under that name (renamed outside the editor?)`
+      ? `No design has the name ${broken.link} now. ${broken.to} had that name before.`
       : broken.candidates.length
-        ? `No design is called ${broken.link} now; ${broken.candidates.join(' and ')} were all saved under that name, so pick one: ${mend(broken)}`
-        : `No design in the workspace is or was called ${broken.link}: ${mend(broken)}`,
+        ? `No design has the name ${broken.link} now. ${broken.candidates.join(' and ')} had that name before. Select one of them: ${mend(broken)}`
+        : `No design in the workspace has or had the name ${broken.link}: ${mend(broken)}`,
   }));
 }
 
