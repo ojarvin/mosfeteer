@@ -3540,6 +3540,13 @@ export function putBackGhost() {
   return true;
 }
 
+/** The open document without the ghost or the preview of a drag. */
+export function committedCircuit() {
+  if (previewTransaction?.baseCircuit) return previewTransaction.baseCircuit;
+  const before = ghostInHand()?.ghost?.beforeSnapshot;
+  return before ? reloadedCircuit(before) : circuit;
+}
+
 /** Put back a ghost or a drag that is on its way. */
 function putBackDrag() {
   if (drag && drag.mode !== 'radial') cancelDrag();

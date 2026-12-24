@@ -229,8 +229,9 @@ right press (the menu key, Shift+F10) opens the menu.
 One button has the canvas at a time: a press of a second one does nothing
 until its release, but the middle button pans.
 **A ghost in hand** (a Move or a Copy) is no edit until the click that puts it
-down. An undo, a redo, a save, a command, or an edit key puts it back first
-(`putBackGhost`, main.js); Delete removes a copy in hand alone. A turn, a
+down. An undo, a redo, a save, the opening of another design, a command, or an
+edit key puts it back first (`putBackGhost`, main.js), and the draft is written
+without it (`committedCircuit`); Delete removes a copy in hand alone. A turn, a
 mirror, and an arrow key change the ghost. A right press only draws a zoom
 box, and the ghost stays. Escape in a drag puts back its start. What reads a
 snapshot of the open document again uses `reloadedCircuit`: undo's data has

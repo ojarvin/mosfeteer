@@ -320,6 +320,24 @@ describe('gestures', { skip: browserSkip() }, () => {
       const parts = (text) => JSON.parse(text).components;
       assert.deepEqual(parts(await snapshot()), parts(start), 'save');
     });
+
+    test(`the draft of a page that goes away has no ${name} in hand; another design opens with no question`, async () => {
+      assert.equal(await h.evaluate(`${h.module('document-session.js')}.then((m) => { m.adoptMeasuredBaseline(); return m.hasUnsavedChanges(); })`), false);
+      const count = await ed('c.components.size');
+      const at = await ed(`c.components.get('RD').transform`);
+      const p = await inHand(tool);
+      await hover({ x: p.x + 200, y: p.y });
+      const draft = await h.evaluate(`${h.module('document-session.js')}.then((m) => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; return Object.entries({ ...localStorage, ...sessionStorage }).filter(([key]) => key.startsWith('mosfeteer:draft:')).map(([, text]) => JSON.parse(text).state.components); })`);
+      assert.equal(draft.length, 1);
+      assert.equal(draft[0].length, count);
+      assert.deepEqual(draft[0].find((part) => part.refdes === 'RD').transform, at);
+      assert.equal(await ed('!!e.drag'), true, 'the page can come back with it still in hand');
+      await h.evaluate(`${h.module('document-session.js')}.then((m) => { void m.requestDocumentAction('Opening "x"', () => { window.__ran = true; }); })`);
+      await h.settle();
+      const asked = await h.evaluate(`(() => { const dialog = document.getElementById('switch-dialog'); const open = dialog.open; if (open) dialog.close(); return open; })()`);
+      assert.equal(asked, false);
+      assert.equal(await h.evaluate('window.__ran'), true);
+    });
   }
 
   test('Escape during a drag of a box corner, a line end, or a text puts it back', async () => {
