@@ -194,6 +194,17 @@ test('without the dominant-pole approximation a stage shows its exact poles: two
 });
 
 
+test('the rows of N(s) and D(s): a minus sign in front of a sum is of the whole sum', () => {
+  // A lead network, R1 || C1 into R2: G_m = -(1 + s R1 C1) / (R1 + R2 + s C1 R1 R2).
+  const circuit = new Circuit();
+  for (const [type, refdes] of [['input', 'VIN'], ['output', 'VOUT'], ['resistor', 'R1'], ['resistor', 'R2'], ['capacitor', 'C1']]) circuit.addComponent(type, { refdes, x: circuit.components.size * 400, y: 0 });
+  for (const [name, ...refs] of [['VIN', 'VIN.p', 'R1.a', 'C1.a'], ['A', 'R1.b', 'C1.b', 'R2.a'], ['VOUT', 'R2.b', 'VOUT.p']]) circuit._createNet(name).terminals = refs.map((ref) => circuit.resolveTerm(ref));
+  const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', transferFunctions: ['Gm'] });
+  const rows = Object.fromEntries(adaptCombinedReport(report).equationEntries.map((entry) => [entry.title, entry.result.equation]));
+  assert.equal(rows['Numerator of G_m'], 'N_{G_m}(s) = -\\left(s \\, C_{1} \\, R_{1} + 1\\right)');
+  assert.equal(rows['DC transconductance'], 'G_m(0) = -\\frac{1}{R_{1} + R_{2}}');
+});
+
 test('the rows of N(s) and D(s): a constant numerator is one value, and a sum beside a power of s is in parentheses', () => {
   const circuit = new Circuit();
   for (const line of ['add nmos M1 --at 0 0', 'add resistor R1 --at -320 0', 'add resistor R2 --at 0 -200 --rot 90', 'add nmos M2 --at 600 0', 'add resistor R3 --at 600 -200 --rot 90',
