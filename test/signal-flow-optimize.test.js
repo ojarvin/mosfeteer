@@ -1015,6 +1015,8 @@ test('a sweep plot puts the unit its measures share on the y axis, and one measu
   // Units that differ stay in the legend.
   assert.deepEqual(sweepLabels([sndr, noise], [{ notes: [] }]),
     { y: 'dB', labels: [['\\text{SNDR in band}\\text{ (dB)}', '\\text{Noise in band}\\text{ (dBFS)}']] });
+  // ... and a measure in full scales is in no dB: the axis is of values.
+  assert.equal(sweepLabels([sndr, { name: '\\text{Mean}', unit: 'FS' }], [{ notes: [] }]).y, 'value');
 });
 
 test('over a simulated spectrum a quantizer\'s noise curve adds the dither\'s noise', async () => {

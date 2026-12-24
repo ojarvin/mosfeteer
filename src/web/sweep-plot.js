@@ -670,7 +670,7 @@ function sweepTraces(plot, results, measures = plot.sweep.measures) {
   const traces = [...next.traces.map((trace, i) => ({ ...trace, color: (same && own[i]?.color) || trace.color })), ...plot.traces.slice(spec.count)];
   // A plot from before the unit went on the axis had "dB" there: it takes
   // the axis its names now leave the unit to.
-  const y = plot.y?.label === 'dB' && next.y.label !== 'dB' ? { ...plot.y, label: next.y.label } : next.y.label !== plot.y?.label ? { ...plot.y, label: next.y.label } : null;
+  const y = next.y.label === plot.y?.label ? null : { ...plot.y, label: next.y.label };
   return { traces, count: next.traces.length, ...(y ? { y } : {}) };
 }
 
