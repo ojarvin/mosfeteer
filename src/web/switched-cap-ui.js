@@ -64,7 +64,7 @@ function joinDesign() {
 }
 
 let section = null;
-let latest = null; // { reading, result, strays }
+let latest = null; // { reading, result, strays, ports }: the ports it is of
 // The graph's traces, as the Bode graph keeps them: each Derive's result,
 // { id, label, color, value, on }.
 let traces = [];
@@ -242,12 +242,12 @@ async function derive() {
     deriving(() => {
       const result = analyzeSwitchedCap(editor.circuit, options);
       // The plates' strays, when asked for: H(z) again per plate node.
-      showDerived(result, result.ok && s.strays ? switchedCapStrays(editor.circuit, ports) : null, readDrawing(phaseSignature));
+      showDerived(result, result.ok && s.strays ? switchedCapStrays(editor.circuit, ports) : null, readDrawing(phaseSignature), ports);
     });
     return;
   }
-  if (outcome.error) showDerived({ ok: false, error: `analysis failed: ${outcome.error}` }, null, reading);
-  else showDerived(outcome.result.result, outcome.result.strays, reading);
+  if (outcome.error) showDerived({ ok: false, error: `analysis failed: ${outcome.error}` }, null, reading, ports);
+  else showDerived(outcome.result.result, outcome.result.strays, reading, ports);
 }
 
 /** The phases as one string: the analysis reads them too, beside what
@@ -258,9 +258,9 @@ function phaseSignature(circuit) {
 }
 
 /** Show a derived `result` and its `strays`, of the drawing at `reading`
- *  (readDrawing). */
-function showDerived(result, strays, reading) {
-  latest = { reading, result, strays };
+ *  (readDrawing) between `ports`. */
+function showDerived(result, strays, reading, ports) {
+  latest = { reading, result, strays, ports };
   if (result.ok) addTrace(result);
   renderResult();
   runCalculator();
@@ -514,12 +514,11 @@ function calculatorNumbers() {
   if (!settings().noise || !result?.ok) return null;
   const gains = new Set(result.gains || []);
   const values = Object.fromEntries(result.symbols.map((name) => [name, fieldNumber(calc().values[name] || (gains.has(name) ? CALC_DEFAULTS.gain : CALC_DEFAULTS.capacitance))]));
-  const s = settings();
+  const { input, output, readout } = latest.ports;
   const celsius = fieldNumber(calc().celsius || CALC_DEFAULTS.celsius);
   const fs = fieldNumber(calc().fs || CALC_DEFAULTS.fs);
   const figures = switchedCapNoiseFigures(editor.circuit, {
-    input: s.input || undefined, output: s.output || undefined, readout: s.readout || undefined,
-    symbols: result.symbols, gains: result.gains, values, celsius, fs,
+    input, output, readout, symbols: result.symbols, gains: result.gains, values, celsius, fs,
   });
   return { figures, values, gains, celsius, fs };
 }

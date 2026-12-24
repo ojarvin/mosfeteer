@@ -302,4 +302,17 @@ describe('switched-capacitor analysis', { skip: browserSkip() }, () => {
     await h.click('.sc-derive');
     await h.until(`!!document.querySelector('.sc-equation')`);
   });
+
+  test('the noise numbers are of the result shown, not of a port picked after it', async () => {
+    await h.open('typed');
+    await openWindow();
+    await h.click('#sc-noise-on');
+    await h.click('.sc-derive');
+    await h.until(`!!document.querySelector('.sc-calc-result .sc-noise-total')`);
+    const total = await text('.sc-calc-result .sc-noise-total');
+    await h.evaluate(`(() => { const s = document.getElementById('sc-output'); s.value = [...s.options].find((o) => /unnamed/.test(o.textContent)).value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.evaluate(`(() => { const f = document.querySelector('.sc-calc-field[aria-label="T"]'); f.value = '27.0'; f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.settle();
+    assert.equal(await text('.sc-calc-result .sc-noise-total'), total);
+  });
 });
