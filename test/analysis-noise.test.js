@@ -4,6 +4,7 @@ import { analyzeSmallSignalV2 } from '../src/core/analysis/engine.js';
 import { adaptCombinedReport } from '../src/core/analysis/report-adapter.js';
 import { stripProvenanceMarkers, renderExpression } from '../src/core/analysis/present.js';
 import { noiseCandidates, noiseRequest } from '../src/core/analysis/noise.js';
+import { Circuit } from '../src/core/model.js';
 import { smallSignalGoldenCorpus } from './fixtures/small-signal-golden.js';
 
 function fixture(id) {
@@ -61,6 +62,18 @@ test('degeneration refers its resistor noise as 4kT R_S and cancels common load 
     RS: 'R_{S}',
   });
   assert.equal(terms(report, 'input-flicker'), null);
+});
+
+test('an integrator, infinite gain at DC, still refers its input resistor: 4kT R_1', () => {
+  const circuit = new Circuit();
+  const nets = { VIN: ['VIN.p', 'R1.a'], X: ['R1.b', 'U1.im', 'C1.a'], VOUT: ['C1.b', 'U1.o', 'VOUT.p'], VSS: ['U1.ip', 'G1.gnd'] };
+  [['input', 'VIN'], ['resistor', 'R1'], ['opamp', 'U1'], ['capacitor', 'C1'], ['output', 'VOUT'], ['ground', 'G1']]
+    .forEach(([type, refdes], i) => circuit.addComponent(type, { refdes, x: i * 800, y: 0 }));
+  for (const [name, refs] of Object.entries(nets)) circuit._createNet(name).terminals = refs.map((ref) => circuit.resolveTerm(ref));
+  const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', noise: { flicker: false } });
+  assert.ok(report.ok && report.noise.ok);
+  assert.deepEqual(terms(report, 'input-thermal'), { R1: 'R_{1}' });
+  assert.deepEqual(report.noise.unreferred, [{ component: 'R1', referral: 'output' }]);
 });
 
 test('a cascode device is suppressed by the input device intrinsic gain squared', () => {
