@@ -67,7 +67,7 @@ test('the key strip offers at most three keys for what is selected or pointed at
 test('the key strip follows the pointer when nothing is selected', () => {
   assert.deepEqual(keysOf({ hover: { pin: { connected: false } } }), ['drag', 'g / v', 'w']);
   assert.deepEqual(keysOf({ hover: { pin: { connected: true } } }), ['drag', 'w']);
-  assert.deepEqual(keysOf({ hover: { part: 'resistor' } }), ['q', 'z', 'right-drag']);
+  assert.deepEqual(keysOf({ hover: { part: 'resistor' } }), ['q', 'z', 'right-hold']);
   // A selection outranks the pointer.
   assert.deepEqual(keysOf({ selection: { labels: 1 }, hover: { part: 'resistor' } }), ['q', 'Shift+←/→', 'arrows']);
 });

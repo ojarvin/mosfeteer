@@ -153,7 +153,7 @@ export function contextKeyHints({ tool = null, selection = {}, hover = {}, empty
   if (hover.part) {
     add('q', 'edit value');
     add('z', 'change type');
-    add('right-drag', 'quick actions');
+    add('right-hold', 'ring of actions');
     return hints;
   }
   if (empty) {

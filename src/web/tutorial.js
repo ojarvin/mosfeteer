@@ -84,7 +84,7 @@ export const TUTORIAL_STEPS = Object.freeze([
   {
     id: 'tail',
     title: 'Place the tail transistor',
-    text: 'Press **i** and type **nmos**. Click the marked position at the bottom. To see all keys, press **?** at any time.',
+    text: 'Press **i** and type **nmos**. Press **Enter**. Then click the marked position at the bottom. To see all keys, press **?** at any time.',
     touch: 'Tap **Insert** and then **NMOS transistor**. Drag on the drawing to move the part. Let go when the part is on the marked position.',
     targets: 'tail',
     done: (circuit, roles) => roles.nmos.length >= 1,
@@ -359,7 +359,7 @@ export const TUTORIALS = Object.freeze([
     title: 'Draw a five-transistor OTA',
     card: '5T OTA',
     name: 'tutorial-5t-ota',
-    blurb: 'This takes about five minutes, in a new document. You put the transistors, connect them, add the rails and ports, and name the nets. The card shows the position of each part.',
+    blurb: 'This takes about five minutes, in a new design. You put the transistors, connect them, add the rails and ports, and name the nets. The card shows the position of each part.',
     steps: TUTORIAL_STEPS,
     targets: TUTORIAL_TARGETS,
     roles: tutorialRoles,
