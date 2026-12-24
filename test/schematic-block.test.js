@@ -342,7 +342,7 @@ test('each command that takes a pin takes the place name of a block pin', () => 
   const circuit = new Circuit();
   run(circuit, 'add block B1 --at 0 0', 'add block B2 --at 480 0', 'connect B1.right B2.left', 'net N1 drop B2.left');
   assert.equal(circuit.netOfTerminal(circuit.resolveTerm('B2.left')), null);
-  assert.throws(() => run(circuit, 'net N1 drop B2.left'), /not in net N1/);
+  assert.throws(() => run(circuit, 'net N1 drop B2.left'), /net N1 has no terminal B2\.left/);
   assert.match(run(circuit, 'rail B1.bottom ground').text, /\(ground\) on B1\.T11/);
   assert.ok(circuit.netOfTerminal(circuit.resolveTerm('B1.bottom')));
 });
