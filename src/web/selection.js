@@ -40,6 +40,7 @@ export function copyableLabelPayload(label) {
     ...(label.image ? { image: label.image } : {}),
     ...(label.table ? { table: label.table } : {}),
     ...(label.stack ? { stack: { ...label.stack } } : {}),
+    ...(label.shape ? { shape: label.shape } : {}),
     ...(label.curve ? { curve: true } : {}),
     ...(label.bent && label.points?.length === 3 ? { bent: true } : {}),
   };
