@@ -246,6 +246,10 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     await menuOf(await at(m1.x, m1.y));
     await tap(await menuItem('Rename…'));
     await check('Rename');
+    await menuOf(await at(m1.x, m1.y));
+    await tap(await menuItem('Add to notes'));
+    await check('Add to notes');
+    await h.evaluate(`document.getElementById('btn-window-notes').click()`);
     for (const [submenu, item] of [['Sizing', 'Add W/L…']]) {
       await menuOf(await at(m1.x, m1.y));
       await tap(await menuItem(submenu));
