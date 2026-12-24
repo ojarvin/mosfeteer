@@ -261,8 +261,9 @@ An assumption is listed only when it changes a displayed expression. If
 redundant and is not reported separately. The exact result is always retained.
 In particular, high intrinsic gain does not imply `g_m R_S \gg 1`, nor does it
 let the analyzer discard a finite resistor paralleled with a cascode load.
-Each `g_m r_o` reduction is compared with the exact value at one point where
-the products are large. Leading terms that cancel each other make it differ.
+Each `g_m r_o` reduction is compared with the exact value where the products
+are large, near DC and at a usual frequency (above the poles a load
+capacitance alone sets the value, and hides an error in the DC part). Leading terms that cancel each other make it differ.
 Then the common factor goes first, or the exact form stays.
 
 Miller approximation is a separate pre-solve option, enabled by default
