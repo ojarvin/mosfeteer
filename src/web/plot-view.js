@@ -124,7 +124,13 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
   const pane = () => ({ x: margin.left, y: top(), w: Math.max(10, size.w - margin.left - margin.right), h: Math.max(10, size.h - top() - margin.bottom) });
   // On a log y axis a value at or under zero is a gap.
   const uY = (y) => toUY(scaleY(), y);
-  const uPoints = (series) => seriesPoints(spec, series);
+  // Kept for as long as the series: a pointer over the plot draws it again,
+  // and a long run has hundreds of thousands of points.
+  const pointsInU = new WeakMap();
+  const uPoints = (series) => {
+    if (!pointsInU.has(series)) pointsInU.set(series, seriesPoints(spec, series));
+    return pointsInU.get(series);
+  };
   /** The view that shows all the data. */
   const autoView = () => specView(spec, pane());
 
