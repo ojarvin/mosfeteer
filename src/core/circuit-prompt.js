@@ -40,9 +40,9 @@ const point = (p) => `(${p.x},${p.y})`;
 /** Each part type: its description, its pins and its body at the origin
  *  with no turn or mirror. */
 function symbolLines() {
-  const scratch = new Circuit();
   return symbolTypeNames.filter((type) => type !== 'solder').map((type) => {
-    const part = scratch.addComponent(type, { x: 0, y: 0 });
+    // One circuit for each: in a shared one, all pins touch and connect.
+    const part = new Circuit().addComponent(type, { x: 0, y: 0 });
     const box = part.bboxWorld();
     const pins = part.worldTerminals().map((pin) => `${pin.name}${point(pin)}`).join(' ');
     return `- ${type} (${getSymbol(type).description}): pins ${pins}; body ${point(box)} to ${point({ x: box.x + box.w, y: box.y + box.h })}`;
