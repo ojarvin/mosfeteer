@@ -175,13 +175,17 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await derive();
     await tab('Swing');
     const before = h.exceptions().length;
-    // Started, and another design shown on its first frame.
+    // Started, and another design shown on its first frame. A clock that
+    // passes a frame's time at each look keeps one run to a frame, on a fast computer too.
     const running = await h.evaluate(`new Promise((resolve) => {
+      const now = performance.now.bind(performance);
+      let looks = 0;
+      performance.now = () => now() + 40 * looks++;
       document.querySelector('.plots-window .signal-flow-swing-run').click();
       requestAnimationFrame(() => {
         const status = document.querySelector('.plots-window .signal-flow-swing-status').textContent;
         window.__load(${JSON.stringify(chain())});
-        resolve(/Simulating/.test(status));
+        setTimeout(() => { delete performance.now; resolve(/Simulating/.test(status)); }, 200);
       });
     })`);
     assert.ok(running, 'still sweeping when the design changed');
