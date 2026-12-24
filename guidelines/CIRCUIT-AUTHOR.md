@@ -127,8 +127,10 @@ or view the editor itself.
 
 ## Authoring workflow
 
-1. **Placement.** State the topology and signal names, then place every
-   part with explicit `--at` on the 40-grid: PMOS rows above NMOS rows,
+1. **Placement.** State the topology and signal names, then write the list
+   of columns (x) and of rows (y) and give every part one of each
+   (`style-guide.md` §2.3; a block diagram uses a pitch of 320 both ways).
+   Place every part with explicit `--at` on the 40-grid: PMOS rows above NMOS rows,
    stacks in columns, matched pairs mirrored on one centerline, gate pairs
    facing each other, the bias generator left of the signal path with its
    reference branch leftmost (`style-guide.md` §2, §4, §4.5e). Read `list`
@@ -273,6 +275,8 @@ Before presenting the design:
   symmetric;
 - figures do not overlap the circuit or each other (`figures`), and math is
   checked in a browser rendering;
+- every part's x is one of the columns and its y one of the rows (`list`;
+  `style-guide.md` §2.3), and parts with the same function share a line;
 - every gate-sharing pair faces itself; ports sit one cell from their pins,
   same-side ports in one column; net labels follow `style-guide.md` §8.1;
 - the notes exist, start with the title and the `Author:` line, state every

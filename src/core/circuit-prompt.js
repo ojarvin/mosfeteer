@@ -97,6 +97,11 @@ function textLines(circuit) {
 const DRAWING = `- x increases to the right and y increases down. The grid is ${GRID} units. Put each part origin, pin, wire point, and label on a multiple of ${GRID}.
 - --rot turns a part clockwise about its origin: at 90, a pin at (x,y) goes to (-y,x). --mirrorX changes x to -x after the turn, --mirrorY changes y to -y.
 - Plan the placement of all parts before you write the first wire. You place each part: the editor does not move parts or arrange them.
+- Place on columns and rows. First write a list of columns (x values) and a list of rows (y values), with an equal pitch. Put the lists at the top of the script as comments. Then give each part one column and one row from the lists. Do not use an x or a y that is not in a list.
+- Each part in a second row or in a branch takes a column that a part of the main row has. A place between two columns looks random, unless the part is on a wire that goes up or down there.
+- Parts with the same function share a line: the loads are one row, the input devices are one row, the ports of one side are one column. Two parts that a straight wire can connect have their pins on the same x or the same y.
+- In a transistor circuit a column is one line of drains and sources, and a row is one line of devices. The columns of a symmetrical circuit are at equal distances from its center line.
+- In a drawing that has parts, use its columns and rows. Add new ones at the same pitch.
 - Leave space. Keep at least one empty grid cell around each body, and two cells (${2 * GRID} units) between rows. Bodies must not overlap.
 - Signals go from left to right: inputs at the left, outputs at the right. Supplies are on one top rail, grounds on one bottom rail.
 - Put PMOS on the upper rows and NMOS on the lower rows, with an open corridor between them (about ${4 * GRID} units).
@@ -115,6 +120,37 @@ const DRAWING = `- x increases to the right and y increases down. The grid is ${
 - Do not label supply or ground symbols.
 - The editor finds overlaps of labels and bodies after the script, and tells the engineer. Place the parts so that there are none.`;
 
+/** A small block diagram on columns and rows, as the prompt shows it. */
+export const BLOCK_DIAGRAM_EXAMPLE = `# columns: 0 u | 320 b_1 | 640 sum | 960 H1 | 1280 c_2 | 1600 H2 | 2240 quantizer | 2560 v
+# taps: 1120 after H1 | 1760 after H2 | 2400 after the quantizer
+# rows: -640 feedforward sum | -320 feedforward gains | 0 main path | 320 feedback
+add input u --at 0 0
+add gain B1 --at 320 0 --value b_1
+add signal_sum S1 --at 640 0
+add tf_z H1 --at 960 0 --value "tf([0 1], [1 -1])"
+add gain C2 --at 1280 0 --value c_2
+add tf_z H2 --at 1600 0 --value "tf([0 1], [1 -1])"
+add gain A1 --at 1120 -320 --rot 270 --value a_1
+add gain A2 --at 1760 -320 --rot 270 --value a_2
+add signal_sum S2 --at 1760 -640
+add quantizer Q1 --at 2240 -640 --value 5
+add output v --at 2560 -640
+add gain C1 --at 960 320 --rot 180 --value c_1
+connect u.p B1.in
+connect B1.out S1.w
+connect S1.e H1.in
+connect H1.out C2.in
+connect C2.out H2.in
+connect H2.out --at 1760 -240 --via 1760,0
+connect A1.in --at 1120 0
+connect A1.out --at 1720 -640 --via 1120,-640
+connect A2.out S2.s
+connect S2.e Q1.in
+connect Q1.out v.p
+connect C1.in --at 2400 -640 --via 2400,320
+connect C1.out S1.s
+polarity S1 s -`;
+
 /** How to draw a signal-flow diagram: what a circuit does not need. */
 const BLOCK_DIAGRAMS = `Use this for a signal-flow diagram, for example a filter or a sigma-delta modulator.
 - Give each gain its coefficient as its value: add gain A1 --at X Y --value a_1. For a gain that is on the drawing: value A1 a_1. The triangle shows the value, and the analysis uses it.
@@ -125,8 +161,16 @@ const BLOCK_DIAGRAMS = `Use this for a signal-flow diagram, for example a filter
 - Never write a minus sign as a label, an annotation, or a net name. It is only text: the analysis does not read it, and polarity draws the sign itself.
 - A sum with more than three inputs is two or more signal_sum parts in series.
 - Give each transfer function its value: add tf_z H1 --at X Y --value "tf([0 1], [1 -1])" is an integrator with a delay, z^-1/(1 - z^-1).
-- The forward path goes from left to right. Turn the gains of a feedback path with --rot 180, so that their inputs are at the right.
-- Before you answer, make sure that each gain has its coefficient, and that each subtracted input has a polarity command.`;
+- The forward path goes from left to right on one row, the main row. Turn the gains of a feedback path with --rot 180, so that their inputs are at the right.
+- Use a column pitch and a row pitch of ${8 * GRID} units: the widest block is ${6 * GRID} units, and two cells stay free. Give each part of the main row the next column, from the input port to the output port, and leave no column out without a reason.
+- A tap is a point of the main row where a wire goes up or down. Put each tap halfway between two columns (${4 * GRID} units from each). The gain in that branch and the sum at its end have the x of the tap, so the branch is one straight line.
+- Keep at least two cells of wire from a tap to an arrowhead. If a wide block does not leave that, put the block one column farther away.
+- Give each path its own row. The feedback rows and the feedforward rows are at equal pitches above and below the main row. A short loop is on the row nearest to the main row, and the loop around the complete diagram is on the outermost row.
+- A gain or a block on a feedback row or on a feedforward row is directly above or below a part of the main row. The gains that go into the same sum, or that have the same function, are all in one column. The gains of parallel branches are all on one row.
+- A feedback wire has two bends at most: one below or above its tap, and one below or above its sum.
+- An example of the lists and the places, with the wires:
+${BLOCK_DIAGRAM_EXAMPLE}
+- Before you answer, make sure that each gain has its coefficient, that each subtracted input has a polarity command, and that each x and each y is in your lists.`;
 
 /** The form of the answer, for a drawing with fingerprint `id` and notes
  *  with fingerprint `notesId`. */

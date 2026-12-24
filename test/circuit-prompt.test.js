@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
-import { runCommand } from '../src/core/commands.js';
-import { circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
+import { evaluate, runCommand } from '../src/core/commands.js';
+import { BLOCK_DIAGRAM_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
 import { markedBlock, textFingerprint, withoutFence } from '../src/core/ai-exchange.js';
 import { notesFingerprint } from '../src/core/notes-prompt.js';
 
@@ -152,4 +152,23 @@ test('polarity sets and shows the signs of connected inputs, and refuses what ha
   assert.throws(() => runCommand(circuit, 'polarity S1 e -'), /no input "e"/);
   assert.throws(() => runCommand(circuit, 'polarity S1 s'), /usage: polarity/);
   assert.throws(() => runCommand(circuit, 'polarity U p -'), /Only signal_sum and signal_multiply/);
+});
+
+test('the example in the prompt draws clean, and each part is on its lists of columns and rows', () => {
+  const prompt = circuitPrompt(new Circuit(), { request: 'x' });
+  assert.ok(prompt.includes(BLOCK_DIAGRAM_EXAMPLE));
+  const lines = BLOCK_DIAGRAM_EXAMPLE.split('\n');
+  const listed = (name) => [...lines.find((line) => line.startsWith(`# ${name}:`)).matchAll(/(?:: |\| )(-?\d+)/g)].map((m) => Number(m[1]));
+  const [columns, taps, rows] = ['columns', 'taps', 'rows'].map(listed);
+  const circuit = new Circuit();
+  run(circuit, ...lines.filter((line) => !line.startsWith('#')));
+  assert.deepEqual(evaluate(circuit).issues, []);
+  const parts = [...circuit.components.values()].filter((part) => part.type !== 'solder');
+  for (const { refdes, transform: { x, y } } of parts) {
+    assert.ok([...columns, ...taps].includes(x), `${refdes} is in a column`);
+    assert.ok(rows.includes(y), `${refdes} is in a row`);
+  }
+  // The pitch is 320, and a tap is halfway between two columns.
+  assert.ok(columns.every((x) => x % 320 === 0) && taps.every((x) => x % 320 === 160) && rows.every((y) => y % 320 === 0));
+  assert.deepEqual([...circuit.components.get('S1').negativeInputs], ['s']);
 });

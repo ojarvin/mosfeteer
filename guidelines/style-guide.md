@@ -171,6 +171,49 @@ topology plan, not as a sequence of local additions:
 This placement pass may be submitted as one batched command request. The
 routing pass starts only after the placement review.
 
+### 2.3 Columns and rows
+
+The eye follows a route when parts line up. A part between two columns looks
+placed at random, even when no rule of `eval` is broken. So a placement is
+two short lists, written before any `add`: the **columns** (x values) and the
+**rows** (y values), each at an equal pitch. Every part takes one of each; an
+x or a y in neither list is a defect, or a reason to extend the list.
+
+Common to every drawing:
+
+- The main signal path fills the columns from left to right. A part in any
+  other row, or in a branch, takes a column the main path already has.
+- Parts with the same function share a line: loads one row, input devices one
+  row, parallel gains one row, the ports of one side one column.
+- Two parts joined by a wire that can be straight have those pins on one x or
+  one y. A bend is for a change of row or column, not for a missed alignment.
+- When adding to a drawing, read its columns and rows from `list` first and
+  continue them at the same pitch.
+
+**Transistor schematics.** A column is one drain/source line and a row one
+line of devices; §2.2 and §4 say what goes on each. The columns of matched
+halves are at equal distances from the centerline. The pitch follows the
+circuit (stack pitch, label room), so it is equal within a group rather than
+over the whole drawing, and vertical two-terminal parts take the column of the
+device they load.
+
+**Block diagrams.** One pitch serves the whole drawing: 8 cells (320) for
+columns and for rows, which is the widest block (240) plus two free cells.
+
+| what | where |
+| --- | --- |
+| main path: ports, gains, sums, blocks | one row, each part the next column |
+| a tap, where a wire leaves the main path up or down | halfway between two columns |
+| the gain in a branch, and the sum at its end | the x of their tap: the branch is one straight line |
+| each feedback or feedforward path | a row of its own; short loops nearest the main row, the outer loop outermost |
+| a gain or block on such a row | the column of a main-path part, directly above or below it |
+| gains into the same sum, or with the same function | one column |
+| gains of parallel branches | one row |
+
+Keep two cells of wire between a tap's dot and an arrowhead; a wide block
+that leaves less goes one column farther. A feedback wire then has two bends,
+one at its tap's x and one at its sum's x.
+
 
 ---
 
