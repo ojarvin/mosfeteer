@@ -394,10 +394,10 @@ function appendSwitchPhaseMenu(menu, target) {
       appendContextItem(submenu, plainMarkup(source), () => setPhase(source), { active: all((c) => switchGroupKey(c) === key) });
     }
     appendContextItem(submenu, 'None', () => setPhase(''), { active: all((c) => !switchPhase(c)) });
-    appendContextItem(submenu, 'New phase…', () => setTimeout(() => {
+    appendContextItem(submenu, 'New phase…', afterMenu(() => {
       const label = editor.circuit.labelOf(target.value.refdes);
       if (label) inlineEditLabel(label);
-    }, 0), { shortcut: 'Double-click label' });
+    }), { shortcut: 'Double-click label' });
   });
 }
 
