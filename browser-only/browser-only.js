@@ -583,11 +583,12 @@ return tendsTo(second.selected, current, pairs) ? second : { selected: current, 
 }
 const CHECK_SCALE = 10n ** 6n;
 const CHECK_TOLERANCE = 1e-3;
+const CHECK_LOW_FREQUENCY = [1n, 10n ** 200n];
 function fractionAt(value, numberOf) {
 const product = ([a, b], [c, d]) => [a * c, b * d];
 switch (value.kind) {
 case 'number': return [value.numerator, value.denominator];
-case 'symbol': return [numberOf(value.name), 1n];
+case 'symbol': return numberOf(value.name);
 case 'power': {
 const [n, d] = fractionAt(value.base, numberOf);
 const exponent = BigInt(Math.abs(value.exponent));
@@ -609,16 +610,20 @@ const large = new Set(pairs.flatMap(({ gm, ro }) => [gm, ro]));
 const names = [...expressionSymbols(exact, null)].sort();
 const numbers = new Map(names.map((name, i) => {
 const own = BigInt(101 + (i * 37) % 97);
-return [name, large.has(name) ? own * CHECK_SCALE : own];
+return [name, [large.has(name) ? own * CHECK_SCALE : own, 1n]];
 }));
-const numberOf = (name) => numbers.get(name);
+const scale = BigInt(1 / CHECK_TOLERANCE);
+const magnitude = (n) => (n < 0n ? -n : n);
+const near = (numberOf) => {
 const [an, ad] = fractionAt(approximate, numberOf);
 const [en, ed] = fractionAt(exact, numberOf);
 const [a, e] = [an * ed, en * ad];
 if (e === 0n || ad === 0n || ed === 0n) return a === e;
-const scale = BigInt(1 / CHECK_TOLERANCE);
-const magnitude = (n) => (n < 0n ? -n : n);
 return magnitude(a - e) * scale <= magnitude(e);
+};
+const variable = exact.variable || 's';
+return near((name) => numbers.get(name))
+&& (!numbers.has(variable) || near((name) => (name === variable ? CHECK_LOW_FREQUENCY : numbers.get(name))));
 }
 function reduceIntrinsicProducts(current, pairs) {
 const used = new Set();
@@ -8570,8 +8575,8 @@ silent.push(source.component);
 continue;
 }
 const referrals = { output: dcLimit(output) };
-referrals.input = !gain || ops.isZero(gain) ? null
-: referrals.output ? ops.div(referrals.output, gain) : dcLimit(ops.div(output, transfer));
+referrals.input = gain && ops.isZero(gain) ? null
+: gain && referrals.output ? ops.div(referrals.output, gain) : dcLimit(ops.div(output, transfer));
 for (const referral of referralsOf(request)) {
 const exact = referrals[referral];
 if (!exact) {
@@ -10003,7 +10008,7 @@ return null;
 }
 if (!solution.ok) return null;
 const voltage = solutionValue(solution, `V(${node})`, 0);
-if (voltage === undefined) return null;
+if (voltage === undefined || ops.isZero(voltage)) return null;
 pieces.push(compactRational(queryDivide(voltage, ops.one, ops), ops));
 }
 if (pieces.length < 2) return null;
@@ -13057,9 +13062,10 @@ const powers = [...byPower].filter(([, c]) => !isZero(c)).sort((a, b) => b[0] - 
 if (!powers.length) return null;
 const pieces = [];
 const values = [];
-if (constant.some((factor) => isMinusOne(factor))) pieces.push('-');
+const minus = constant.some((factor) => isMinusOne(factor));
+if (minus) pieces.push('-');
 const k = constant.filter((factor) => !isOne(factor) && !isMinusOne(factor));
-const wrap = k.length > 0 && powers.length > 1;
+const wrap = (minus || k.length > 0) && powers.length > 1;
 for (const factor of k) { pieces.push({ value: factor, paren: true }, ' \\, '); values.push(factor); }
 if (wrap) pieces.push('\\left(');
 powers.forEach(([exponent, raw], index) => {
@@ -13073,7 +13079,7 @@ pieces.push(`${lead.numerator} \\, `);
 value = value.factors.length === 2 ? value.factors[1] : { ...value, factors: value.factors.slice(1) };
 }
 if (exponent > 0) pieces.push(exponent === 1 ? `${variable} \\, ` : `${variable}^{${exponent}} \\, `);
-if (!(isOne(value) && exponent > 0)) pieces.push({ value, paren: exponent > 0 });
+if (!(isOne(value) && exponent > 0)) pieces.push({ value, paren: exponent > 0 || negative });
 else pieces.push('');
 values.push(value);
 });
@@ -16726,7 +16732,8 @@ function withAliases(solved, system) {
 const ops = system.ops;
 const names = [...system.aliases.keys()];
 const variables = [...solved.variables, ...names];
-const columns = solved.columns.map((column) => [
+const solvedColumns = solved.columns.length ? solved.columns : Array.from({ length: system.rhsCount }, () => []);
+const columns = solvedColumns.map((column) => [
 ...column,
 ...names.map((name) => {
 const target = system.aliases.get(name);
@@ -17386,7 +17393,7 @@ const n = capacitors.length;
 const identity = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? ops.one : ops.zero)));
 if (!opamps.length) return identity;
 const groups = new Map();
-for (const node of opampNodes) {
+for (const node of [...opampNodes, ...capacitors.flatMap((cap) => [cap.a, cap.b])]) {
 const group = layout.groupOf(node);
 if (group.kind === 'ground' || group.kind === 'input') continue;
 if (!groups.has(group)) groups.set(group, groups.size);
@@ -17400,6 +17407,7 @@ const row = () => { A.push(Array(size).fill(ops.zero)); B.push(Array(n).fill(ops
 for (const group of groups.keys()) {
 if (group.kind === 'driven') continue;
 const r = row();
+if (group.pinned) { A[r][groups.get(group)] = ops.one; continue; }
 let any = false;
 for (const [i, cap] of capacitors.entries()) {
 if (layout.groupOf(cap.a) === layout.groupOf(cap.b)) continue;
@@ -17457,7 +17465,7 @@ let resolveAnalysisContext, AC_GROUND; __bind(() => { ({ resolveAnalysisContext,
 let createRationalOps; __bind(() => { ({ createRationalOps } = __require("src/core/analysis/algebra-ops.js")); });
 let solveLinearSystem; __bind(() => { ({ solveLinearSystem } = __require("src/core/analysis/solve.js")); });
 let cancelCommonPolynomialFactor; __bind(() => { ({ cancelCommonPolynomialFactor } = __require("src/core/analysis/polynomial-gcd.js")); });
-let expressionSymbols, integer, polynomialCoefficients, rational, rationalFunction, substitute, symbol; __bind(() => { ({ expressionSymbols, integer, polynomialCoefficients, rational, rationalFunction, substitute, symbol } = __require("src/core/analysis/rational.js")); });
+let expressionSymbols, integer, isNumber, polynomialCoefficients, rational, rationalFunction, substitute, symbol; __bind(() => { ({ expressionSymbols, integer, isNumber, polynomialCoefficients, rational, rationalFunction, substitute, symbol } = __require("src/core/analysis/rational.js")); });
 let coefficientValue, numericRootsOf, transferTex; __bind(() => { ({ coefficientValue, numericRootsOf, transferTex } = __require("src/core/analysis/signal-flow.js")); });
 let parseGain; __bind(() => { ({ parseGain } = __require("src/core/transfer-function.js")); });
 let timingStateEnds, timingStates; __bind(() => { ({ timingStateEnds, timingStates } = __require("src/core/timing-diagram.js")); });
@@ -17514,6 +17522,26 @@ parent.set(node, root);
 return root;
 };
 return { find, join: (a, b) => parent.set(find(a), find(b)) };
+}
+function pinIslands({ groupOf, groups }, capacitors, opamps) {
+const { find, join } = joiner();
+const plated = new Set();
+for (const cap of capacitors) {
+const [a, b] = [groupOf(cap.a), groupOf(cap.b)];
+if (a === b) continue;
+join(a, b);
+plated.add(a).add(b);
+}
+const set = new Set(groups.filter((group) => group.kind !== 'floating').map(find));
+for (const opamp of opamps) for (const input of [opamp.ip, opamp.im]) set.add(find(groupOf(input)));
+const pinned = new Set();
+for (const group of plated) {
+const island = find(group);
+if (set.has(island)) continue;
+group.loose = true;
+if (!pinned.has(island)) group.pinned = true;
+pinned.add(island);
+}
 }
 function analyzeSwitchedCap(circuit, options = {}) {
 circuit = analyzedCircuit(circuit);
@@ -17580,7 +17608,9 @@ group.kind = 'driven';
 group.drivers.push(opamp.refdes);
 }
 }
-layouts.push({ state, groupOf, groups: [...groups.values()] });
+const layout = { state, groupOf, groups: [...groups.values()] };
+pinIslands(layout, capacitors, opamps);
+layouts.push(layout);
 }
 const perSlot = options.sampling === 'slot';
 const variable = perSlot ? SLOT_VARIABLE : VARIABLE;
@@ -17613,6 +17643,7 @@ A[r][column] = ops.add(A[r][column], value);
 };
 for (const group of layout.groups) {
 if (group.kind !== 'floating') continue;
+if (group.pinned) { term(newRow(), group.root, ops.one); continue; }
 const plates = [];
 for (const [i, cap] of capacitors.entries()) {
 if (layout.groupOf(cap.a) === layout.groupOf(cap.b)) continue;
@@ -17843,7 +17874,7 @@ let current = value;
 for (const name of names) {
 const inName = rationalFunction(current.numerator, current.denominator, { variable: name });
 const canceled = cancelCommonPolynomialFactor(inName, { variable: name, maxWork: 200_000 });
-if (canceled === inName || canceled?.kind !== 'rational') continue;
+if ((canceled === inName && !isNumber(inName.denominator)) || canceled?.kind !== 'rational') continue;
 current = rationalFunction(canceled.numerator, canceled.denominator, { variable: VARIABLE });
 }
 return current;
@@ -90904,7 +90935,7 @@ const original = column.text(part);
 const input = el('input', { type: 'text', class: 'sizing-input', 'aria-label': `${part.refdes} ${column.head}`, spellcheck: 'false', value: initial ?? original });
 td.replaceChildren(input);
 td.classList.add('editing');
-editing = { input, td, original, column };
+editing = { input, td, original, column, typed: initial !== null };
 input.focus();
 if (initial === null) input.select();
 else input.setSelectionRange(input.value.length, input.value.length);
@@ -90913,9 +90944,9 @@ input.addEventListener('blur', () => { if (editing?.input === input) finishEditi
 }
 function finishEditing({ apply = true, keep = false } = {}) {
 if (!editing) return false;
-const { input, td, original, column } = editing;
+const { input, td, original, column, typed } = editing;
 const text = input.value.trim();
-const changed = apply && text !== original;
+const changed = apply && (text !== original || (typed && rangeCells().length > 1));
 if (changed && text) {
 try {
 column.check(text);
@@ -91147,6 +91178,7 @@ pasteText(ev.clipboardData.getData('text/plain'));
 }
 function onMouseDown(ev) {
 if (ev.button !== 0 || ev.target.closest('.sizing-input')) return;
+if (editing) finishEditing({ keep: true });
 const name = ev.target.closest('th.sizing-name');
 if (name) {
 ev.preventDefault();
@@ -91159,7 +91191,6 @@ return;
 const cell = cellOf(ev.target);
 if (!cell) return;
 ev.preventDefault();
-if (editing) finishEditing({ keep: true });
 const more = ev.shiftKey || selectingMore();
 if (cell.key === 'label' && !more && inRange(cell)) {
 win.grid.focus();
@@ -93096,7 +93127,8 @@ readout.replaceChildren(
 el('option', { value: '', text: 'end of the last phase' }),
 ...states.map((state) => el('option', { value: state.name, text: `end of ${plainTexText(state.name)}` })),
 );
-readout.value = states.some((state) => state.name === s.readout) ? s.readout : '';
+if (s.readout && !states.some((state) => state.name === s.readout)) readout.append(el('option', { value: s.readout, text: `end of ${plainTexText(s.readout)}` }));
+readout.value = s.readout || '';
 section.querySelector('#sc-sampling').value = s.sampling === 'slot' ? 'slot' : '';
 const card = section.querySelector('.sc-phases');
 if (!phases.ok) {
@@ -93169,19 +93201,19 @@ if (outcome.stopped) return;
 if (outcome.here) {
 deriving(() => {
 const result = analyzeSwitchedCap(editor.circuit, options);
-showDerived(result, result.ok && s.strays ? switchedCapStrays(editor.circuit, ports) : null, readDrawing(phaseSignature));
+showDerived(result, result.ok && s.strays ? switchedCapStrays(editor.circuit, ports) : null, readDrawing(phaseSignature), ports);
 });
 return;
 }
-if (outcome.error) showDerived({ ok: false, error: `analysis failed: ${outcome.error}` }, null, reading);
-else showDerived(outcome.result.result, outcome.result.strays, reading);
+if (outcome.error) showDerived({ ok: false, error: `analysis failed: ${outcome.error}` }, null, reading, ports);
+else showDerived(outcome.result.result, outcome.result.strays, reading, ports);
 }
 function phaseSignature(circuit) {
 const phases = switchedCapPhases(circuit);
 return JSON.stringify(phases.ok ? [phases.slots, phases.states.map((state) => [state.name, state.end, [...state.closed].sort()])] : phases.error);
 }
-function showDerived(result, strays, reading) {
-latest = { reading, result, strays };
+function showDerived(result, strays, reading, ports) {
+latest = { reading, result, strays, ports };
 if (result.ok) addTrace(result);
 renderResult();
 runCalculator();
@@ -93375,12 +93407,11 @@ const result = latest?.result;
 if (!settings().noise || !result?.ok) return null;
 const gains = new Set(result.gains || []);
 const values = Object.fromEntries(result.symbols.map((name) => [name, fieldNumber(calc().values[name] || (gains.has(name) ? CALC_DEFAULTS.gain : CALC_DEFAULTS.capacitance))]));
-const s = settings();
+const { input, output, readout } = latest.ports;
 const celsius = fieldNumber(calc().celsius || CALC_DEFAULTS.celsius);
 const fs = fieldNumber(calc().fs || CALC_DEFAULTS.fs);
 const figures = switchedCapNoiseFigures(editor.circuit, {
-input: s.input || undefined, output: s.output || undefined, readout: s.readout || undefined,
-symbols: result.symbols, gains: result.gains, values, celsius, fs,
+input, output, readout, symbols: result.symbols, gains: result.gains, values, celsius, fs,
 });
 return { figures, values, gains, celsius, fs };
 }

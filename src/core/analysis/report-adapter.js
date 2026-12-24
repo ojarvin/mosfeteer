@@ -878,9 +878,10 @@ function powerPieces(polynomial, variable = 's') {
   const values = [];
   // K factor by factor, each sum in parentheses: never multiplied out. A
   // -1 in it is a minus sign in front.
-  if (constant.some((factor) => isMinusOne(factor))) pieces.push('-');
+  const minus = constant.some((factor) => isMinusOne(factor));
+  if (minus) pieces.push('-');
   const k = constant.filter((factor) => !isOne(factor) && !isMinusOne(factor));
-  const wrap = k.length > 0 && powers.length > 1;
+  const wrap = (minus || k.length > 0) && powers.length > 1;
   for (const factor of k) { pieces.push({ value: factor, paren: true }, ' \\, '); values.push(factor); }
   if (wrap) pieces.push('\\left(');
   powers.forEach(([exponent, raw], index) => {
@@ -895,7 +896,7 @@ function powerPieces(polynomial, variable = 's') {
       value = value.factors.length === 2 ? value.factors[1] : { ...value, factors: value.factors.slice(1) };
     }
     if (exponent > 0) pieces.push(exponent === 1 ? `${variable} \\, ` : `${variable}^{${exponent}} \\, `);
-    if (!(isOne(value) && exponent > 0)) pieces.push({ value, paren: exponent > 0 });
+    if (!(isOne(value) && exponent > 0)) pieces.push({ value, paren: exponent > 0 || negative });
     else pieces.push(''); // s alone
     values.push(value);
   });

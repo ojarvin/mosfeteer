@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import { analyzeSmallSignalV2 } from '../src/core/analysis/engine.js';
+import { adaptCombinedReport } from '../src/core/analysis/report-adapter.js';
 import { smallSignalSchematic } from '../src/core/analysis/model-schematic.js';
 import { buildMNA } from '../src/core/analysis/mna.js';
 import { solveMNA } from '../src/core/analysis/solve.js';
@@ -38,6 +39,23 @@ test('an ideal opamp holds its inputs equal: the inverting amplifier is -R2/R1',
   const report = analyze(inverting());
   assert.deepEqual(report.transfer.equations, ['A_v(0) = -\\frac{R_{2}}{R_{1}}']);
   assert.deepEqual(report.input.equations, ['Z_{in}(0) = R_{1}']);
+});
+
+test('an ideal opamp with a load on its output: the buffer, the noninverting, and the inverting amplifier keep their gain', () => {
+  const load = [['resistor', 'RL'], ['capacitor', 'CL']];
+  const port = [['input', 'VIN'], ['output', 'VOUT'], ['opamp', 'U1'], ['ground', 'GND']];
+  const pair = [['resistor', 'R1'], ['resistor', 'R2']];
+  for (const [gain, parts, nets] of [
+    ['1', [], [['VIN', 'VIN.p', 'U1.ip'], ['VOUT', 'U1.im'], ['VSS']]],
+    ['\\frac{R_{1} + R_{2}}{R_{1}}', pair, [['VIN', 'VIN.p', 'U1.ip'], ['X', 'U1.im', 'R1.a', 'R2.a'], ['VOUT', 'R2.b'], ['VSS', 'R1.b']]],
+    ['-\\frac{R_{2}}{R_{1}}', pair, [['VIN', 'VIN.p', 'R1.b'], ['X', 'U1.im', 'R1.a', 'R2.a'], ['VOUT', 'R2.b'], ['VSS', 'U1.ip']]],
+  ]) {
+    const common = { VOUT: ['U1.o', 'VOUT.p', 'RL.a', 'CL.a'], VSS: ['GND.gnd', 'RL.b', 'CL.b'] };
+    const report = adaptCombinedReport(analyze(build([...port, ...parts, ...load], nets.map(([name, ...refs]) => [name, ...refs, ...(common[name] || [])]))));
+    const equations = report.equationEntries.map((entry) => entry.result?.equation);
+    assert.ok(equations.includes(`A_v(0) = ${gain}`), equations.join('\n'));
+    assert.ok(equations.includes('Z_{out}(0) = 0'), equations.join('\n'));
+  }
 });
 
 test('a finite gain A and a single pole omega_t/s, chosen per opamp', () => {
@@ -117,7 +135,6 @@ test('MNA folds an ideal opamp as a nullor and reports its input voltage as an a
   assert.throws(() => buildMNA([{ kind: 'opamp', id: 'U2', terminals: { a: 'x', b: '0' }, control: { a: '0', b: '0' }, value: 0 }, { kind: 'resistor', id: 'R', terminals: { a: 'x', b: '0' }, value: 1 }]), /undetermined/);
 });
 
-import { adaptCombinedReport } from '../src/core/analysis/report-adapter.js';
 
 test('loop gain as a return ratio: an opamp\'s T = A beta, a transistor\'s at its g_m', () => {
   const loopOf = (circuit, element, options = {}) => analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', loopGain: { element }, ...options });

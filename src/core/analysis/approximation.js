@@ -321,13 +321,15 @@ function intrinsicProductReduction(current, records, global, options) {
  *  neighbor by one g_m r_o or more, 1e12 here. */
 const CHECK_SCALE = 10n ** 6n;
 const CHECK_TOLERANCE = 1e-3;
+/** A frequency below each pole and zero of the check's numbers. */
+const CHECK_LOW_FREQUENCY = [1n, 10n ** 200n];
 
-/** An expression as an exact fraction [n, d], each symbol a BigInt. */
+/** An expression as an exact fraction [n, d], each symbol one too. */
 function fractionAt(value, numberOf) {
   const product = ([a, b], [c, d]) => [a * c, b * d];
   switch (value.kind) {
     case 'number': return [value.numerator, value.denominator];
-    case 'symbol': return [numberOf(value.name), 1n];
+    case 'symbol': return numberOf(value.name);
     case 'power': {
       const [n, d] = fractionAt(value.base, numberOf);
       const exponent = BigInt(Math.abs(value.exponent));
@@ -345,23 +347,29 @@ function fractionAt(value, numberOf) {
 }
 
 /** Whether `approximate` tends to `exact` as each g_m r_o of `pairs` grows:
- *  the two at one point where they are large. */
+ *  the two where they are large, at a frequency near DC and at a usual one. A
+ *  load capacitance alone sets the value above the poles: an error in the
+ *  resistances shows only near DC. */
 function tendsTo(approximate, exact, pairs) {
   if (rationalEqual(approximate, exact)) return true;
   const large = new Set(pairs.flatMap(({ gm, ro }) => [gm, ro]));
   const names = [...expressionSymbols(exact, null)].sort();
   const numbers = new Map(names.map((name, i) => {
     const own = BigInt(101 + (i * 37) % 97);
-    return [name, large.has(name) ? own * CHECK_SCALE : own];
+    return [name, [large.has(name) ? own * CHECK_SCALE : own, 1n]];
   }));
-  const numberOf = (name) => numbers.get(name);
-  const [an, ad] = fractionAt(approximate, numberOf);
-  const [en, ed] = fractionAt(exact, numberOf);
-  const [a, e] = [an * ed, en * ad];
-  if (e === 0n || ad === 0n || ed === 0n) return a === e;
   const scale = BigInt(1 / CHECK_TOLERANCE);
   const magnitude = (n) => (n < 0n ? -n : n);
-  return magnitude(a - e) * scale <= magnitude(e);
+  const near = (numberOf) => {
+    const [an, ad] = fractionAt(approximate, numberOf);
+    const [en, ed] = fractionAt(exact, numberOf);
+    const [a, e] = [an * ed, en * ad];
+    if (e === 0n || ad === 0n || ed === 0n) return a === e;
+    return magnitude(a - e) * scale <= magnitude(e);
+  };
+  const variable = exact.variable || 's';
+  return near((name) => numbers.get(name))
+    && (!numbers.has(variable) || near((name) => (name === variable ? CHECK_LOW_FREQUENCY : numbers.get(name))));
 }
 
 function reduceIntrinsicProducts(current, pairs) {

@@ -142,7 +142,7 @@ function referralsOf(request) {
 export function buildNoiseReport(queries, transfer, request, helpers) {
   const { ops, dcLimit, approximate, compact } = helpers;
   const columns = queries || [];
-  const gain = dcLimit(transfer);
+  const gain = dcLimit(transfer); // null when infinite: an integrator
   const assumptions = [];
   const unreferred = [];
   const silent = [];
@@ -156,9 +156,10 @@ export function buildNoiseReport(queries, transfer, request, helpers) {
     }
     const referrals = { output: dcLimit(output) };
     // With both limits finite and the gain not zero, the limit of the ratio
-    // is the ratio of the limits: no division of the polynomials in s.
-    referrals.input = !gain || ops.isZero(gain) ? null
-      : referrals.output ? ops.div(referrals.output, gain) : dcLimit(ops.div(output, transfer));
+    // is the ratio of the limits: no division of the polynomials in s. An
+    // infinite gain still has the limit of the ratio.
+    referrals.input = gain && ops.isZero(gain) ? null
+      : gain && referrals.output ? ops.div(referrals.output, gain) : dcLimit(ops.div(output, transfer));
     for (const referral of referralsOf(request)) {
       const exact = referrals[referral];
       if (!exact) {

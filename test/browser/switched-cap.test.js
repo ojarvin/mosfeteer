@@ -10,7 +10,7 @@ import { scIntegrator } from './fixtures.js';
 describe('switched-capacitor analysis', { skip: browserSkip() }, () => {
   let h;
   before(async () => {
-    h = await start({ docs: { integrator: scIntegrator(), unclocked: scIntegrator({ timing: false }), typed: scIntegrator() } });
+    h = await start({ docs: { integrator: scIntegrator(), unclocked: scIntegrator({ timing: false }), typed: scIntegrator(), renamed: { ...scIntegrator(), analysisValues: { sc: { input: '', output: '', readout: 'sample', values: {} } } } } });
   });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
   // The analysis window's Annotate menu: open it, choose `label`.
@@ -287,5 +287,32 @@ describe('switched-capacitor analysis', { skip: browserSkip() }, () => {
     // The phases are part of what the analysis reads.
     await h.evaluate(`window.__run('timing 1=100 2=010')`);
     assert.equal(await stale(), true, 'other phases can change it');
+  });
+
+  test('a phase renamed after it was picked: the form still shows the pick that Derive uses', async () => {
+    await h.open('renamed');
+    await openWindow();
+    const readout = () => h.evaluate(`(() => { const s = document.getElementById('sc-readout'); return s.selectedOptions[0].textContent; })()`);
+    await h.click('.sc-derive');
+    await h.until(`!!document.querySelector('.sc-error')`);
+    assert.match(await text('.sc-error'), /no state "sample"/);
+    assert.equal(await readout(), 'end of sample');
+    // The last phase is a change from it, so it can be picked again.
+    await h.evaluate(`(() => { const s = document.getElementById('sc-readout'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.click('.sc-derive');
+    await h.until(`!!document.querySelector('.sc-equation')`);
+  });
+
+  test('the noise numbers are of the result shown, not of a port picked after it', async () => {
+    await h.open('typed');
+    await openWindow();
+    await h.click('#sc-noise-on');
+    await h.click('.sc-derive');
+    await h.until(`!!document.querySelector('.sc-calc-result .sc-noise-total')`);
+    const total = await text('.sc-calc-result .sc-noise-total');
+    await h.evaluate(`(() => { const s = document.getElementById('sc-output'); s.value = [...s.options].find((o) => /unnamed/.test(o.textContent)).value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.evaluate(`(() => { const f = document.querySelector('.sc-calc-field[aria-label="T"]'); f.value = '27.0'; f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.settle();
+    assert.equal(await text('.sc-calc-result .sc-noise-total'), total);
   });
 });

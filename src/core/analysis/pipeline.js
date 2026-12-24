@@ -521,7 +521,8 @@ function trySplitImpedance(node, { selectedMna, context, ops, zeroedVoltageSourc
     }
     if (!solution.ok) return null;
     const voltage = solutionValue(solution, `V(${node})`, 0);
-    if (voltage === undefined) return null;
+    // A branch that holds the node (an opamp output) is all of the impedance.
+    if (voltage === undefined || ops.isZero(voltage)) return null;
     pieces.push(compactRational(queryDivide(voltage, ops.one, ops), ops));
   }
   if (pieces.length < 2) return null;

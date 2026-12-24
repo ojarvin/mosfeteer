@@ -30,7 +30,9 @@ Within a state, closed switches join nodes into one. Every joined node is:
 - **driven**: an op-amp's output, at whatever its feedback asks;
 - **floating**: its charge -- over the capacitor plates on it, C (v - v_other)
   -- is what those plates held at the end of the state before (a period
-  earlier across the period's start, one z^-1).
+  earlier across the period's start, one z^-1). Nodes that capacitors join
+  only to each other (C_S in the gap of a non-overlapping clock) keep their
+  capacitors' voltages; an output read there is refused.
 
 An op-amp is modeled as its small-signal parameters say (`opampModel`,
 [`symbolic-analysis.md`](symbolic-analysis.md)). Ideal, an `opamp`'s inputs
@@ -108,7 +110,8 @@ the phases' samples are independent of each other and from period to period:
   differential circuit grounding a plate are two rows, not one).
 - **The op-amps** then move the sampled charge on as they move signal
   charge: a virtual ground's group keeps its charge, so what a switch drew
-  from it is made up through the feedback capacitor.
+  from it is made up through the feedback capacitor. A node that only
+  capacitors join to an op-amp (the middle of a capacitive T) moves too.
 - **To the output**, what phase j leaves reaches the output read at phase m
   by the signal's own phase maps: N_j(z) = y (M_(K-1) ... M_(j+1)) + [j < m]
   c (M_(m-1) ... M_(j+1)), with y = z^-1 c (M_(m-1) ... M_0) (I - z^-1 Phi)^-1
@@ -178,8 +181,7 @@ numbers -- the noise switch and the calculator's fields too, as typed -- are
 the design's (`Circuit#analysisValues.sc`): saved with it, one undo step a
 finished adjustment, never making it unsaved.
 
-Not yet: parasitic capacitances (the integrators are stray-insensitive by
-design, so these would show which ones are not), and the op-amps' own noise.
+Not yet: the op-amps' own noise.
 
 ## Plate parasitics
 

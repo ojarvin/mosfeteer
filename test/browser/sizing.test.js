@@ -107,6 +107,28 @@ describe('sizing window', { skip: browserSkip() }, () => {
     assert.deepEqual(await size('M1'), { w: '2u', l: '400n', m: 1, hidden: true });
   });
 
+  test('a click on a name ends the edit first: the text goes to the cell it was typed in', async () => {
+    await pickCell('M1', 'w');
+    await gridKey('5');
+    await h.until(`!!document.querySelector('.sizing-input')`);
+    await h.evaluate(`(() => { document.querySelector('.sizing-input').value = '5u'; })()`);
+    const { x, y } = await h.evaluate(`(() => { const r = document.querySelector('.sizing-table tr[data-refdes="M2"] th').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await h.mouse('mousePressed', x, y);
+    await h.mouse('mouseReleased', x, y);
+    await h.until(`!document.querySelector('.sizing-input')`);
+    assert.deepEqual(await size('M2'), { w: '2u', l: '400n', m: 1, hidden: true }, 'the part clicked keeps its size');
+    assert.equal((await size('M1')).w, '5u');
+  });
+
+  test('a value typed over a range fills it, the same value as the cell in focus too', async () => {
+    // The focus is M2, the end of the range: its W is 2u already.
+    await pickCell('M1', 'w');
+    await pickCell('M2', 'w', 8);
+    await type('2u');
+    await h.until(`!document.querySelector('.sizing-input')`);
+    assert.equal((await size('M1')).w, '2u');
+  });
+
   test('one value pasted fills the range; a column pasted fills down from its top', async () => {
     await pickCell('M1', 'm');
     await pickCell('M3', 'm', 8);

@@ -82,7 +82,7 @@ test('high-gain assumption stays exact without explicit scaling proof', () => {
 test('high-gain attribution stays limited to devices that affect the result', () => {
   const exact = rationalFunction(add(integer(1), multiply(symbol('g_m2'), symbol('r_o2'))));
   const result = applyApproximations(exact, {
-    parameters: { M1: { gm: 'g_m1', ro: 'r_o1' }, M2: { gm: 'g_m2', ro: 'r_o2' } },
+    parameters: { M1: { gm: 'g_m1', ro: 'r_o1', intrinsicProduct: true }, M2: { gm: 'g_m2', ro: 'r_o2', intrinsicProduct: true } },
     devices: {
       M1: { highIntrinsicGain: true, scaling: { gm: 1 } },
       M2: { highIntrinsicGain: true, scaling: { gm: 1 } },
@@ -106,6 +106,25 @@ test('an r_o dominates the 1/g_m beside it: a reciprocal counts in the g_m r_o >
   assert.deepEqual(verdict, { dominated: true, devices: ['M3'] });
   // A resistor is not an r_o: g_m R_D >> 1 does not follow.
   assert.equal(intrinsicallyDominates(symbol('RD'), power(symbol('gm3'), -1), { devices, gmroLarge: true }).dominated, false);
+});
+
+test('g_m r_o >> 1 keeps a DC term that counts, also when a load sets the high frequencies', () => {
+  // The two sides of a mirror: (1 + g_m1 r_o1)(1 + g_m2 r_o2) - g_m1 r_o1 g_m2 r_o2 is 1 + g_m1 r_o1 + g_m2 r_o2.
+  // Above the poles s^2 C^2 r_o1 r_o2 hides an error in it.
+  const [gm1, ro1, gm2, ro2] = ['g_m1', 'r_o1', 'g_m2', 'r_o2'].map(symbol);
+  const one = integer(1);
+  const difference = add(
+    multiply(add(one, multiply(gm1, ro1)), add(one, multiply(gm2, ro2))),
+    multiply(integer(-1), gm1, ro1, gm2, ro2),
+  );
+  const exact = rationalFunction(ro1, add(difference, multiply(symbol('g_m3'), symbol('R')), multiply(power(s, 2), power(symbol('C'), 2), ro1, ro2)));
+  const result = applyApproximations(exact, {
+    parameters: { M1: { gm: 'g_m1', ro: 'r_o1', intrinsicProduct: true }, M2: { gm: 'g_m2', ro: 'r_o2', intrinsicProduct: true } },
+    global: { gmroLarge: true },
+  });
+  const values = { s: 0, 'g_m1': 1, 'g_m2': 2, 'g_m3': 1, 'r_o1': 1e5, 'r_o2': 1e5, R: 10, C: 1 };
+  const [shown, want] = [result.selected, exact].map((value) => evaluateExpression(value, values));
+  assert.ok(Math.abs(shown / want - 1) < 1e-3, `${text(result)}: ${shown} for ${want}`);
 });
 
 test('g_m r_o >> 1 keeps a term that counts when larger terms cancel each other', () => {

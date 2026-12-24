@@ -153,7 +153,7 @@ let groupStarts = new Map(); // name -> the title of the group it starts
 let renaming = null; // { input, refdes, original }
 let anchor = null; // { refdes, key }: where the range started
 let focus = null; // { refdes, key }: the cell in focus
-let editing = null; // { input, cell, original }
+let editing = null; // { input, td, original, column, typed }: typed when a key opened it
 let shownKey = null;
 let dragging = false;
 
@@ -436,7 +436,7 @@ function startEditing(initial = null) {
   const input = el('input', { type: 'text', class: 'sizing-input', 'aria-label': `${part.refdes} ${column.head}`, spellcheck: 'false', value: initial ?? original });
   td.replaceChildren(input);
   td.classList.add('editing');
-  editing = { input, td, original, column };
+  editing = { input, td, original, column, typed: initial !== null };
   input.focus();
   if (initial === null) input.select();
   else input.setSelectionRange(input.value.length, input.value.length);
@@ -449,9 +449,10 @@ function startEditing(initial = null) {
  *  open with the reason. `keep` (a blur) drops a bad text instead. */
 function finishEditing({ apply = true, keep = false } = {}) {
   if (!editing) return false;
-  const { input, td, original, column } = editing;
+  const { input, td, original, column, typed } = editing;
   const text = input.value.trim();
-  const changed = apply && text !== original;
+  // Typed over a range, the text of the cell in focus still fills the rest.
+  const changed = apply && (text !== original || (typed && rangeCells().length > 1));
   if (changed && text) {
     try {
       column.check(text);
@@ -724,6 +725,8 @@ function onPaste(ev) {
 
 function onMouseDown(ev) {
   if (ev.button !== 0 || ev.target.closest('.sizing-input')) return;
+  // An edit goes to its own range: end it before the press picks another.
+  if (editing) finishEditing({ keep: true });
   const name = ev.target.closest('th.sizing-name');
   if (name) {
     // A name picks its whole row.
@@ -737,7 +740,6 @@ function onMouseDown(ev) {
   const cell = cellOf(ev.target);
   if (!cell) return;
   ev.preventDefault();
-  if (editing) finishEditing({ keep: true });
   // A size label's cell in the range keeps the range: its menu is for all.
   const more = ev.shiftKey || selectingMore();
   if (cell.key === 'label' && !more && inRange(cell)) {
