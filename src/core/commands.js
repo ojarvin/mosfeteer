@@ -62,13 +62,13 @@ import { numberText, siText } from './number-text.js';
  *  Delegates to the model's fresh-layout path so 3+ terminal nets get the
  *  multi-branch T-junction geometry (steinerBranches), not a single polyline. */
 function routeNet(circuit, net) {
-  if (circuit.rerouteNet(net, 'refresh') === false) throw new Error('unable to route wire safely');
+  if (circuit.rerouteNet(net, 'refresh') === false) throw new Error('there is no clear route for the wire. Move a part to make room.');
 }
 
 /** Reroute each net touching `refs` (part-moves.js rerouteTouchedNets),
  *  refusing the edit when one cannot follow. */
 function rerouteNetsFor(circuit, refs, moved, options = {}) {
-  if (rerouteTouchedNets(circuit, refs, moved, options) !== null) throw new Error('unable to route wire safely');
+  if (rerouteTouchedNets(circuit, refs, moved, options) !== null) throw new Error('there is no clear route for the wire. Move a part to make room.');
 }
 
 const FLAG_ARITY = {
@@ -202,7 +202,7 @@ export function parseArgs(args) {
       if (arity === undefined) throw new Error(`unknown flag --${key}`);
       flags[key] = arity === 0 ? true : [];
       for (let k = 0; k < arity; k++) {
-        if (i + 1 >= args.length) throw new Error(`--${key} expects ${arity} value(s)`);
+        if (i + 1 >= args.length) throw new Error(`--${key} takes ${arity} value${arity === 1 ? '' : 's'}`);
         flags[key].push(args[++i]);
       }
     } else {
@@ -224,17 +224,17 @@ function termInfo(circuit, comp, term) {
 }
 
 const ISSUE_HINTS = {
-  'unconnected-terminal': 'Connect this terminal with Wire/connect, or deliberately remove the unused component.',
+  'unconnected-terminal': 'Connect this terminal, or delete the part if the circuit does not use it.',
   'unrouted-pin': 'Move a part to make room, and then reroute the net. The pin is connected, but no wire shows it.',
-  'component-overlap': 'Move one component at least one grid cell clear of the other component body.',
-  'label-component-overlap': 'Move the label into open space; keep its anchor attached if it is an electrical net label.',
-  'label-overlap': 'Separate the labels or adjust their alignment so their text does not overlap.',
-  'wire-through-body': 'Reroute the net around the component body; only a shared MOS gate bus can use the documented exception.',
-  'managed-diagonal': 'Redraw this net with F3 set to orthogonal; keep diagonal geometry for deliberately drawn diagonals.',
+  'component-overlap': 'Move one of the parts until there is an empty grid cell between their bodies.',
+  'label-component-overlap': 'Move the label into open space. A net label must stay on its wire.',
+  'label-overlap': 'Move one of the labels, or change its alignment.',
+  'wire-through-body': 'Draw the wire around the body of the part. Only a straight wire that joins the gates of transistors can go through their bodies.',
+  'managed-diagonal': 'Draw this wire again with the orthogonal route (F3 changes the route).',
   'grid-violation': `Move or edit the object onto the ${GRID}-unit grid.`,
-  'cross-net-overlap': 'Choose one physical net and move the other collinear span; crossings can cross transversely but must not overlap.',
+  'cross-net-overlap': 'Move the wire of one of the nets. Wires of two nets can cross, but they must not run on the same line.',
   'caption-overflow': 'Make the block larger (resize), or make its caption shorter or divide it into two lines.',
-  'malformed-net-label': 'Retarget the label to a drawable point on a named physical net, or convert it to a free annotation.',
+  'malformed-net-label': 'Move the label to a wire of a named net, or change it to free text.',
 };
 
 function routeExplanation(circuit, refs) {
@@ -279,7 +279,7 @@ function diagnosticExplanation(report) {
   const groups = [...byKind].map(([kind, issues]) => ({
     kind,
     count: issues.length,
-    hint: ISSUE_HINTS[kind] || 'Inspect the referenced objects and make the smallest safe edit.',
+    hint: ISSUE_HINTS[kind] || 'Look at the listed objects, and make the smallest change that corrects the problem.',
     issues: issues.map(({ kind: ignored, severity: ignoredSeverity, ...issue }) => issue),
   }));
   return {
@@ -305,7 +305,7 @@ export function evaluate(circuit) {
   const issues = [];
   const terminalRefsByPoint = new Map();
   const addIssue = (kind, message, details = {}) => {
-    issues.push({ kind, severity: 'error', message, hint: ISSUE_HINTS[kind] || 'Inspect the referenced objects and make the smallest safe edit.', ...details });
+    issues.push({ kind, severity: 'error', message, hint: ISSUE_HINTS[kind] || 'Look at the listed objects, and make the smallest change that corrects the problem.', ...details });
   };
   const pointCopy = (p) => ({ x: p.x, y: p.y });
   const refsAt = (p) => terminalRefsByPoint.get(`${p.x},${p.y}`) || [];
@@ -551,7 +551,7 @@ export function commandHelp() {
     '                                  types: ' + symbolTypeNames.join(' '),
     `  move <refdes> <X> <Y>          - Move a part. The position snaps to the ${GRID}-unit grid.`,
     '  rotate <refdes> [deg=90]       - Turn a part by a multiple of 90 degrees.',
-    '  mirror <refdes> <x|y>          - Mirror a part along an axis.',
+    '  mirror <refdes> <x|y>          - Mirror a part. x swaps left and right. y swaps top and bottom.',
     '  value <refdes> [V] [--label beside|replace|hide] - Set the value of a passive part or a source, for example 10k or 1.5n.',
     '                                   --label beside shows the value below the name (C_1 = 1.5 nF). replace shows it instead of the name.',
     '                                   hide (the default) does not show it.',
@@ -591,7 +591,7 @@ export function commandHelp() {
     '  cross A1 A2 B1 B2             - Draw two protected diagonal routes for a cross-coupled pair.',
     '  disconnect REF.TERM            - Disconnect one terminal from its net.',
     '  swap <refdes> [type]           - Change the type of a part and keep its wires. Without a type, the command lists the types.',
-    '  tag [list] | tag add|rm|set NAME ... - Show or change the tags of the document. In the Atlas, #NAME finds the tags.',
+    '  tag [list] | tag add|rm|set NAME ... - Show or change the tags of the design. In the Atlas, #NAME finds the tags.',
     '  notes | notes set TEXT | notes append [TEXT] | notes clear - Show or change the notes of the design (Markdown with $math$).',
     '                                   @M1 or @V_{out} refers to a part or a net. @M1.W shows a size (size, W, L, m), @R1.value a value. [[design]] is a link to a different design.',
     '                                   ![[circuit]] adds a figure to the report. [^https://...|title] is a citation.',
@@ -1258,7 +1258,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
       y = b.w > 0 || b.h > 0 ? snap(b.y) : 0;
     }
     const rotation = flags.rot ? Number(flags.rot[0]) : 0;
-    if (!Number.isFinite(rotation)) throw new Error('--rot expects a number of degrees');
+    if (!Number.isFinite(rotation)) throw new Error('--rot takes a multiple of 90 degrees');
     if (flags.size && type !== 'block') throw new Error(`--size is for a block, not ${type}. For a transistor, use size.`);
     const size = flags.size && blockSizeOf(flags.size);
     const c = circuit.addComponent(type, {
@@ -1325,7 +1325,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
   if (cmd === 'mirror') {
     const c = circuit.getComponent(pos[0]);
     const axis = (pos[1] || 'x').toLowerCase();
-    if (axis !== 'x' && axis !== 'y') throw new Error('mirror axis must be x or y');
+    if (axis !== 'x' && axis !== 'y') throw new Error('usage: mirror <refdes> <x|y> (x swaps left and right, y swaps top and bottom)');
     const beforeComponents = captureComponentTerminalPositions(circuit, [c.refdes]);
     const beforeTerminals = captureNetTerminalPositions(circuit, [c.refdes]);
     const operation = axis === 'x' ? 'mirrorX' : 'mirrorY';
@@ -1546,7 +1546,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     try {
       paths = balancedCrossCoupling([points[0], points[1]], [points[2], points[3]]);
     } catch (err) {
-      throw new Error(`invalid cross-coupling endpoints: ${err.message}`);
+      throw new Error(`cannot cross-couple these terminals: ${err.message}`);
     }
     const pairNets = [
       [circuit.netOfTerminal(refs[0]), circuit.netOfTerminal(refs[1])],
@@ -1567,7 +1567,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
         pairNets[1][0] && pairNets[1][0] === pairNets[1][1] && pairNets[0][0] !== pairNets[1][0] &&
         samePath(pairNets[0][0], paths[0], refs[0], refs[1]) &&
         samePath(pairNets[1][0], paths[1], refs[2], refs[3]);
-      if (!idempotent) throw new Error('cross-coupling endpoints already belong to a net');
+      if (!idempotent) throw new Error('cross draws new nets, but a terminal in the list is already on a net. Disconnect it first.');
       return result(`cross ${pos.join(' ')} already exists (${pairNets[0][0].id}, ${pairNets[1][0].id})`, {
         nets: [pairNets[0][0].toJSON(), pairNets[1][0].toJSON()],
       }, false);
@@ -2321,7 +2321,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
   if (op === 'dataplot') {
     const file = pos[1];
     if (!file || pos.length !== 2) throw new Error('usage: annotation dataplot FILE [--x COL,COL|row] [--y COL,COL] [--skip N] [--every N] [--sep tab|semicolon|comma|space] [--decimal point|comma] [--no-header] [--xscale log|linear] [--yscale log|linear] [--at X Y | --into PLOT [--hz] [--ratio]]');
-    if (!io?.readDataFile) throw new Error('dataplot reads a file: use the CLI, or Insert → Data plot… in the editor');
+    if (!io?.readDataFile) throw new Error('dataplot reads a file: use the CLI, or More → Data plot… in the editor');
     const separators = { tab: '\t', semicolon: ';', comma: ',', space: ' ' };
     const decimals = { point: '.', comma: ',' };
     const one = (name) => flags[name]?.[0];
@@ -2521,7 +2521,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const changed = JSON.stringify(label.points) !== before;
     return result(label.isBent() ? `${label.id}: bent through ${label.points[1].x},${label.points[1].y}` : `${label.id}: straight`, label.toJSON(), changed);
   }
-  throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|plotpane|plotswap|plotshare|plotexpr|shape|stack|list ...');
+  throw new Error('usage: annotation list|add|rename|move|align|rm|join|vertex-rm|bend|shape|stack|dataplot|plotexpr|plotcsv|plotcolors|plotaxis|plotview|plottrace|plotpane|plotswap|plotshare ...');
 }
 
 /** A 1-based beat number from a command, as a 0-based index. */
@@ -2648,7 +2648,7 @@ function netCommand(circuit, pos, result, flags = {}) {
         return result(`dropped ${pos[2]} from net ${net.id}`, remaining?.toJSON() || null, true);
       }
     }
-    throw new Error(`terminal ${pos[2]} not in net ${net.id}`);
+    throw new Error(`net ${net.id} has no terminal ${pos[2]}. Its terminals are ${net.terminals.map((t) => `${t.comp}.${t.term}`).join(', ')}.`);
   }
   if (op === 'name') {
     circuit.renameNet(net, pos.slice(2).join(' '));
@@ -2692,5 +2692,5 @@ function netCommand(circuit, pos, result, flags = {}) {
     circuit.removeNet(net);
     return result(`removed net ${net.id}`, null, true);
   }
-  throw new Error('usage: net <id> add|drop|name|label|bitcount|fan|rm|segment-rm');
+  throw new Error('usage: net <id> add|drop|name|label|bitcount|busslash|fan|segment-move|segment-rm|rm ...');
 }

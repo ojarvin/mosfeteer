@@ -67,7 +67,7 @@ test('dataplot says what is wrong, and changes nothing then', () => {
   fails('annotation dataplot scope.csv --sep pipe', /--sep is tab, semicolon, comma, or space/);
   fails('annotation dataplot scope.csv --xscale ln', /--xscale is log or linear/);
   fails('annotation dataplot words.txt', /no column of numbers to plot/, { 'words.txt': 'a b\nc d\n' });
-  assert.throws(() => runCommand(circuit, 'annotation dataplot scope.csv'), /use the CLI, or Insert → Data plot/);
+  assert.throws(() => runCommand(circuit, 'annotation dataplot scope.csv'), /use the CLI, or More → Data plot/);
 });
 
 test('a data plot\'s axes are named and scaled, zoomed and fitted, and its traces taken off, by command', () => {

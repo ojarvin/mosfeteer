@@ -321,7 +321,7 @@ export async function startApp({
         const path = body.path
           ? absolutePath(body.path)
           : documentPathFor(body.dir ? absolutePath(body.dir) : workspace(), body.name);
-        if (!isJsonFile(path)) throw httpError('documents must be saved as .json files');
+        if (!isJsonFile(path)) throw httpError('designs must be saved as .json files');
         assertCurrentCode();
         let document;
         try {
@@ -330,7 +330,7 @@ export async function startApp({
           document = loadDocument({ ...body.state, names: nextSavedNames(body.state?.names, documentNameFromPath(path)) });
         } catch (error) {
           const hint = error.message.includes('unknown component type') ? '; restart the server after changing the symbol registry' : '';
-          throw httpError(`cannot save document: ${error.message}${hint}`);
+          throw httpError(`cannot save design: ${error.message}${hint}`);
         }
         const revision = await withLock(path, async () => {
           // A window saves over the version it last saw. A file changed after that

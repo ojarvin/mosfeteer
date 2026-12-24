@@ -391,7 +391,7 @@ test('move, rotate, and mirror report forced reroute failure instead of success'
       rects: [...baseEnv.rects, { x: 120, y: -2000, w: 320, h: 4000 }],
     });
 
-    assert.throws(() => runCommand(c, command), /unable to route wire safely/);
+    assert.throws(() => runCommand(c, command), /no clear route for the wire/);
     assert.deepEqual(c.getComponent('R2').transform, beforeTransform, `${command} rolls back the component`);
     assert.deepEqual(net.route, beforeRoute, `${command} preserves the prior route`);
   }
@@ -513,12 +513,12 @@ test('cross is idempotent for the same fixed pair and refuses connected endpoint
 
   const other = crossCircuit();
   other.connect('R1.a', 'R2.a');
-  assert.throws(() => runCommand(other, 'cross R1.a R2.a R3.a R4.a'), /already belong to a net/);
+  assert.throws(() => runCommand(other, 'cross R1.a R2.a R3.a R4.a'), /a terminal in the list is already on a net/);
 });
 
 test('cross rejects non-rectangular or non-diagonal endpoint pairings', () => {
   const c = crossCircuit();
-  assert.throws(() => runCommand(c, 'cross R1.a R3.a R2.a R4.a'), /invalid cross-coupling endpoints/);
+  assert.throws(() => runCommand(c, 'cross R1.a R3.a R2.a R4.a'), /cannot cross-couple these terminals/);
   assert.equal(c.nets.size, 0);
 });
 
@@ -802,7 +802,7 @@ test('automatic routing rejects blocked paths while explicit orthogonal waypoint
     rects: [{ x: -10000, y: -10000, w: 20000, h: 20000 }],
     pins: new Map(), wires: [], labelRects: [],
   });
-  assert.throws(() => auto.wireTo('R1.a', auto.getComponent('R2').terminalWorld('a')), /unable to route wire safely/);
+  assert.throws(() => auto.wireTo('R1.a', auto.getComponent('R2').terminalWorld('a')), /no clear route for the wire/);
 
   const explicit = fresh();
   explicit.addComponent('resistor', { refdes: 'R1', x: 320, y: 0 });

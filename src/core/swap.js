@@ -218,7 +218,7 @@ export function swapComponentType(circuit, refdes, type) {
       const pinMoved = net.terminals.some((t) => t.comp === component.refdes && moves.has(t.term));
       if (!pinMoved && !detached.has(net)) continue;
       if (circuit.rerouteNet(net, pinMoved ? moved : null) === false) {
-        throw new Error(`unable to reroute ${net.name || net.id} for the ${type}`);
+        throw new Error(`there is no clear route for net ${net.name || net.id} to the ${type}. Move a part to make room.`);
       }
     }
 

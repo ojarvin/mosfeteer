@@ -398,7 +398,7 @@ export function applyArrangement(circuit, refs, candidate) {
       keepPlaces();
       if (circuit.rerouteNet(net, 'refresh') === false || !circuit._pathsConnectedToTerminals(net)) {
         keepPlaces();
-        throw new Error(`unable to route ${net.name || net.id} to the arranged parts`);
+        throw new Error(`there is no clear route for net ${net.name || net.id} to the arranged parts`);
       }
     };
     // A net as it was. It is routed after the parts, as a move routes it; laid out

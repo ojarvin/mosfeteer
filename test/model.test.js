@@ -869,7 +869,7 @@ test('failed diode-net wire merge restores both managed nets exactly', () => {
   const base = c._netEnv();
   c._netEnv = () => ({ ...base, rects: [{ x: -10000, y: -10000, w: 20000, h: 20000 }] });
 
-  assert.throws(() => c.wireTo(`${m1.refdes}.g`, m2.terminalWorld('g')), /unable to route wire safely/);
+  assert.throws(() => c.wireTo(`${m1.refdes}.g`, m2.terminalWorld('g')), /no clear route for the wire/);
   assert.deepEqual([...c.nets.keys()], [a.id, b.id]);
   for (const [id, saved] of before) {
     const net = c.nets.get(id);
@@ -893,7 +893,7 @@ test('failed connect merge restores both managed nets exactly', () => {
   }]));
   c._netEnv = () => ({ rects: [{ x: -10000, y: -10000, w: 20000, h: 20000 }], pins: new Map(), wires: [], labelRects: [] });
 
-  assert.throws(() => c.connect(`${r1.refdes}.a`, `${r3.refdes}.b`), /unable to route wire safely/);
+  assert.throws(() => c.connect(`${r1.refdes}.a`, `${r3.refdes}.b`), /no clear route for the wire/);
   assert.deepEqual([...c.nets.keys()], [a.id, b.id]);
   for (const [id, before] of saved) {
     const net = c.nets.get(id);
@@ -1117,12 +1117,12 @@ test('failed branch routing rolls back connect and wireTo membership', () => {
     rects: [{ x: -10000, y: -10000, w: 20000, h: 20000 }],
   });
   try {
-    assert.throws(() => c.connect('R1.b', 'R3.a'), /unable to route wire safely/);
+    assert.throws(() => c.connect('R1.b', 'R3.a'), /no clear route for the wire/);
     assert.deepEqual(net.terminals.map((t) => `${t.comp}.${t.term}`), before);
     assert.deepEqual(net.paths(), route);
     assert.equal(c.netOfTerminal('R3.a'), null);
 
-    assert.throws(() => c.wireTo('R1.b', c.getComponent('R3').terminalWorld('a')), /unable to route wire safely/);
+    assert.throws(() => c.wireTo('R1.b', c.getComponent('R3').terminalWorld('a')), /no clear route for the wire/);
     assert.deepEqual(net.terminals.map((t) => `${t.comp}.${t.term}`), before);
     assert.deepEqual(net.paths(), route);
     assert.equal(c.netOfTerminal('R3.a'), null);
@@ -1196,7 +1196,7 @@ test('failed automatic routing does not commit a body-drilling straight fallback
     rects: [...baseEnv.rects, { x: 120, y: -2000, w: 240, h: 4000 }],
   });
 
-  assert.throws(() => c.wireTo('R1.b', c.getComponent('R3').terminalWorld('a')), /unable to route wire safely/);
+  assert.throws(() => c.wireTo('R1.b', c.getComponent('R3').terminalWorld('a')), /no clear route for the wire/);
   assert.equal(c.nets.size, 0, 'failed routing does not leave a partially committed net');
   assert.equal(c.netOfTerminal('R1.b'), null);
   assert.equal(c.netOfTerminal('R3.a'), null);
@@ -1371,7 +1371,7 @@ test('wire target identity selects the intended diagonal net and rejects ambigui
   assert.throws(() => c.wirePointTo(
     { x: 0, y: 400 }, { x: 200, y: 200 }, [], null,
     { target: { netId: b.id, pathIndex: 0, segmentIndex: 1, point: { x: 160, y: 200 } } },
-  ), /does not match the selected point/);
+  ), /the point is not on the wire that you selected/);
 
   const selected = c.wirePointTo(
     { x: 0, y: 400 },
@@ -1530,7 +1530,7 @@ test('cross-coupling inference rejects unmirrored component transforms', () => {
   c.addComponent('nmos', { refdes: 'M1', x: 120, y: 0, mirrorX: false, mirrorY: false });
   c.addComponent('nmos', { refdes: 'M2', x: 520, y: 0, mirrorX: false, mirrorY: false });
   c.connect('M1.d', 'M2.s');
-  assert.throws(() => c.connect('M1.s', 'M2.d'), /unable to route wire safely/);
+  assert.throws(() => c.connect('M1.s', 'M2.d'), /no clear route for the wire/);
   assert.equal(c.netOfTerminal('M1.s'), null);
   assert.equal(c.netOfTerminal('M2.d'), null);
 });
@@ -1539,7 +1539,7 @@ test('cross-coupling inference rejects already routed multi-terminal structures'
   const c = new Circuit();
   mirroredMosPair(c);
   c.connect('M1.d', 'M2.s', 'M1.g');
-  assert.throws(() => c.connect('M1.s', 'M2.d'), /unable to route wire safely/);
+  assert.throws(() => c.connect('M1.s', 'M2.d'), /no clear route for the wire/);
   assert.equal(c.netOfTerminal('M1.s'), null);
   assert.equal(c.netOfTerminal('M2.d'), null);
 });

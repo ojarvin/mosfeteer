@@ -24,7 +24,7 @@ const SERVER = (process.env.SP_SERVER || 'http://127.0.0.1:47280').replace(/\/+$
 
 function usage() {
   return [
-    'Mosfeteer CLI — thin HTTP client over the running server.',
+    'Mosfeteer CLI: edits a circuit through the server that is running (npm run serve).',
     '',
     'Usage:',
     `  node src/cli/index.js <circuit> "<command>" [<command> ...]`,
@@ -41,13 +41,13 @@ function usage() {
     `  node src/cli/index.js 5t-ota "svg review.svg"   # writes review.svg here`,
     '',
     'Each argument is one command, and the CLI sends each one alone. A script is one batch: the server',
-    'runs its lines in order and writes the file one time; it stops at the first error, the',
-    'lines before it kept, and the CLI exits 1. Blank',
-    'lines and lines starting with # are skipped (an empty notes line: "notes append").',
-    'Files a command reads (annotation dataplot FILE, notes load FILE) are read here and',
-    'sent with it; svg FILE is written here.',
+    'runs its lines in order and writes the file one time. It stops at the first error, keeps the',
+    'result of the lines before it, and the CLI exits with code 1. The CLI skips blank lines and',
+    'lines that start with # (for an empty line in the notes, use "notes append").',
+    'The CLI reads the files of a command (annotation dataplot FILE, notes load FILE) and sends',
+    'them with it. It writes the file of svg FILE.',
     '',
-    'Commands hit POST /api/circuits/<circuit>/cmd. The browser auto-loads changes.'
+    'The CLI sends commands to POST /api/circuits/<circuit>/cmd. An open editor shows the changes automatically.'
   ].join('\n');
 }
 

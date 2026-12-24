@@ -2712,7 +2712,7 @@ export class ComponentInstance {
       const key = `${side}:${offset}`;
       if (!valid.has(key) || used.has(key)) {
         const replacement = slots.find((candidate) => !used.has(`${candidate.side}:${candidate.offset}`));
-        if (!replacement) throw new Error(`block ${this.refdes} resize creates coincident connected terminals`);
+        if (!replacement) throw new Error(`${this.refdes} has too many connected pins for this size. Make it larger, or disconnect a pin.`);
         used.add(`${replacement.side}:${replacement.offset}`);
         keep.push({ ...item, side: replacement.side, offset: replacement.offset });
       } else {
@@ -3029,18 +3029,18 @@ function validateWireTarget(circuit, P, identity) {
       !Number.isInteger(identity.segmentIndex) || !identity.point ||
       !Number.isFinite(identity.point.x) || !Number.isFinite(identity.point.y) ||
       identity.point.x !== snap(identity.point.x) || identity.point.y !== snap(identity.point.y)) {
-    throw new Error('wire target identity is invalid');
+    throw new Error('the wire that you selected as the target is not there now. Select it again.');
   }
   const targetNet = circuit.nets.get(identity.netId);
   const paths = targetNet?.paths() || [];
   const path = paths[identity.pathIndex];
   if (!path || identity.segmentIndex <= 0 || identity.segmentIndex >= path.length) {
-    throw new Error('wire target identity is invalid');
+    throw new Error('the wire that you selected as the target is not there now. Select it again.');
   }
   const targetPoint = { x: identity.point.x, y: identity.point.y };
   if (targetPoint.x !== P.x || targetPoint.y !== P.y ||
       !pointOnPath(targetPoint, [path[identity.segmentIndex - 1], path[identity.segmentIndex]])) {
-    throw new Error('wire target identity does not match the selected point');
+    throw new Error('the point is not on the wire that you selected as the target');
   }
   const first = path[0];
   const last = path[path.length - 1];
@@ -3364,7 +3364,7 @@ export class Circuit {
     const component = this.getComponent(current);
     const next = componentNameIdentity(newRefdes);
     if (!IDENTITY.test(next)) {
-      throw new Error(`invalid refdes "${next}"`);
+      throw new Error(`"${next}" is not a component name. Use a letter first, and then letters, digits, or _.`);
     }
     const interfacePin = INTERFACE_PIN_TYPES.has(component.type);
     const interfaceNet = interfacePin ? this.netOfTerminal({ comp: current, term: 'p' }) : null;
@@ -4052,7 +4052,7 @@ export class Circuit {
       const covered = () => net.paths().some((path) => path.some((p, i) => i > 0 && segThroughInterior(path[i - 1], p, body)));
       if (slid ? this.rerouteNet(net, moved) && !covered() : !covered()) continue;
       if (this.rerouteNet(net, 'refresh')) continue;
-      throw new Error(`unable to route net ${id} after ${component.type} resize`);
+      throw new Error(`there is no clear route for net ${id} at this size of ${component.refdes}. Move a part to make room.`);
     }
     this.connectCoincident(refdes);
   }
@@ -6406,7 +6406,7 @@ export class Circuit {
     const addedNew = okRefs.some((r) => !involved.has(`${r.comp}.${r.term}`));
     if (addedNew && net.terminals.length >= 2) {
       try {
-        if (this.rerouteNet(net, 'refresh') === false) throw new Error('unable to route wire safely');
+        if (this.rerouteNet(net, 'refresh') === false) throw new Error('there is no clear route for the wire. Move a part to make room.');
       } catch (err) {
         this._restoreNetTopology(topology);
         throw err;
@@ -7229,7 +7229,7 @@ export class Circuit {
       : waypoints.length
       ? clonePath([srcPos, ...waypoints, P])
       : routed || direct;
-    if (!newPath) throw new Error('unable to route wire safely');
+    if (!newPath) throw new Error('there is no clear route for the wire. Move a part to make room.');
 
     // With `freshJoin` (the editor's clicks and strokes), a pin wired to a
     // pin of a small net that is still the router's own drawing, by a leg
@@ -7297,7 +7297,7 @@ export class Circuit {
     else this._joinGrownBranches(net);
     if (mergingExisting && !this._pathsConnectedToTerminals(net)) {
       this._restoreNetTopology(topology);
-      throw new Error('unable to route wire safely');
+      throw new Error('there is no clear route for the wire. Move a part to make room.');
     }
     if (relay) this.rerouteNet(net, 'refresh');
     this._syncReferenceMarkerNetName(net);
@@ -7389,7 +7389,7 @@ export class Circuit {
       : waypoints.length
       ? clonePath([P0, ...waypoints, P])
       : smartRoute(P0, P, this._routingEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))));
-    if (!newPath) throw new Error('unable to route wire safely');
+    if (!newPath) throw new Error('there is no clear route for the wire. Move a part to make room.');
 
     const net = originNet || targetNet || this._createNet();
     net.preserveEmpty = true;

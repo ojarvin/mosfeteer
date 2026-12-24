@@ -19,7 +19,7 @@ export function documentNameFromPath(path) {
 
 export function documentPathFor(dir, name) {
   const safe = validDocumentName(name);
-  if (!safe) throw Object.assign(new Error('invalid document name'), { status: 400 });
+  if (!safe) throw Object.assign(new Error('invalid design name'), { status: 400 });
   return join(dir, `${safe}${DOCUMENT_EXTENSION}`);
 }
 
@@ -74,7 +74,7 @@ export async function loadDocumentFile(path) {
   try {
     document = loadDocument(state);
   } catch (error) {
-    throw Object.assign(new Error(`"${basename(path)}" is not a Mosfeteer document: ${error.message}`), { status: 422 });
+    throw Object.assign(new Error(`"${basename(path)}" is not a Mosfeteer design: ${error.message}`), { status: 422 });
   }
   return { state, document };
 }
@@ -124,15 +124,15 @@ export async function writeFileAtomic(path, content, { overwrite = true } = {}) 
 }
 
 export async function deleteDocumentFile(path) {
-  if (!isJsonFile(path)) throw Object.assign(new Error('only .json document files can be deleted'), { status: 400 });
+  if (!isJsonFile(path)) throw Object.assign(new Error('only .json design files can be deleted'), { status: 400 });
   let entry;
   try {
     entry = await lstat(path);
   } catch (error) {
-    if (error.code === 'ENOENT') throw Object.assign(new Error('document not found'), { status: 404 });
+    if (error.code === 'ENOENT') throw Object.assign(new Error('design not found'), { status: 404 });
     throw error;
   }
-  if (!entry.isFile()) throw Object.assign(new Error('document not found'), { status: 404 });
+  if (!entry.isFile()) throw Object.assign(new Error('design not found'), { status: 404 });
   await rm(path);
 }
 

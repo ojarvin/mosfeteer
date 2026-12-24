@@ -106,7 +106,7 @@ export function setPartValue(circuit, refdes, value) {
     circuit.setValue(refdes, saved.value);
     circuit._restoreNetTopology(saved.topology);
     circuit.invalidateRoutingCache();
-    throw new Error(`unable to reroute ${name} around the resized ${refdes}`);
+    throw new Error(`there is no clear route for ${name} at this size of ${refdes}. Move a part to make room.`);
   }
   circuit.reconnectCoincidentNets();
   circuit.syncJunctionSolders();
