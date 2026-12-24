@@ -56,6 +56,20 @@ describe('gestures', { skip: browserSkip() }, () => {
     assert.equal(await ed(`[...c.components.values()].some((p) => p.type === 'capacitor')`), false);
   });
 
+  test('a part placed at the end of a wire that has no route is an undo step too', async () => {
+    await h.evaluate(`window.__run('add block B1 --at 800 -400')`);
+    const before = await ed('[c.components.size, e.history.length]');
+    await drag({ x: 0, y: -400 }, { x: 800, y: -400 }); // RD.a, into the body of the block
+    await h.until(`!!document.querySelector('.radial-menu')`);
+    await h.key('c');
+    await h.until(`document.querySelector('.quick-add-input')?.value === 'c'`);
+    await h.evaluate(`(() => { const input = document.querySelector('.quick-add-input'); input.value = 'capacitor'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.size === ${before[0] + 1})`);
+    assert.equal(await ed('e.history.length'), before[1] + 1, 'one undo step');
+    await h.key('u');
+    assert.equal(await ed('c.components.size'), before[0]);
+  });
+
   test('a lone part dropped onto a straight wire goes in series with it', async () => {
     // The wire from the junction to VOUT runs along y = -160 from x = 0 to 400.
     await h.evaluate(`window.__run('add resistor RS --at 200 400')`);

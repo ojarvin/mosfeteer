@@ -635,9 +635,9 @@ export function placeAtWireEnd(type, point, { fromWire = true } = {}) {
       mirrorX: placement.mirrorX, mirrorY: placement.mirrorY, noLabel: false,
     });
     markModelChanged();
-    if (fromWire && editor.wire?.source && placement.terminal) {
-      connectWireToTerminal({ refdes: comp.refdes, term: placement.terminal, x: point.x, y: point.y }, before);
-    } else {
+    const wired = fromWire && editor.wire?.source && placement.terminal
+      && connectWireToTerminal({ refdes: comp.refdes, term: placement.terminal, x: point.x, y: point.y }, before);
+    if (!wired) {
       editor.circuit.connectCoincident(comp.refdes);
       recordHistoryEntry(before);
     }

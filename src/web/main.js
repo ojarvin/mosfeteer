@@ -4335,7 +4335,7 @@ export function commitWireAtCursor() {
 
 /** Commit the draft wire onto a component terminal. Terminal-origin wires go
  *  through connectTwo; free-point / on-wire-origin drafts splice into the
- *  target net without disturbing its existing wire. */
+ *  target net without disturbing its existing wire. True when it connects. */
 export function connectWireToTerminal(dst, before = null) {
   const src = wire.source;
   const end = circuit.components.get(dst.refdes).terminalWorld(dst.term);
@@ -4345,13 +4345,13 @@ export function connectWireToTerminal(dst, before = null) {
   const draftPath = draftRoutePath(wire, end);
   if (!draftPath || draftPath.length < 2) {
     logLine('unable to route wire safely');
-    return;
+    return false;
   }
   const points = draftPath ? draftPath.slice(1, -1) : wire.points;
   noteTip('wire-commit');
   if (src.refdes) {
     connectTwo(src, dst, points, before || snapshot());
-    return;
+    return true;
   }
   const start = before || snapshot();
   const direct = wireDirection(circuit, null, `${dst.refdes}.${dst.term}`);
@@ -4362,6 +4362,7 @@ export function connectWireToTerminal(dst, before = null) {
   wire = newWireDraft();
   selectedNets = new Set();
   logLine(`Connected the wire to net ${net.id} at ${dst.refdes}.${dst.term}.`);
+  return true;
 }
 
 /** Join the draft wire into an existing net at the cursor's point on that net's
