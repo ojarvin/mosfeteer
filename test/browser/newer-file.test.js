@@ -4,7 +4,7 @@
 
 import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { start, sleep, stillDesk, browserSkip } from './harness.js';
 import { twoResistors } from './fixtures.js';
@@ -176,6 +176,28 @@ describe('a file newer than its window', { skip: browserSkip() }, () => {
     const written = file('system').components;
     assert.equal(written.find((c) => c.refdes === 'R1').link, 'part2');
     assert.ok(written.some((c) => c.refdes === 'R9'));
+  });
+
+  test('a rename follows the links to that design, not those to a design of the same name in a different folder', async () => {
+    const linked = (state, link) => ({ ...state, components: state.components.map((c) => (c.refdes === 'R1' ? { ...c, link } : c)) });
+    const linkIn = (path) => JSON.parse(readFileSync(path, 'utf8')).components.find((c) => c.refdes === 'R1').link;
+    const copy = join(h.workspace, '..', 'copy');
+    mkdirSync(copy);
+    for (const [name, state] of [['chip', linked(twoResistors(), 'cell')], ['cell', twoResistors()]]) {
+      for (const folder of [h.workspace, copy]) writeFileSync(join(folder, `${name}.json`), JSON.stringify(state));
+    }
+    // The design of the other folder was opened before: it is in the list.
+    await session(`await m.openDocumentPath(${JSON.stringify(join(copy, 'chip.json'))});`);
+    await h.open('cell');
+    await session(`await m.renameDesign(${JSON.stringify(pathOf('cell'))}, 'cell2');`);
+    assert.equal(linkIn(pathOf('chip')), 'cell2');
+    assert.equal(linkIn(join(copy, 'chip.json')), 'cell', 'the cell beside it has its name still');
+    // The cell of the other folder in the list too: the links here still follow.
+    await session(`await m.openDocumentPath(${JSON.stringify(join(copy, 'cell.json'))});`);
+    await session(`await m.renameDesign(${JSON.stringify(pathOf('cell2'))}, 'cell');`);
+    await session(`await m.renameDesign(${JSON.stringify(pathOf('cell'))}, 'cell3');`);
+    assert.equal(linkIn(pathOf('chip')), 'cell3');
+    assert.equal(linkIn(join(copy, 'chip.json')), 'cell');
   });
 
   test('a save answered after a different design was opened leaves the one opened alone', async () => {
