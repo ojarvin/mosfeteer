@@ -197,8 +197,10 @@ circuit (stack pitch, label room), so it is equal within a group rather than
 over the whole drawing, and vertical two-terminal parts take the column of the
 device they load.
 
-**Block diagrams.** One pitch serves the whole drawing: 8 cells (320) for
-columns and for rows, which is the widest block (240) plus two free cells.
+**Block diagrams.** One pitch serves the whole drawing: 10 cells (400) for
+columns and for rows. The widest block is 240, so a wire halfway between two
+columns clears the blocks on both sides by two cells. A diagram that looks
+large and open is right; never tighten the pitch to save width.
 
 | what | where |
 | --- | --- |
@@ -208,10 +210,12 @@ columns and for rows, which is the widest block (240) plus two free cells.
 | each feedback or feedforward path | a row of its own; short loops nearest the main row, the outer loop outermost |
 | a gain or block on such a row | the column of a main-path part, directly above or below it |
 | gains into the same sum, or with the same function | one column |
+| transfer-function blocks above each other | one column: a feedback row's block goes with a main-path block, not with the gain beside it |
 | gains of parallel branches | one row |
 
-Keep two cells of wire between a tap's dot and an arrowhead; a wide block
-that leaves less goes one column farther. A feedback wire then has two bends,
+A wire that passes a body stays two cells away from it, and a tap or a sum
+has two cells of wire before the next body; a part that leaves less goes one
+column farther. A feedback wire then has two bends,
 one at its tap's x and one at its sum's x.
 
 

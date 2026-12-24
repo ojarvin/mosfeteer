@@ -121,33 +121,33 @@ const DRAWING = `- x increases to the right and y increases down. The grid is ${
 - The editor finds overlaps of labels and bodies after the script, and tells the engineer. Place the parts so that there are none.`;
 
 /** A small block diagram on columns and rows, as the prompt shows it. */
-export const BLOCK_DIAGRAM_EXAMPLE = `# columns: 0 u | 320 b_1 | 640 sum | 960 H1 | 1280 c_2 | 1600 H2 | 2240 quantizer | 2560 v
-# taps: 1120 after H1 | 1760 after H2 | 2400 after the quantizer
-# rows: -640 feedforward sum | -320 feedforward gains | 0 main path | 320 feedback
+export const BLOCK_DIAGRAM_EXAMPLE = `# columns: 0 u | 400 b_1 | 800 sum | 1200 H1 | 1600 c_2 | 2000 H2 | 2800 quantizer | 3200 v
+# taps: 1400 after H1 | 2200 after H2 | 3000 after the quantizer
+# rows: -800 feedforward sum | -400 feedforward gains | 0 main path | 400 feedback
 add input u --at 0 0
-add gain B1 --at 320 0 --value b_1
-add signal_sum S1 --at 640 0
-add tf_z H1 --at 960 0 --value "tf([0 1], [1 -1])"
-add gain C2 --at 1280 0 --value c_2
-add tf_z H2 --at 1600 0 --value "tf([0 1], [1 -1])"
-add gain A1 --at 1120 -320 --rot 270 --value a_1
-add gain A2 --at 1760 -320 --rot 270 --value a_2
-add signal_sum S2 --at 1760 -640
-add quantizer Q1 --at 2240 -640 --value 5
-add output v --at 2560 -640
-add gain C1 --at 960 320 --rot 180 --value c_1
+add gain B1 --at 400 0 --value b_1
+add signal_sum S1 --at 800 0
+add tf_z H1 --at 1200 0 --value "tf([0 1], [1 -1])"
+add gain C2 --at 1600 0 --value c_2
+add tf_z H2 --at 2000 0 --value "tf([0 1], [1 -1])"
+add gain A1 --at 1400 -400 --rot 270 --value a_1
+add gain A2 --at 2200 -400 --rot 270 --value a_2
+add signal_sum S2 --at 2200 -800
+add quantizer Q1 --at 2800 -800 --value 5
+add output v --at 3200 -800
+add gain C1 --at 1200 400 --rot 180 --value c_1
 connect u.p B1.in
 connect B1.out S1.w
 connect S1.e H1.in
 connect H1.out C2.in
 connect C2.out H2.in
-connect H2.out --at 1760 -240 --via 1760,0
-connect A1.in --at 1120 0
-connect A1.out --at 1720 -640 --via 1120,-640
+connect H2.out --at 2200 -320 --via 2200,0
+connect A1.in --at 1400 0
+connect A1.out --at 2160 -800 --via 1400,-800
 connect A2.out S2.s
 connect S2.e Q1.in
 connect Q1.out v.p
-connect C1.in --at 2400 -640 --via 2400,320
+connect C1.in --at 3000 -800 --via 3000,400
 connect C1.out S1.s
 polarity S1 s -`;
 
@@ -162,11 +162,11 @@ const BLOCK_DIAGRAMS = `Use this for a signal-flow diagram, for example a filter
 - A sum with more than three inputs is two or more signal_sum parts in series.
 - Give each transfer function its value: add tf_z H1 --at X Y --value "tf([0 1], [1 -1])" is an integrator with a delay, z^-1/(1 - z^-1).
 - The forward path goes from left to right on one row, the main row. Turn the gains of a feedback path with --rot 180, so that their inputs are at the right.
-- Use a column pitch and a row pitch of ${8 * GRID} units: the widest block is ${6 * GRID} units, and two cells stay free. Give each part of the main row the next column, from the input port to the output port, and leave no column out without a reason.
-- A tap is a point of the main row where a wire goes up or down. Put each tap halfway between two columns (${4 * GRID} units from each). The gain in that branch and the sum at its end have the x of the tap, so the branch is one straight line.
-- Keep at least two cells of wire from a tap to an arrowhead. If a wide block does not leave that, put the block one column farther away.
+- Use a column pitch and a row pitch of ${10 * GRID} units. The widest block is ${6 * GRID} units, so a wire halfway between two columns is two cells away from the blocks at its sides. Do not make the pitch smaller to save space. Give each part of the main row the next column, from the input port to the output port, and leave no column out without a reason.
+- A tap is a point of the main row where a wire goes up or down. Put each tap halfway between two columns (${5 * GRID} units from each). The gain in that branch and the sum at its end have the x of the tap, so the branch is one straight line.
+- Keep a wire that goes past a block or a gain at least two cells (${2 * GRID} units) away from its body, at each side. Keep at least two cells of wire from a tap or a sum to the next body. If there is less, move the part one column farther away.
 - Give each path its own row. The feedback rows and the feedforward rows are at equal pitches above and below the main row. A short loop is on the row nearest to the main row, and the loop around the complete diagram is on the outermost row.
-- A gain or a block on a feedback row or on a feedforward row is directly above or below a part of the main row. The gains that go into the same sum, or that have the same function, are all in one column. The gains of parallel branches are all on one row.
+- A gain or a block on a feedback row or on a feedforward row is directly above or below a part of the main row. The gains that go into the same sum, or that have the same function, are all in one column. Transfer functions that are above each other are in one column too: put the block of a feedback row in the column of a block of the main row, not in the column of a gain next to it. The gains of parallel branches are all on one row.
 - A feedback wire has two bends at most: one below or above its tap, and one below or above its sum.
 - An example of the lists and the places, with the wires:
 ${BLOCK_DIAGRAM_EXAMPLE}
