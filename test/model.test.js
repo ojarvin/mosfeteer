@@ -3589,3 +3589,12 @@ test('a port moved onto the free end of a named wire keeps its name, and a reope
   assert.equal(reopened.netOfTerminal('R1.b').name, 'CLK');
   assert.ok(reopened.components.has('CLK'));
 });
+
+test('the port that stays on a net after a disconnect names the net, and a reopened design has the same port', () => {
+  for (const command of ['disconnect VO2.p', 'net N1 drop VO2.p']) {
+    const c = new Circuit();
+    for (const line of ['add output VO1 --at 800 0', 'add output VO2 --at 800 400', 'add resistor R1 --at 0 0', 'connect VO2.p VO1.p R1.b', command]) runCommand(c, line);
+    assert.equal(c.netOfTerminal('VO1.p').name, 'V_{O1}', command);
+    assert.deepEqual([...Circuit.fromJSON(JSON.parse(JSON.stringify(c.toJSON()))).components.keys()], [...c.components.keys()], command);
+  }
+});

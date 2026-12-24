@@ -7960,6 +7960,8 @@ export class Circuit {
       if (net.terminals.length === 0 && (!net.preserveEmpty || !this._netHasGeometry(net))) {
         this.removeNet(net);
       }
+      // Of several ports, one can stay: it names the net, as after a removal.
+      else if (INTERFACE_PIN_TYPES.has(this.components.get(r.comp).type)) this._syncInterfacePinLabels(net, { enforceName: true });
       removed = net;
       break;
     }
