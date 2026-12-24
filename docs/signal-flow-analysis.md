@@ -664,7 +664,8 @@ logarithmically from a decade below its number to a decade above by default,
 the rest at their numbers (a coefficient linked to it follows it). Drawn in
 the complex plane, light to dark as the coefficient grows, with the unit
 circle (z, the view kept near it) or the jω axis (s) and the current poles
-as crosses; it names where the loop becomes stable or unstable.
+as crosses; it names where the loop becomes stable or unstable, found
+between the steps of the sweep by halves.
 
 Selecting several plots on the drawing and dragging one's handle resizes
 them all alike, each from its own corner; a plot below (or right of)
