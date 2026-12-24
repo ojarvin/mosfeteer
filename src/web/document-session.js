@@ -747,9 +747,10 @@ async function writeWindowState() {
   try {
     editor.syncGeneration += 1;
     const sent = JSON.parse(text);
-    // Never over a file changed after that: the windows' state waits for the
-    // reload or the next save (a refusal lands in the catch below).
-    const data = await persistence.save({ path }, sent, { overwrite: true, historyBase, baseRevision: editor.lastSeenRevision });
+    // Never over a file changed after that, and never in place of a deleted
+    // one: the windows' state waits for the reload or the next save (a refusal
+    // lands in the catch below).
+    const data = await persistence.save({ path }, sent, { overwrite: true, existing: true, historyBase, baseRevision: editor.lastSeenRevision });
     if (path !== editor.currentDocumentPath) return;
     adoptWrittenHistory(sent, data);
     editor.lastSavedSnapshot = text;
@@ -783,7 +784,7 @@ async function writeDiscardedWindowState() {
   }
   try {
     editor.syncGeneration += 1;
-    await persistence.save({ path }, saved, { overwrite: true, historyBase, baseRevision: editor.lastSeenRevision });
+    await persistence.save({ path }, saved, { overwrite: true, existing: true, historyBase, baseRevision: editor.lastSeenRevision });
   } catch { /* the windows' state is lost with the edits, or the file changed since */ } finally {
     editor.syncGeneration += 1;
   }

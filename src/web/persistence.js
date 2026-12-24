@@ -630,7 +630,7 @@ export function createBrowserPersistenceAdapter({
     }
   }
 
-  async function save(target = {}, state, { overwrite = false, force = false, savePoint = false, historyBase = null, baseRevision = null } = {}) {
+  async function save(target = {}, state, { overwrite = false, existing = false, force = false, savePoint = false, historyBase = null, baseRevision = null } = {}) {
     await ready;
     // The document remembers the names it was saved under (a link to a
     // former name can find it: core/workspace-check.js), and its save
@@ -643,6 +643,11 @@ export function createBrowserPersistenceAdapter({
     };
     const contentFor = (saved) => `${JSON.stringify(saved, null, 2)}\n`;
     let record = target.path ? recordFor(target.path) : null;
+    if (existing) {
+      if (!record?.handle) throw Object.assign(new Error('the document has no file'), { status: 404 });
+      await requireAccess(record, 'readwrite', true);
+      try { await record.handle.getFile(); } catch (error) { throw missingFile(error, `${record.name}.json`); }
+    }
     const name = validDocumentName(target.name || record?.name || documentNameFromFile({ name: browserName(target.path) })) || 'circuit';
     if (!record && writable() && (!target.dir || target.dir === folder.name)) {
       // A new document goes into the workspace folder, as in Node mode.
@@ -949,10 +954,11 @@ export function createPersistenceAdapter({ fetchImpl = globalThis.fetch, retry }
     /** `savePoint`: the editor's Save, kept in the save history; `historyBase`:
      *  the text the state's history was read against (core/save-history.js);
      *  `baseRevision`: the file's revision this window last saw -- a file
-     *  changed after that is refused (code `changed`) unless `force`. */
-    save: (target, state, { overwrite = false, savePoint = false, historyBase = null, baseRevision = null, force = false } = {}) => httpJson(fetchImpl, '/api/document', jsonBody('PUT', {
+     *  changed after that is refused (code `changed`) unless `force`;
+     *  `existing`: refused (status 404) when the file is gone. */
+    save: (target, state, { overwrite = false, existing = false, savePoint = false, historyBase = null, baseRevision = null, force = false } = {}) => httpJson(fetchImpl, '/api/document', jsonBody('PUT', {
       ...target, state, overwrite, ...(savePoint ? { savePoint: true } : {}), ...(typeof historyBase === 'string' ? { historyBase } : {}),
-      ...(typeof baseRevision === 'string' ? { baseRevision } : {}), ...(force ? { force: true } : {}),
+      ...(typeof baseRevision === 'string' ? { baseRevision } : {}), ...(force ? { force: true } : {}), ...(existing ? { existing: true } : {}),
     })),
     delete: (path) => httpJson(fetchImpl, `/api/document?${query({ path })}`, { method: 'DELETE' }),
     active: () => httpJson(fetchImpl, '/api/active'),

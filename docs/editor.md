@@ -16,7 +16,8 @@ while hidden. Save invalidates stale sync responses. A window saves over the
 version it is based on: every write of the open file sends that revision
 (`baseRevision`), and the server (or the browser-only adapter) refuses one
 over a file changed since with code `changed`. Save then asks before
-overwriting; the window-state writes skip. The draft keeps the revision too,
+overwriting; the window-state writes skip, also when the file is gone
+(`existing`), so they never bring a deleted design back. The draft keeps the revision too,
 so a file changed while the window was closed is found after a reload. A
 write of the window's own (a tag, a checkpoint, a rename) moves the base on
 only from that same version (`followOwnWrite`). The live sync leaves a newer file alone while the window has unsaved

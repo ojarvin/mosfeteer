@@ -4,12 +4,12 @@
 
 import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { start, sleep, stillDesk, browserSkip } from './harness.js';
 import { twoResistors } from './fixtures.js';
 
-const DESIGNS = ['switched', 'program', 'renamed', 'tagged', 'pinned', 'drafted', 'clean', 'system', 'part', 'slow', 'next', 'twice', 'typed'];
+const DESIGNS = ['switched', 'program', 'renamed', 'tagged', 'pinned', 'drafted', 'clean', 'system', 'part', 'slow', 'next', 'twice', 'typed', 'gone'];
 
 describe('a file newer than its window', { skip: browserSkip() }, () => {
   let h;
@@ -135,6 +135,30 @@ describe('a file newer than its window', { skip: browserSkip() }, () => {
     assert.equal(file('pinned').notes, 'Written outside');
     await saveAsks('pinned');
     await h.key('Y');
+  });
+
+  test('what the windows show does not bring back a file that was deleted', async () => {
+    // Deleted (or renamed) in another window or in a file manager.
+    await h.open('gone');
+    await synced();
+    const calculate = async (line) => {
+      await h.until(`!!document.querySelector('.calculator-window:not([hidden])')`);
+      await h.evaluate(`(() => { const field = document.querySelector('.calculator-line'); field.value = '${line}'; field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+    };
+    await h.key('E');
+    await calculate('6*7');
+    rmSync(pathOf('gone'));
+    await session('await m.saveWindowState();');
+    assert.equal(existsSync(pathOf('gone')), false, 'not as the window is hidden');
+    await h.evaluate(`window.__run('add resistor R9 --at 2400 0')`);
+    await session(`m.requestDocumentAction('Opening "next"', () => { window.__discarded = true; });`);
+    await h.evaluate(`document.querySelector('#switch-dialog button[value="discard"]').click()`);
+    await h.until('window.__discarded === true');
+    assert.equal(existsSync(pathOf('gone')), false, 'not as the changes are discarded');
+    // Save is the way to write it again.
+    await session('await m.saveCircuit();');
+    assert.equal(existsSync(pathOf('gone')), true);
+    await h.key('E');
   });
 
   test('a design renamed in the Atlas is relinked in the open design too, its other changes still unsaved', async () => {

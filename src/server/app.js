@@ -333,6 +333,8 @@ export async function startApp({
           throw httpError(`cannot save document: ${error.message}${hint}`);
         }
         const revision = await withLock(path, async () => {
+          // What the windows show does not bring a deleted file back.
+          if (body.existing === true && !await fileRevision(path)) throw httpError(`"${documentNameFromPath(path)}" was not found`, 404);
           // A window saves over the version it last saw. A file changed after that
           // (by a command, another window, a program) is not overwritten
           // unasked: the editor asks, then saves again with `force`.
