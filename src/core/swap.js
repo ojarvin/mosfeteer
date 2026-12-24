@@ -250,6 +250,8 @@ export function swapComponentType(circuit, refdes, type) {
   // A size stays with a transistor swapped for another, under its name
   // label's new slot unless it was moved; any other part drops it.
   if (!MOS_TYPES.has(type)) component.size = null;
+  // The value of a switch is its phase, which the value of another part is not.
+  if (switchState(component)) component.value = '';
   // So does a voltage source's waveform.
   if (!WAVEFORM_TYPES.has(type)) component.waveform = null;
   const sizeLabel = circuit.sizeLabelOf(component.refdes);

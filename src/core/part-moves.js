@@ -5,7 +5,10 @@
  * keyboard one reroute the same way.
  */
 
+import { samePoint } from './geometry.js';
 import { netTerminalPositionKey } from './model.js';
+import { setPinArrowhead } from './pin-arrowheads.js';
+import { netUnroutedPins } from './unrouted-pins.js';
 
 /** Ids of each net touching any of `refs`, in the parts' and their pins'
  *  order (reroutes run in it). Each pin's net comes from one pass over the
@@ -66,6 +69,21 @@ export function componentTerminalMoves(circuit, refs, before) {
   }));
 }
 
+/** A function that puts the turned parts `refs` and the wires back as they
+ *  are now, after a failed reroute returned them to their old places. */
+function retryPoint(circuit, refs) {
+  const edit = circuit._componentEdit;
+  const pending = new Set(edit?.pending);
+  const transforms = refs.map((refdes) => [refdes, { ...circuit.getComponent(refdes).transform }]);
+  const topology = circuit._snapshotNetTopology();
+  return () => {
+    circuit._restoreNetTopology(topology);
+    for (const [refdes, transform] of transforms) circuit.getComponent(refdes).transform = { ...transform };
+    circuit._componentEdit = edit && { ...edit, pending: new Set(pending) };
+    circuit.invalidateRoutingCache();
+  };
+}
+
 /**
  * Reroute each net touching `refs`. `moved` (refdes -> { dx, dy }) keeps
  * drawn shapes, slid or re-anchored; `fresh` lays a transformed part's nets
@@ -74,13 +92,58 @@ export function componentTerminalMoves(circuit, refs, before) {
  * pins instead. Returns the id of a net that cannot follow, else null.
  */
 export function rerouteTouchedNets(circuit, refs, moved, { fresh = false, beforeTerminals = null, terminalMoves = null } = {}) {
-  for (const id of netsTouching(circuit, refs)) {
+  const touched = netsTouching(circuit, refs);
+  const headed = [...touched].flatMap((id) => {
     const net = circuit.nets.get(id);
-    if (!net) continue;
-    const unchanged = fresh && beforeTerminals?.has(id)
-      && beforeTerminals.get(id) === netTerminalPositionKey(circuit, net);
-    const routeArg = unchanged ? null : terminalMoves || (fresh ? 'refresh' : moved);
-    if (circuit.rerouteNet(net, routeArg) === false) return id;
+    const points = circuit._arrowheadPoints(net);
+    return net.terminals.filter((pin) => points.some((point) => samePoint(point, circuit._pinBefore(pin, terminalMoves || moved || new Map())?.before)));
+  });
+  const isUnchanged = (net) => fresh && beforeTerminals?.has(net.id)
+    && beforeTerminals.get(net.id) === netTerminalPositionKey(circuit, net);
+  const reroute = (id, turned) => {
+    const net = circuit.nets.get(id);
+    return !net || circuit.rerouteNet(net, isUnchanged(net) ? null : turned) !== false;
+  };
+  const addArrowheads = (net) => {
+    const unrouted = netUnroutedPins(circuit, net);
+    const has = (pins, { comp, term }) => pins.some((pin) => pin.comp === comp && pin.term === term);
+    for (const pin of headed) if (has(net.terminals, pin) && !has(unrouted, pin)) setPinArrowhead(circuit, pin);
+  };
+  // The old wire of one net can be in the way of the next net. A net of a
+  // turned part that finds no route then goes after the others.
+  const again = terminalMoves && touched.size > 1 ? retryPoint(circuit, refs) : null;
+  const order = [...touched];
+  const late = new Set();
+  for (let i = 0; i < order.length; i++) {
+    if (reroute(order[i], terminalMoves || (fresh ? 'refresh' : moved))) continue;
+    const [stuck] = order.splice(i, 1);
+    if (!again || (late.has(stuck) && [...touched].some((id) => circuit.nets.get(id)?.allowDiagonal))) return stuck;
+    order.push(stuck);
+    again();
+    i = -1;
+    if (!late.has(stuck)) {
+      late.add(stuck);
+      continue;
+    }
+    // The nets are in the way of each other: all get a new layout, with none
+    // of their old wires.
+    const nets = order.map((id) => circuit.nets.get(id)).filter((net) => net && !isUnchanged(net));
+    for (const net of nets) Object.assign(net, { branches: null, route: null, junctions: [], wireStyles: {} });
+    circuit.invalidateRoutingCache();
+    const none = order.find((id) => !reroute(id, 'refresh'));
+    if (none) return none;
+    nets.forEach(addArrowheads);
+    break;
+  }
+  // Now that the wires are at their new places, a pin with no wire can have
+  // room.
+  if (touched.size > 1) {
+    for (const id of touched) {
+      const net = circuit.nets.get(id);
+      if (!net || !netUnroutedPins(circuit, net).length) continue;
+      circuit.rerouteNet(net, 'refresh');
+      addArrowheads(net);
+    }
   }
   return null;
 }

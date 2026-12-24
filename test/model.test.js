@@ -4,6 +4,7 @@ import { Circuit, componentNameIdentity, NET_HIGHLIGHT_COLORS, referenceMarkerNa
 import { GRID, onGrid } from '../src/core/grid.js';
 import { segThroughInterior } from '../src/core/router.js';
 import { svgString } from '../src/core/render.js';
+import { runCommand } from '../src/core/commands.js';
 import { moveWireRun } from '../src/core/wireedit.js';
 
 test('parseTermRef parses REFDES.TERM and rejects malformed', () => {
@@ -3293,7 +3294,6 @@ test('moveDiagonalSegment is atomic when the moved diagonal would drill a compon
 });
 
 test('an unnamed reference marker on a differently named net is a rail conflict', async () => {
-  const { runCommand } = await import('../src/core/commands.js');
   const c = new Circuit();
   for (const line of ['add resistor R1 --at 0 0', 'add resistor R2 --at 400 0', 'connect R1.b R2.a --name OUT', 'add ground G1 --at 160 200', 'add supply P1 --at 800 -200', 'add resistor R3 --at 800 0']) runCommand(c, line);
   assert.deepEqual(referenceMarkerNameConflicts(c), []);
@@ -3335,7 +3335,6 @@ test('net highlights offer sixteen distinct palette colors, far apart in turn', 
 });
 
 test('net highlights color whole electrical groups with unique cycling colors', async () => {
-  const { runCommand } = await import('../src/core/commands.js');
   const c = new Circuit();
   for (const line of [
     'add resistor R1 --at 0 0', 'add resistor R2 --at 400 0', 'add resistor R3 --at 0 400', 'add resistor R4 --at 400 400',
@@ -3562,7 +3561,6 @@ test('a restyled label keeps its last measured box as the edge to hold, not the 
 
 
 test('inkRects is the ink piece by piece: one per part, label, and wire segment, and their union is inkBounds', async () => {
-  const { runCommand } = await import('../src/core/commands.js');
   const c = new Circuit();
   runCommand(c, 'add resistor R1 --at 0 0 --rot 90');
   runCommand(c, 'add resistor R2 --at 800 400 --rot 90');
@@ -3579,4 +3577,24 @@ test('inkRects is the ink piece by piece: one per part, label, and wire segment,
   // The empty corner between the two parts is in the bounds but in no piece.
   const corner = { x: 600, y: -40 };
   assert.ok(rects.every((r) => !(corner.x >= r.x && corner.x <= r.x + r.w && corner.y >= r.y && corner.y <= r.y + r.h)));
+});
+
+test('a port moved onto the free end of a named wire keeps its name, and a reopened design has the same port', () => {
+  const c = new Circuit();
+  for (const line of ['add output OUT --at 800 0', 'add resistor R1 --at 0 0', 'connect OUT.p R1.b', 'rm OUT',
+    'add input CLK --at 1200 400', 'add resistor R2 --at 1600 400', 'connect CLK.p R2.a', 'move CLK 800 0']) runCommand(c, line);
+  assert.equal(c.netOfTerminal('R1.b'), c.netOfTerminal('CLK.p'));
+  assert.equal(c.netOfTerminal('CLK.p').name, 'CLK');
+  const reopened = Circuit.fromJSON(JSON.parse(JSON.stringify(c.toJSON())));
+  assert.equal(reopened.netOfTerminal('R1.b').name, 'CLK');
+  assert.ok(reopened.components.has('CLK'));
+});
+
+test('the port that stays on a net after a disconnect names the net, and a reopened design has the same port', () => {
+  for (const command of ['disconnect VO2.p', 'net N1 drop VO2.p']) {
+    const c = new Circuit();
+    for (const line of ['add output VO1 --at 800 0', 'add output VO2 --at 800 400', 'add resistor R1 --at 0 0', 'connect VO2.p VO1.p R1.b', command]) runCommand(c, line);
+    assert.equal(c.netOfTerminal('VO1.p').name, 'V_{O1}', command);
+    assert.deepEqual([...Circuit.fromJSON(JSON.parse(JSON.stringify(c.toJSON()))).components.keys()], [...c.components.keys()], command);
+  }
 });

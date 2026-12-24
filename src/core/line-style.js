@@ -17,6 +17,11 @@ export function arrowheadEnds(value, fallback = 'none') {
   };
 }
 
+/** The arrowhead value with a head at the start, at the end, or at the two. */
+export function arrowheadOf(start, end) {
+  return start && end ? 'both' : start ? 'start' : end ? 'end' : 'none';
+}
+
 /**
  * Map one shared arrowhead choice onto the individual segments of a
  * polyline.  A bent route is still one drawable wire, so its heads belong at
@@ -58,7 +63,7 @@ export function polylineArrowheadValue(wireStyles = {}, branch = 0, points = [],
   if (!values.length) return normalizeArrowhead(inherited);
   const start = values.some((value) => arrowheadEnds(value).start);
   const end = values.some((value) => arrowheadEnds(value).end);
-  return start && end ? 'both' : start ? 'start' : end ? 'end' : 'none';
+  return arrowheadOf(start, end);
 }
 
 /** Return wireStyles with one shared arrowhead choice distributed across a

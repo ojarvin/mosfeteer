@@ -13,7 +13,7 @@ import { logicEquations, logicTable, signalFlowTable, smallSignalTable, switched
 import { addTable, writeMathFigure } from './math-figure.js';
 import { siResult } from './calculator.js';
 import { moveWireSegment } from './wire-move.js';
-import { Circuit, canonicalNetName, componentNameIdentity, isShapeKind, isSignalFlowComponent, muxInputCount, normalizeTags, parseTermRef, blockSpan, captionOverflow, transformComponentWorld } from './model.js';
+import { Circuit, canonicalNetName, componentNameIdentity, isShapeKind, isSignalFlowComponent, muxInputCount, normalizeTags, blockSpan, captionOverflow, transformComponentWorld } from './model.js';
 import { captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, rerouteTouchedNets, setPartValue } from './part-moves.js';
 import { TRANSFER_FUNCTION_ROLE, isTransferFunction } from './transfer-function.js';
 import { getSymbol, symbolTypeNames } from './components/index.js';
@@ -1733,10 +1733,10 @@ function dispatch(circuit, cmd, pos, flags, io) {
     return result(`fixed ${fixed} issue${fixed === 1 ? '' : 's'}; ${left} left for a decision`, { fixed, left }, fixed > 0);
   }
   if (cmd === 'rail') {
-    const ref = pos[0] && parseTermRef(pos[0]);
     const type = { gnd: 'ground', vss: 'ground', vdd: 'supply' }[String(pos[1]).toLowerCase()] || pos[1];
-    if (!ref || !PIN_RAIL_TYPES.includes(type)) throw new Error('usage: rail REF.TERM ground|supply|vcm');
-    const marker = addPinRail(circuit, { comp: ref.comp, term: ref.term }, type);
+    if (!pos[0] || !PIN_RAIL_TYPES.includes(type)) throw new Error('usage: rail REF.TERM ground|supply|vcm');
+    const ref = circuit.resolveTerm(pos[0]);
+    const marker = addPinRail(circuit, ref, type);
     return result(`${marker.refdes} (${type}) on ${ref.comp}.${ref.term}`, { refdes: marker.refdes }, true);
   }
   if (cmd === 'stubs' || cmd === 'stub') {
@@ -2637,18 +2637,14 @@ function netCommand(circuit, pos, result, flags = {}) {
     return result(`added ${pos[2]} to net ${net.id}`, net.toJSON(), true);
   }
   if (op === 'drop') {
-    for (let i = 0; i < net.terminals.length; i++) {
-      const t = net.terminals[i];
-      if (`${t.comp}.${t.term}` === pos[2]) {
-        net.terminals.splice(i, 1);
-        if (net.terminals.length === 0) circuit.removeNet(net);
-        else if (net.terminals.length > 1) routeNet(circuit, net);
-        circuit.syncJunctionSolders();
-        const remaining = circuit.nets.get(net.id);
-        return result(`dropped ${pos[2]} from net ${net.id}`, remaining?.toJSON() || null, true);
-      }
-    }
-    throw new Error(`net ${net.id} has no terminal ${pos[2]}. Its terminals are ${net.terminals.map((t) => `${t.comp}.${t.term}`).join(', ')}.`);
+    const pin = circuit.resolveTerm(pos[2]);
+    if (circuit.netOfTerminal(pin) !== net) throw new Error(`net ${net.id} has no terminal ${pos[2]}. Its terminals are ${net.terminals.map((t) => `${t.comp}.${t.term}`).join(', ')}.`);
+    circuit.disconnect(pin);
+    if (!net.terminals.length && circuit.nets.has(net.id)) circuit.removeNet(net);
+    else if (net.terminals.length > 1) routeNet(circuit, net);
+    circuit.syncJunctionSolders();
+    const remaining = circuit.nets.get(net.id);
+    return result(`dropped ${pos[2]} from net ${net.id}`, remaining?.toJSON() || null, true);
   }
   if (op === 'name') {
     circuit.renameNet(net, pos.slice(2).join(' '));

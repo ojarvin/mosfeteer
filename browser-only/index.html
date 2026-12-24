@@ -21,16 +21,16 @@
   </div>
 
   <header class="toolbar">
-    <div class="toolbar-cluster document-cluster" role="group" aria-label="Document">
+    <div class="toolbar-cluster document-cluster" role="group" aria-label="Design">
       <button type="button" id="app-mark" class="app-mark app-mark-button" aria-label="Atlas: all designs in the workspace" aria-keyshortcuts="Shift+Backspace" title="Atlas (Shift+Backspace)"><svg class="app-mark-art" viewBox="20 20 216 216" aria-hidden="true" focusable="false"><g transform="translate(128 128) rotate(-45) scale(.8) translate(-12 0)"><path d="M -56 -7.15 L 150 -5.53 L 184 0 L 150 5.53 L -56 7.15 Z" fill="var(--logo-blade)"/><path d="M -56 -7.15 L 150 -5.53 L 184 0 L -56 0 Z" fill="var(--logo-sheen)"/><path d="M -128 0 L -76.88 0 M -56.98 -27.91 L 0 -27.91 L 0 -80 M -56.98 27.91 L 0 27.91 L 0 80" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M -87.21 -38.37 H -75.58 V 38.37 H -87.21 Z M -66.28 -50 H -54.64 V 50 H -66.28 Z M 0 27.91 L -34.88 11.63 L -34.88 44.19 Z" fill="currentColor"/><circle cx="-138" cy="0" r="10" fill="none" stroke="currentColor" stroke-width="8"/></g></svg></button>
       <!-- The Atlas's own (atlas-only) take the editor's places when it is open. -->
       <span id="atlas-title" class="atlas-only atlas-title">Workspace</span>
       <div class="circuit-picker editor-only" title="">
         <nav id="hierarchy-trail" class="hierarchy-trail" aria-label="Designs this one was opened from" hidden></nav>
-        <input id="circuit-name" type="text" placeholder="Untitled" autocomplete="off" spellcheck="false" aria-label="Document name" title="Design name" />
+        <input id="circuit-name" type="text" placeholder="Untitled" autocomplete="off" spellcheck="false" aria-label="Design name" title="Design name" />
         <span id="dirty-dot" class="dirty-dot" role="img" aria-label="Unsaved changes" title="Unsaved changes" hidden></span>
-        <select id="circuit-select" aria-label="Open a document" title="Open a document">
-          <option value="">Open document…</option>
+        <select id="circuit-select" aria-label="Open a design" title="Open a design">
+          <option value="">Open design…</option>
         </select>
       </div>
       <!-- The document's tags, by its name: the Atlas finds designs by them. -->
@@ -38,7 +38,7 @@
         <button id="btn-tags" type="button" class="tags-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="tags-pop" title="Tags">#</button>
         <div id="tags-pop" class="toolbar-menu tags-menu" role="dialog" aria-label="Tags" hidden>
           <label for="panel-tags" class="toolbar-menu-heading">Tags</label>
-          <input id="panel-tags" type="text" placeholder="ota bias …" aria-label="The tags of this document, with spaces between them" autocomplete="off" spellcheck="false" />
+          <input id="panel-tags" type="text" placeholder="ota bias …" aria-label="The tags of this design, with spaces between them" autocomplete="off" spellcheck="false" />
           <p class="toolbar-menu-note">Put spaces between the tags. Search for #tag to find them in the Atlas.</p>
         </div>
       </div>
@@ -62,8 +62,8 @@
         <div id="atlas-list-panel" class="toolbar-menu atlas-list-panel" role="dialog" aria-label="Designs" hidden></div>
       </div>
       <div class="toolbar-popover editor-only">
-        <button id="btn-document-menu" class="icon-button" data-icon="more" aria-haspopup="menu" aria-expanded="false" aria-controls="document-menu" aria-label="More document actions" title="More">More</button>
-        <div id="document-menu" class="toolbar-menu" role="menu" aria-label="More document actions" hidden>
+        <button id="btn-document-menu" class="icon-button" data-icon="more" aria-haspopup="menu" aria-expanded="false" aria-controls="document-menu" aria-label="More design actions" title="More">More</button>
+        <div id="document-menu" class="toolbar-menu" role="menu" aria-label="More design actions" hidden>
           <button type="button" role="menuitem" class="compact-only" data-icon="file-plus" data-proxy-for="btn-new-document">New design</button>
           <button type="button" role="menuitem" class="compact-only" data-icon="save" data-proxy-for="btn-save">Save</button>
           <button type="button" role="menuitemcheckbox" aria-checked="false" class="compact-only" data-icon="sidebar" data-proxy-for="btn-side-panel">Parts and nets</button>
@@ -103,7 +103,7 @@
           <button data-group="windows" id="btn-timing-diagram" type="button" role="menuitemcheckbox" aria-checked="false" data-icon="timing">Timing diagram <kbd>Shift+K</kbd></button>
           <button data-group="windows" id="btn-present" type="button" role="menuitem" data-icon="play">Present <kbd>Shift+F5</kbd></button>
           <span class="toolbar-menu-separator" role="separator"></span>
-          <button id="btn-delete-circuit" type="button" role="menuitem" data-icon="trash" class="danger-action" disabled>Delete document…</button>
+          <button id="btn-delete-circuit" type="button" role="menuitem" data-icon="trash" class="danger-action" disabled>Delete design…</button>
         </div>
       </div>
     </div>
@@ -189,7 +189,7 @@
 
   <dialog id="delete-dialog" class="confirm-dialog" aria-labelledby="delete-dialog-title">
     <form method="dialog">
-      <h2 id="delete-dialog-title">Delete document file?</h2>
+      <h2 id="delete-dialog-title">Delete design file?</h2>
       <p id="delete-dialog-message"></p>
       <div class="dialog-actions">
         <button value="cancel" data-icon="x-circle">Cancel</button>
@@ -237,7 +237,7 @@
   <dialog id="export-dialog" class="confirm-dialog export-dialog" aria-labelledby="export-dialog-title">
     <form id="export-form">
       <div class="export-dialog-head">
-        <h2 id="export-dialog-title">Export document</h2>
+        <h2 id="export-dialog-title">Export design</h2>
         <button type="button" id="export-help" class="floating-window-help" aria-label="Help" title="Help">?</button>
       </div>
       <fieldset class="export-location">
@@ -332,7 +332,7 @@
         </div>
       </section>
       <section id="help-panel-tutorial" class="help-panel help-panel-text" role="tabpanel" data-help-panel="tutorial" hidden>
-        <p class="help-panel-lead">Each tutorial opens a new document. A card shows the steps. You can close the card at any time. The drawing stays.</p>
+        <p class="help-panel-lead">Each tutorial opens a new design. A card shows the steps. You can close the card at any time. The drawing stays.</p>
         <!-- One entry per tutorial (src/web/tutorial.js), built by help.js. -->
         <div id="help-tutorials" class="help-tutorials"></div>
       </section>
@@ -436,11 +436,11 @@
         <div class="empty-state-head"><span class="app-mark empty-state-mark" aria-hidden="true"><svg class="app-mark-art" viewBox="20 20 216 216" aria-hidden="true" focusable="false"><g transform="translate(128 128) rotate(-45) scale(.8) translate(-12 0)"><path d="M -56 -7.15 L 150 -5.53 L 184 0 L 150 5.53 L -56 7.15 Z" fill="var(--logo-blade)"/><path d="M -56 -7.15 L 150 -5.53 L 184 0 L -56 0 Z" fill="var(--logo-sheen)"/><path d="M -128 0 L -76.88 0 M -56.98 -27.91 L 0 -27.91 L 0 -80 M -56.98 27.91 L 0 27.91 L 0 80" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M -87.21 -38.37 H -75.58 V 38.37 H -87.21 Z M -66.28 -50 H -54.64 V 50 H -66.28 Z M 0 27.91 L -34.88 11.63 L -34.88 44.19 Z" fill="currentColor"/><circle cx="-138" cy="0" r="10" fill="none" stroke="currentColor" stroke-width="8"/></g></svg></span><div class="empty-state-title">Empty schematic</div></div>
         <button type="button" data-empty-action="place"><kbd>i</kbd><span class="empty-state-text">Insert a component</span></button>
         <button type="button" data-empty-action="wire"><kbd>w</kbd><span class="empty-state-text">Draw a wire</span></button>
-        <button type="button" data-empty-action="open"><kbd>Ctrl/Cmd+O</kbd><span class="empty-state-text">Open a document</span></button>
+        <button type="button" data-empty-action="open"><kbd>Ctrl/Cmd+O</kbd><span class="empty-state-text">Open a design</span></button>
         <button type="button" data-empty-action="learn"><kbd>?</kbd><span class="empty-state-text">Learn: a 5-minute tutorial, keys, symbols</span></button>
         <div class="empty-state-recent" hidden></div>
       </div>
-      <div class="canvas" id="canvas" tabindex="0" role="application" aria-label="Editor canvas. Press Tab to focus objects. Press Enter or Space to select the focused object. Press the arrow keys to move the selection."></div>
+      <div class="canvas" id="canvas" tabindex="0" role="application" aria-label="Drawing. Press the arrow keys to move the cursor. Press Enter to select the object at the cursor. Then press Tab to select the next object, or the arrow keys to move the selection."></div>
       <div id="component-context-menu" class="component-context-menu" hidden role="menu" aria-label="Context actions"></div>
       <!-- The Sketch tool's bar (sketch-ui.js): shown when the tool is armed. -->
       <div id="sketch-bar" class="sketch-bar glass" data-editor-edge="top" role="toolbar" aria-label="Sketch" hidden>
@@ -811,6 +811,6 @@
   <!-- Modules split out of main.js import it as ./main.js, so the page must
        load it by that exact URL (a query string loads a second copy). -->
   <script src="fonts.js?v=22434f9f5153"></script>
-  <script src="browser-only.js?v=f1de212f3c31"></script>
+  <script src="browser-only.js?v=a6442ec06abc"></script>
 </body>
 </html>

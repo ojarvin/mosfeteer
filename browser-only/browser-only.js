@@ -18827,7 +18827,7 @@ const reroutedFresh = (net) => {
 keepPlaces();
 if (circuit.rerouteNet(net, 'refresh') === false || !circuit._pathsConnectedToTerminals(net)) {
 keepPlaces();
-throw new Error(`unable to route ${net.name || net.id} to the arranged parts`);
+throw new Error(`there is no clear route for net ${net.name || net.id} to the arranged parts`);
 }
 };
 const followMove = (net) => {
@@ -20940,9 +20940,8 @@ return textFingerprint(JSON.stringify({ components, nets, labels }));
 }
 const point = (p) => `(${p.x},${p.y})`;
 function symbolLines() {
-const scratch = new Circuit();
 return symbolTypeNames.filter((type) => type !== 'solder').map((type) => {
-const part = scratch.addComponent(type, { x: 0, y: 0 });
+const part = new Circuit().addComponent(type, { x: 0, y: 0 });
 const box = part.bboxWorld();
 const pins = part.worldTerminals().map((pin) => `${pin.name}${point(pin)}`).join(' ');
 return `- ${type} (${getSymbol(type).description}): pins ${pins}; body ${point(box)} to ${point({ x: box.x + box.w, y: box.y + box.h })}`;
@@ -21210,7 +21209,7 @@ let logicEquations, logicTable, signalFlowTable, smallSignalTable, switchedCapTa
 let addTable, writeMathFigure; __bind(() => { ({ addTable, writeMathFigure } = __require("src/core/math-figure.js")); });
 let siResult; __bind(() => { ({ siResult } = __require("src/core/calculator.js")); });
 let moveWireSegment; __bind(() => { ({ moveWireSegment } = __require("src/core/wire-move.js")); });
-let Circuit, canonicalNetName, componentNameIdentity, isShapeKind, isSignalFlowComponent, muxInputCount, normalizeTags, parseTermRef, blockSpan, captionOverflow, transformComponentWorld; __bind(() => { ({ Circuit, canonicalNetName, componentNameIdentity, isShapeKind, isSignalFlowComponent, muxInputCount, normalizeTags, parseTermRef, blockSpan, captionOverflow, transformComponentWorld } = __require("src/core/model.js")); });
+let Circuit, canonicalNetName, componentNameIdentity, isShapeKind, isSignalFlowComponent, muxInputCount, normalizeTags, blockSpan, captionOverflow, transformComponentWorld; __bind(() => { ({ Circuit, canonicalNetName, componentNameIdentity, isShapeKind, isSignalFlowComponent, muxInputCount, normalizeTags, blockSpan, captionOverflow, transformComponentWorld } = __require("src/core/model.js")); });
 let captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, rerouteTouchedNets, setPartValue; __bind(() => { ({ captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, rerouteTouchedNets, setPartValue } = __require("src/core/part-moves.js")); });
 let TRANSFER_FUNCTION_ROLE, isTransferFunction; __bind(() => { ({ TRANSFER_FUNCTION_ROLE, isTransferFunction } = __require("src/core/transfer-function.js")); });
 let getSymbol, symbolTypeNames; __bind(() => { ({ getSymbol, symbolTypeNames } = __require("src/core/components/index.js")); });
@@ -21253,10 +21252,10 @@ let MAX_NOTES, embedText, figureKey, normalizeNotes, notesMarkdown; __bind(() =>
 let checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry; __bind(() => { ({ checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry } = __require("src/core/save-history.js")); });
 let numberText, siText; __bind(() => { ({ numberText, siText } = __require("src/core/number-text.js")); });
 function routeNet(circuit, net) {
-if (circuit.rerouteNet(net, 'refresh') === false) throw new Error('unable to route wire safely');
+if (circuit.rerouteNet(net, 'refresh') === false) throw new Error('there is no clear route for the wire. Move a part to make room.');
 }
 function rerouteNetsFor(circuit, refs, moved, options = {}) {
-if (rerouteTouchedNets(circuit, refs, moved, options) !== null) throw new Error('unable to route wire safely');
+if (rerouteTouchedNets(circuit, refs, moved, options) !== null) throw new Error('there is no clear route for the wire. Move a part to make room.');
 }
 const FLAG_ARITY = {
 caption: 1, missing: 0,
@@ -21384,7 +21383,7 @@ const arity = FLAG_ARITY[key];
 if (arity === undefined) throw new Error(`unknown flag --${key}`);
 flags[key] = arity === 0 ? true : [];
 for (let k = 0; k < arity; k++) {
-if (i + 1 >= args.length) throw new Error(`--${key} expects ${arity} value(s)`);
+if (i + 1 >= args.length) throw new Error(`--${key} takes ${arity} value${arity === 1 ? '' : 's'}`);
 flags[key].push(args[++i]);
 }
 } else {
@@ -21403,17 +21402,17 @@ const p = c.terminalWorld(term);
 return `${comp}.${term}${pp(p.x, p.y)}`;
 }
 const ISSUE_HINTS = {
-'unconnected-terminal': 'Connect this terminal with Wire/connect, or deliberately remove the unused component.',
+'unconnected-terminal': 'Connect this terminal, or delete the part if the circuit does not use it.',
 'unrouted-pin': 'Move a part to make room, and then reroute the net. The pin is connected, but no wire shows it.',
-'component-overlap': 'Move one component at least one grid cell clear of the other component body.',
-'label-component-overlap': 'Move the label into open space; keep its anchor attached if it is an electrical net label.',
-'label-overlap': 'Separate the labels or adjust their alignment so their text does not overlap.',
-'wire-through-body': 'Reroute the net around the component body; only a shared MOS gate bus can use the documented exception.',
-'managed-diagonal': 'Redraw this net with F3 set to orthogonal; keep diagonal geometry for deliberately drawn diagonals.',
+'component-overlap': 'Move one of the parts until there is an empty grid cell between their bodies.',
+'label-component-overlap': 'Move the label into open space. A net label must stay on its wire.',
+'label-overlap': 'Move one of the labels, or change its alignment.',
+'wire-through-body': 'Draw the wire around the body of the part. Only a straight wire that joins the gates of transistors can go through their bodies.',
+'managed-diagonal': 'Draw this wire again with the orthogonal route (F3 changes the route).',
 'grid-violation': `Move or edit the object onto the ${GRID}-unit grid.`,
-'cross-net-overlap': 'Choose one physical net and move the other collinear span; crossings can cross transversely but must not overlap.',
+'cross-net-overlap': 'Move the wire of one of the nets. Wires of two nets can cross, but they must not run on the same line.',
 'caption-overflow': 'Make the block larger (resize), or make its caption shorter or divide it into two lines.',
-'malformed-net-label': 'Retarget the label to a drawable point on a named physical net, or convert it to a free annotation.',
+'malformed-net-label': 'Move the label to a wire of a named net, or change it to free text.',
 };
 function routeExplanation(circuit, refs) {
 if (refs.length !== 2) throw new Error('usage: explain connect REF.TERM REF.TERM');
@@ -21456,7 +21455,7 @@ byKind.get(issue.kind).push(issue);
 const groups = [...byKind].map(([kind, issues]) => ({
 kind,
 count: issues.length,
-hint: ISSUE_HINTS[kind] || 'Inspect the referenced objects and make the smallest safe edit.',
+hint: ISSUE_HINTS[kind] || 'Look at the listed objects, and make the smallest change that corrects the problem.',
 issues: issues.map(({ kind: ignored, severity: ignoredSeverity, ...issue }) => issue),
 }));
 return {
@@ -21478,7 +21477,7 @@ const dangling = [];
 const issues = [];
 const terminalRefsByPoint = new Map();
 const addIssue = (kind, message, details = {}) => {
-issues.push({ kind, severity: 'error', message, hint: ISSUE_HINTS[kind] || 'Inspect the referenced objects and make the smallest safe edit.', ...details });
+issues.push({ kind, severity: 'error', message, hint: ISSUE_HINTS[kind] || 'Look at the listed objects, and make the smallest change that corrects the problem.', ...details });
 };
 const pointCopy = (p) => ({ x: p.x, y: p.y });
 const refsAt = (p) => terminalRefsByPoint.get(`${p.x},${p.y}`) || [];
@@ -21704,7 +21703,7 @@ return [
 '                                  types: ' + symbolTypeNames.join(' '),
 `  move <refdes> <X> <Y>          - Move a part. The position snaps to the ${GRID}-unit grid.`,
 '  rotate <refdes> [deg=90]       - Turn a part by a multiple of 90 degrees.',
-'  mirror <refdes> <x|y>          - Mirror a part along an axis.',
+'  mirror <refdes> <x|y>          - Mirror a part. x swaps left and right. y swaps top and bottom.',
 '  value <refdes> [V] [--label beside|replace|hide] - Set the value of a passive part or a source, for example 10k or 1.5n.',
 '                                   --label beside shows the value below the name (C_1 = 1.5 nF). replace shows it instead of the name.',
 '                                   hide (the default) does not show it.',
@@ -21744,7 +21743,7 @@ return [
 '  cross A1 A2 B1 B2             - Draw two protected diagonal routes for a cross-coupled pair.',
 '  disconnect REF.TERM            - Disconnect one terminal from its net.',
 '  swap <refdes> [type]           - Change the type of a part and keep its wires. Without a type, the command lists the types.',
-'  tag [list] | tag add|rm|set NAME ... - Show or change the tags of the document. In the Atlas, #NAME finds the tags.',
+'  tag [list] | tag add|rm|set NAME ... - Show or change the tags of the design. In the Atlas, #NAME finds the tags.',
 '  notes | notes set TEXT | notes append [TEXT] | notes clear - Show or change the notes of the design (Markdown with $math$).',
 '                                   @M1 or @V_{out} refers to a part or a net. @M1.W shows a size (size, W, L, m), @R1.value a value. [[design]] is a link to a different design.',
 '                                   ![[circuit]] adds a figure to the report. [^https://...|title] is a citation.',
@@ -22353,7 +22352,7 @@ x = b.w > 0 || b.h > 0 ? ceilGrid(b.x + b.w) + GRID : 0;
 y = b.w > 0 || b.h > 0 ? snap(b.y) : 0;
 }
 const rotation = flags.rot ? Number(flags.rot[0]) : 0;
-if (!Number.isFinite(rotation)) throw new Error('--rot expects a number of degrees');
+if (!Number.isFinite(rotation)) throw new Error('--rot takes a multiple of 90 degrees');
 if (flags.size && type !== 'block') throw new Error(`--size is for a block, not ${type}. For a transistor, use size.`);
 const size = flags.size && blockSizeOf(flags.size);
 const c = circuit.addComponent(type, {
@@ -22411,7 +22410,7 @@ return result(`rotated ${c.refdes} to ${c.transform.rotation}°`, { refdes: c.re
 if (cmd === 'mirror') {
 const c = circuit.getComponent(pos[0]);
 const axis = (pos[1] || 'x').toLowerCase();
-if (axis !== 'x' && axis !== 'y') throw new Error('mirror axis must be x or y');
+if (axis !== 'x' && axis !== 'y') throw new Error('usage: mirror <refdes> <x|y> (x swaps left and right, y swaps top and bottom)');
 const beforeComponents = captureComponentTerminalPositions(circuit, [c.refdes]);
 const beforeTerminals = captureNetTerminalPositions(circuit, [c.refdes]);
 const operation = axis === 'x' ? 'mirrorX' : 'mirrorY';
@@ -22619,7 +22618,7 @@ let paths;
 try {
 paths = balancedCrossCoupling([points[0], points[1]], [points[2], points[3]]);
 } catch (err) {
-throw new Error(`invalid cross-coupling endpoints: ${err.message}`);
+throw new Error(`cannot cross-couple these terminals: ${err.message}`);
 }
 const pairNets = [
 [circuit.netOfTerminal(refs[0]), circuit.netOfTerminal(refs[1])],
@@ -22640,7 +22639,7 @@ const idempotent = pairNets[0][0] && pairNets[0][0] === pairNets[0][1] &&
 pairNets[1][0] && pairNets[1][0] === pairNets[1][1] && pairNets[0][0] !== pairNets[1][0] &&
 samePath(pairNets[0][0], paths[0], refs[0], refs[1]) &&
 samePath(pairNets[1][0], paths[1], refs[2], refs[3]);
-if (!idempotent) throw new Error('cross-coupling endpoints already belong to a net');
+if (!idempotent) throw new Error('cross draws new nets, but a terminal in the list is already on a net. Disconnect it first.');
 return result(`cross ${pos.join(' ')} already exists (${pairNets[0][0].id}, ${pairNets[1][0].id})`, {
 nets: [pairNets[0][0].toJSON(), pairNets[1][0].toJSON()],
 }, false);
@@ -22804,10 +22803,10 @@ const left = evaluate(circuit).issues.length;
 return result(`fixed ${fixed} issue${fixed === 1 ? '' : 's'}; ${left} left for a decision`, { fixed, left }, fixed > 0);
 }
 if (cmd === 'rail') {
-const ref = pos[0] && parseTermRef(pos[0]);
 const type = { gnd: 'ground', vss: 'ground', vdd: 'supply' }[String(pos[1]).toLowerCase()] || pos[1];
-if (!ref || !PIN_RAIL_TYPES.includes(type)) throw new Error('usage: rail REF.TERM ground|supply|vcm');
-const marker = addPinRail(circuit, { comp: ref.comp, term: ref.term }, type);
+if (!pos[0] || !PIN_RAIL_TYPES.includes(type)) throw new Error('usage: rail REF.TERM ground|supply|vcm');
+const ref = circuit.resolveTerm(pos[0]);
+const marker = addPinRail(circuit, ref, type);
 return result(`${marker.refdes} (${type}) on ${ref.comp}.${ref.term}`, { refdes: marker.refdes }, true);
 }
 if (cmd === 'stubs' || cmd === 'stub') {
@@ -23316,7 +23315,7 @@ return result(state === 'on' ? `${box.id}: traces in their colors` : `${box.id}:
 if (op === 'dataplot') {
 const file = pos[1];
 if (!file || pos.length !== 2) throw new Error('usage: annotation dataplot FILE [--x COL,COL|row] [--y COL,COL] [--skip N] [--every N] [--sep tab|semicolon|comma|space] [--decimal point|comma] [--no-header] [--xscale log|linear] [--yscale log|linear] [--at X Y | --into PLOT [--hz] [--ratio]]');
-if (!io?.readDataFile) throw new Error('dataplot reads a file: use the CLI, or Insert → Data plot… in the editor');
+if (!io?.readDataFile) throw new Error('dataplot reads a file: use the CLI, or More → Data plot… in the editor');
 const separators = { tab: '\t', semicolon: ';', comma: ',', space: ' ' };
 const decimals = { point: '.', comma: ',' };
 const one = (name) => flags[name]?.[0];
@@ -23513,7 +23512,7 @@ circuit.invalidateRoutingCache();
 const changed = JSON.stringify(label.points) !== before;
 return result(label.isBent() ? `${label.id}: bent through ${label.points[1].x},${label.points[1].y}` : `${label.id}: straight`, label.toJSON(), changed);
 }
-throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|plotpane|plotswap|plotshare|plotexpr|shape|stack|list ...');
+throw new Error('usage: annotation list|add|rename|move|align|rm|join|vertex-rm|bend|shape|stack|dataplot|plotexpr|plotcsv|plotcolors|plotaxis|plotview|plottrace|plotpane|plotswap|plotshare ...');
 }
 function beatIndex(circuit, value) {
 const n = Number(value);
@@ -23623,18 +23622,14 @@ routeNet(circuit, net);
 return result(`added ${pos[2]} to net ${net.id}`, net.toJSON(), true);
 }
 if (op === 'drop') {
-for (let i = 0; i < net.terminals.length; i++) {
-const t = net.terminals[i];
-if (`${t.comp}.${t.term}` === pos[2]) {
-net.terminals.splice(i, 1);
-if (net.terminals.length === 0) circuit.removeNet(net);
+const pin = circuit.resolveTerm(pos[2]);
+if (circuit.netOfTerminal(pin) !== net) throw new Error(`net ${net.id} has no terminal ${pos[2]}. Its terminals are ${net.terminals.map((t) => `${t.comp}.${t.term}`).join(', ')}.`);
+circuit.disconnect(pin);
+if (!net.terminals.length && circuit.nets.has(net.id)) circuit.removeNet(net);
 else if (net.terminals.length > 1) routeNet(circuit, net);
 circuit.syncJunctionSolders();
 const remaining = circuit.nets.get(net.id);
 return result(`dropped ${pos[2]} from net ${net.id}`, remaining?.toJSON() || null, true);
-}
-}
-throw new Error(`terminal ${pos[2]} not in net ${net.id}`);
 }
 if (op === 'name') {
 circuit.renameNet(net, pos.slice(2).join(' '));
@@ -23676,7 +23671,7 @@ if (op === 'rm') {
 circuit.removeNet(net);
 return result(`removed net ${net.id}`, null, true);
 }
-throw new Error('usage: net <id> add|drop|name|label|bitcount|fan|rm|segment-rm');
+throw new Error('usage: net <id> add|drop|name|label|bitcount|busslash|fan|segment-move|segment-rm|rm ...');
 }
 };
 
@@ -27734,6 +27729,7 @@ __modules["src/core/line-style.js"] = function (__require, __exports) {
 __exports.normalizeArrowhead = normalizeArrowhead;
 __exports.defaultArrowhead = defaultArrowhead;
 __exports.arrowheadEnds = arrowheadEnds;
+__exports.arrowheadOf = arrowheadOf;
 __exports.polylineArrowheadValues = polylineArrowheadValues;
 __exports.polylineArrowheadValue = polylineArrowheadValue;
 __exports.polylineArrowheadStyles = polylineArrowheadStyles;
@@ -27756,6 +27752,9 @@ return {
 start: normalized === 'start' || normalized === 'both',
 end: normalized === 'end' || normalized === 'both',
 };
+}
+function arrowheadOf(start, end) {
+return start && end ? 'both' : start ? 'start' : end ? 'end' : 'none';
 }
 function polylineArrowheadValues(points = [], value = 'none') {
 const route = [];
@@ -27787,7 +27786,7 @@ if (value !== undefined) values.push(normalizeArrowhead(value));
 if (!values.length) return normalizeArrowhead(inherited);
 const start = values.some((value) => arrowheadEnds(value).start);
 const end = values.some((value) => arrowheadEnds(value).end);
-return start && end ? 'both' : start ? 'start' : end ? 'end' : 'none';
+return arrowheadOf(start, end);
 }
 function polylineArrowheadStyles(wireStyles = {}, branch = 0, points = [], value = 'none') {
 const next = { ...wireStyles };
@@ -28285,7 +28284,7 @@ let collapseCollinear; __bind(() => { ({ collapseCollinear } = __require("src/co
 let busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect; __bind(() => { ({ busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } = __require("src/core/bus.js")); });
 let DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth; __bind(() => { ({ DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth } = __require("src/core/style.js")); });
 let cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, validateWiring, wireSegments; __bind(() => { ({ cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, validateWiring, wireSegments } = __require("src/core/wiring.js")); });
-let bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry; __bind(() => { ({ bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } = __require("src/core/line-style.js")); });
+let arrowheadEnds, arrowheadOf, bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry; __bind(() => { ({ arrowheadEnds, arrowheadOf, bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } = __require("src/core/line-style.js")); });
 let SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey; __bind(() => { ({ SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } = __require("src/core/beats.js")); });
 let TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines; __bind(() => { ({ TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines } = __require("src/core/transfer-function.js")); });
 let normalizePartsTable, partsTableKey, partsTableLayout; __bind(() => { ({ normalizePartsTable, partsTableKey, partsTableLayout } = __require("src/core/parts-table.js")); });
@@ -28499,6 +28498,20 @@ if (c === ' ') return _UNIT * 0.5;
 if (_NARROW_SET.has(c)) return _UNIT * 0.5;
 if (_WIDE_SET.has(c) || (c >= 'A' && c <= 'Z')) return _UNIT * 1.1;
 return _UNIT;
+}
+function styleOfPiece(style, { a, b }, start, end) {
+if (style.arrowhead === undefined) return { ...style };
+const heads = arrowheadEnds(style.arrowhead);
+const headAt = (point) => (heads.start && samePoint(point, a)) || (heads.end && samePoint(point, b));
+return { ...style, arrowhead: arrowheadOf(headAt(start), headAt(end)) };
+}
+function sharedLength(a, b, c, d) {
+const [dx, dy] = [b.x - a.x, b.y - a.y];
+const length = Math.hypot(dx, dy);
+const off = (p) => dx * (p.y - a.y) - dy * (p.x - a.x);
+if (!length || off(c) || off(d)) return 0;
+const along = (p) => (dx * (p.x - a.x) + dy * (p.y - a.y)) / length;
+return Math.min(length, Math.max(along(c), along(d))) - Math.max(0, Math.min(along(c), along(d)));
 }
 function captionOverflow(component) {
 const text = String(component.value ?? '');
@@ -30216,7 +30229,7 @@ const offset = Math.max(0, Math.min(nextLength, snap(requested?.offset ?? item.o
 const key = `${side}:${offset}`;
 if (!valid.has(key) || used.has(key)) {
 const replacement = slots.find((candidate) => !used.has(`${candidate.side}:${candidate.offset}`));
-if (!replacement) throw new Error(`block ${this.refdes} resize creates coincident connected terminals`);
+if (!replacement) throw new Error(`${this.refdes} has too many connected pins for this size. Make it larger, or disconnect a pin.`);
 used.add(`${replacement.side}:${replacement.offset}`);
 keep.push({ ...item, side: replacement.side, offset: replacement.offset });
 } else {
@@ -30459,18 +30472,18 @@ if (!identity || typeof identity.netId !== 'string' || !Number.isInteger(identit
 !Number.isInteger(identity.segmentIndex) || !identity.point ||
 !Number.isFinite(identity.point.x) || !Number.isFinite(identity.point.y) ||
 identity.point.x !== snap(identity.point.x) || identity.point.y !== snap(identity.point.y)) {
-throw new Error('wire target identity is invalid');
+throw new Error('the wire that you selected as the target is not there now. Select it again.');
 }
 const targetNet = circuit.nets.get(identity.netId);
 const paths = targetNet?.paths() || [];
 const path = paths[identity.pathIndex];
 if (!path || identity.segmentIndex <= 0 || identity.segmentIndex >= path.length) {
-throw new Error('wire target identity is invalid');
+throw new Error('the wire that you selected as the target is not there now. Select it again.');
 }
 const targetPoint = { x: identity.point.x, y: identity.point.y };
 if (targetPoint.x !== P.x || targetPoint.y !== P.y ||
 !pointOnPath(targetPoint, [path[identity.segmentIndex - 1], path[identity.segmentIndex]])) {
-throw new Error('wire target identity does not match the selected point');
+throw new Error('the point is not on the wire that you selected as the target');
 }
 const first = path[0];
 const last = path[path.length - 1];
@@ -30708,7 +30721,7 @@ const current = normalizeComponentRefdes(refdes);
 const component = this.getComponent(current);
 const next = componentNameIdentity(newRefdes);
 if (!IDENTITY.test(next)) {
-throw new Error(`invalid refdes "${next}"`);
+throw new Error(`"${next}" is not a component name. Use a letter first, and then letters, digits, or _.`);
 }
 const interfacePin = INTERFACE_PIN_TYPES.has(component.type);
 const interfaceNet = interfacePin ? this.netOfTerminal({ comp: current, term: 'p' }) : null;
@@ -31287,7 +31300,7 @@ return move && (move.before.x !== move.after.x || move.before.y !== move.after.y
 const covered = () => net.paths().some((path) => path.some((p, i) => i > 0 && segThroughInterior(path[i - 1], p, body)));
 if (slid ? this.rerouteNet(net, moved) && !covered() : !covered()) continue;
 if (this.rerouteNet(net, 'refresh')) continue;
-throw new Error(`unable to route net ${id} after ${component.type} resize`);
+throw new Error(`there is no clear route for net ${id} at this size of ${component.refdes}. Move a part to make room.`);
 }
 this.connectCoincident(refdes);
 }
@@ -32238,7 +32251,7 @@ const env = this._netEnv(net.id);
 const anchors = net.anchorWorlds();
 let previousPaths = net.paths();
 if (moved === 'refresh') {
-return this._layoutNetFresh(net, env, previousPaths, { resync: false }) || this._rerouteFailure(net, moved);
+return this._layoutNetFresh(net, env, previousPaths, moved, { resync: false }) || this._rerouteFailure(net, moved);
 }
 if (moved instanceof Map && moved.size > 0 && net.terminals.length > 0) {
 let delta = null;
@@ -32287,7 +32300,7 @@ net.junctions = net.junctions.map((p) => ({
 x: p.x + delta.dx,
 y: p.y + delta.dy,
 }));
-return this._rerouted(net, previousPaths);
+return this._rerouted(net, previousPaths, moved);
 }
 }
 const pinsBefore = moved instanceof Map && moved.size > 0
@@ -32310,13 +32323,13 @@ for (const { from, to } of parted.values()) {
 for (const pin of to) rerouted.push(smartRoute(from, pin, { ...env, preferMidpoint: true }));
 }
 if (following.size && (rerouted.some((b) => !b) || hasPositiveBranchOverlap(rerouted, net.allowDiagonal)) &&
-this._layoutNetFresh(net, env, previousPaths)) return true;
+this._layoutNetFresh(net, env, previousPaths, moved)) return true;
 if (rerouted.some((b) => !b)) {
 return this._layoutTurned(net, env, previousPaths, moved, drawnJunctions) || this._rerouteFailure(net, moved);
 }
 net.branches = rerouted.map((p) => clonePath(p, net.allowDiagonal));
 net.route = net.branches[0] ? clonePath(net.branches[0], net.allowDiagonal) : null;
-if (moved && moved.size > 0) this._pruneDanglingBranches(net);
+if (moved && moved.size > 0) previousPaths = this._pruneDanglingBranches(net, previousPaths);
 if (parted.size && hasPositiveBranchOverlap(net.branches || [], net.allowDiagonal)) this._reduceNet(net);
 this._resyncJunctions(net);
 if (drawn && !this._pathsConnectedToTerminals(net)) {
@@ -32325,9 +32338,9 @@ net.route = clonePath(drawn.branches[0], net.allowDiagonal);
 net.junctions = drawn.junctions;
 net.wireStyles = drawn.wireStyles;
 if (this._splitBranchesAt(net, drawn.junctions)) return this.rerouteNet(net, moved);
-return this._layoutNetFresh(net, env, previousPaths) || this._rerouteFailure(net, moved);
+return this._layoutNetFresh(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
 }
-return this._rerouted(net, previousPaths);
+return this._rerouted(net, previousPaths, moved);
 }
 if (net.route && net.route.length >= 2) {
 const rerouted = this._reroutePolyline(net, net.route, moved, env);
@@ -32335,9 +32348,9 @@ if (!rerouted) {
 return this._layoutTurned(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
 }
 net.route = clonePath(rerouted, net.allowDiagonal);
-if (moved && moved.size > 0) this._pruneDanglingBranches(net);
+if (moved && moved.size > 0) previousPaths = this._pruneDanglingBranches(net, previousPaths);
 this._resyncJunctions(net);
-return this._rerouted(net, previousPaths);
+return this._rerouted(net, previousPaths, moved);
 }
 if (anchors.length < 2) {
 this._repairNetLabels(net);
@@ -32346,20 +32359,38 @@ return true;
 }
 const laidOut = this._layoutFresh(net, anchors, env);
 if (!laidOut) return this._rerouteFailure(net, moved);
-return this._rerouted(net, previousPaths);
+return this._rerouted(net, previousPaths, moved);
 }
-_rerouted(net, previousPaths) {
-this._reanchorWireArrowheads(net, previousPaths, net.paths());
+_rerouted(net, previousPaths, moved) {
+this._reanchorWireArrowheads(net, previousPaths, net.paths(), null, moved);
 this._repairNetLabels(net);
 this._completeComponentEdit(net.id);
 return true;
 }
-_reanchorWireArrowheads(net, previousPaths = [], nextPaths = [], savedStyles = null) {
+_reanchorWireArrowheads(net, previousPaths = [], nextPaths = [], savedStyles = null, moved = null) {
 const sourceStyles = savedStyles || net.wireStyles || {};
 const rebuilt = { ...sourceStyles };
+const pins = net.terminals.map((terminal) => this._pinBefore(terminal, moved instanceof Map ? moved : new Map())).filter(Boolean);
+const pinOf = (point, time) => pins.findIndex((pin) => samePoint(pin[time], point));
+const headedPins = new Set();
 for (const [branch, previous] of previousPaths.entries()) {
 const current = nextPaths[branch];
-if (!previous || previous.length < 2 || !current || current.length < 2) continue;
+if (!previous || previous.length < 2) continue;
+const pinsBefore = [previous[0], previous.at(-1)].map((point) => pinOf(point, 'before'));
+const pinsNow = current?.length >= 2 ? [current[0], current.at(-1)].map((point) => pinOf(point, 'now')) : [];
+if (pinsBefore.some((pin, end) => pin >= 0 && pin !== pinsNow[end])) {
+const heads = arrowheadEnds(polylineArrowheadValue(sourceStyles, branch, previous));
+if (heads.start) headedPins.add(pinsBefore[0]);
+if (heads.end) headedPins.add(pinsBefore[1]);
+for (const key of Object.keys(rebuilt)) {
+if (!key.startsWith(`${branch}:`) || rebuilt[key].arrowhead === undefined) continue;
+const { arrowhead: _, ...look } = rebuilt[key];
+if (Object.keys(look).length) rebuilt[key] = look;
+else delete rebuilt[key];
+}
+continue;
+}
+if (!current || current.length < 2) continue;
 const hasArrowheadStyle = Array.from({ length: previous.length - 1 }, (_, index) =>
 sourceStyles[`${branch}:${index + 1}`]?.arrowhead !== undefined).some(Boolean);
 if (!hasArrowheadStyle) continue;
@@ -32374,7 +32405,24 @@ if (sourceStyles[key]) branchStyles[key] = { ...sourceStyles[key] };
 const value = polylineArrowheadValue(sourceStyles, branch, previous, net.style?.arrowhead);
 Object.assign(rebuilt, polylineArrowheadStyles(branchStyles, branch, current, value));
 }
+headedPins.delete(-1);
 net.wireStyles = rebuilt;
+this._addArrowheads(net, [...headedPins].map((pin) => pins[pin].now));
+}
+_addArrowheads(net, points) {
+if (!points.length) return;
+const isHeaded = (end) => points.some((point) => samePoint(point, end));
+for (const [branch, path] of net.paths().entries()) {
+const heads = arrowheadEnds(polylineArrowheadValue(net.wireStyles, branch, path));
+const [start, end] = [isHeaded(path[0]), isHeaded(path.at(-1))];
+if (start || end) net.wireStyles = polylineArrowheadStyles(net.wireStyles, branch, path, arrowheadOf(heads.start || start, heads.end || end));
+}
+}
+_arrowheadPoints(net) {
+return net.paths().flatMap((path, branch) => {
+const { start, end } = arrowheadEnds(polylineArrowheadValue(net.wireStyles, branch, path));
+return [...(start ? [path[0]] : []), ...(end ? [path.at(-1)] : [])];
+});
 }
 _layoutFresh(net, anchors, env) {
 if (anchors.length > 1 && anchors.every((p) => p.x === anchors[0].x && p.y === anchors[0].y)) {
@@ -32450,7 +32498,7 @@ return pin && (pin.after.x - pin.before.x !== part.dx || pin.after.y - pin.befor
 });
 if (!turned) return false;
 net.junctions = junctions;
-return this._layoutNetFresh(net, env, previousPaths);
+return this._layoutNetFresh(net, env, previousPaths, moved);
 }
 _rerouteFailure(net, moved) {
 if (this._componentEdit?.pending.has(net.id)) this._rollbackComponentEdit();
@@ -32609,12 +32657,12 @@ return straightened(out, () => smartRoute(poly[0], a1.cur, routeEnv));
 }
 return poly.map((p) => ({ ...p }));
 }
-_pruneDanglingBranches(net) {
-if (net.terminals.length < 2) return;
+_pruneDanglingBranches(net, previousPaths) {
+if (net.terminals.length < 2) return previousPaths;
 const paths = net.branches && net.branches.length
 ? net.branches
 : net.route && net.route.length >= 2 ? [net.route] : [];
-if (paths.length === 0) return;
+if (paths.length === 0) return previousPaths;
 const terminalKeys = new Set(
 net.terminals
 .map((t) => this.components.get(t.comp)?.terminalWorld(t.term))
@@ -32629,16 +32677,22 @@ return n;
 };
 const attached = (p) => terminalKeys.has(`${p.x},${p.y}`) || junctionKeys.has(`${p.x},${p.y}`) || countAt(p) >= 2;
 const kept = paths.filter((b) => attached(b[0]) && attached(b[b.length - 1]));
-if (kept.length === paths.length) return;
+if (kept.length === paths.length) return previousPaths;
+const indexes = kept.map((path) => paths.indexOf(path));
+net.wireStyles = Object.fromEntries(Object.entries(net.wireStyles).flatMap(([key, style]) => {
+const [branch, segment] = key.split(':').map(Number);
+return indexes.includes(branch) ? [[`${indexes.indexOf(branch)}:${segment}`, style]] : [];
+}));
 if (kept.length === 0) {
 net.branches = null;
 net.route = null;
 net.junctions = [];
-return;
+return [];
 }
 net.branches = kept.map((p) => clonePath(p, net.allowDiagonal));
 net.route = clonePath(kept[0], net.allowDiagonal);
 net.junctions = this._netJunctions(net, kept);
+return indexes.map((index) => previousPaths[index]);
 }
 _resyncJunctions(net) {
 const paths = net.branches && net.branches.length
@@ -32697,7 +32751,7 @@ following.set(`${junction.x},${junction.y}`, { dx: delta.dx, dy: delta.dy });
 }
 return following;
 }
-_layoutNetFresh(net, env, previousPaths, { resync = true } = {}) {
+_layoutNetFresh(net, env, previousPaths, moved, { resync = true } = {}) {
 const previous = {
 branches: net.branches?.map((p) => clonePath(p, net.allowDiagonal)) || null,
 route: net.route?.length >= 2 ? clonePath(net.route, net.allowDiagonal) : null,
@@ -32712,12 +32766,12 @@ const laidOut = this._layoutFresh(net, net.anchorWorlds(), env);
 const worse = laidOut && netUnroutedPins(this, net).length > unrouted;
 if (laidOut && !worse) {
 if (resync) this._resyncJunctions(net);
-return this._rerouted(net, previousPaths);
+return this._rerouted(net, previousPaths, moved);
 }
 net.branches = previous.branches;
 net.route = previous.route;
 net.junctions = previous.junctions;
-return worse ? this._rerouted(net, previousPaths) : false;
+return worse ? this._rerouted(net, previousPaths, moved) : false;
 }
 resolveTerm(ref) {
 const { comp, term } = typeof ref === 'string' ? parseTermRef(ref) : ref;
@@ -32875,13 +32929,7 @@ const keep = targetNet || net;
 keep.allowDiagonal = keep.allowDiagonal || net.allowDiagonal || !!targetNet?.allowDiagonal;
 if (targetNet && targetNet !== net) this._mergeNets(keep, [net], unique, { allowNameConflict: true });
 else keep.terminals = unique;
-const merged = allEntries.flatMap((entry, index) => {
-if (!terminal && index < targetEntries.length) {
-const split = splitBranchAt(entry.points, targetPoint, keep.allowDiagonal);
-if (split) return split;
-}
-return [clonePath(entry.points, keep.allowDiagonal)];
-});
+const merged = this._splitBranchesPreservingStyles(keep, allEntries.map((entry) => clonePath(entry.points, keep.allowDiagonal)), terminal ? [] : [targetPoint]);
 keep.branches = merged;
 keep.route = merged[0] ? clonePath(merged[0], keep.allowDiagonal) : null;
 keep.junctions = this._netJunctions(keep, merged);
@@ -32918,6 +32966,7 @@ terminals: net.terminals.map((t) => ({ ...t })),
 route: net.route ? clonePath(net.route, net.allowDiagonal) : null,
 branches: net.branches ? net.branches.map((p) => clonePath(p, net.allowDiagonal)) : null,
 junctions: net.junctions.map((p) => ({ ...p })),
+wireStyles: { ...net.wireStyles },
 })),
 labels: [...this.labels].map(([id, label]) => ({
 id,
@@ -32943,6 +32992,7 @@ net.terminals = saved.terminals.map((t) => ({ ...t }));
 net.route = saved.route ? clonePath(saved.route, net.allowDiagonal) : null;
 net.branches = saved.branches ? saved.branches.map((p) => clonePath(p, net.allowDiagonal)) : null;
 net.junctions = saved.junctions.map((p) => ({ ...p }));
+net.wireStyles = { ...saved.wireStyles };
 this.nets.set(saved.id, net);
 }
 this.labels.clear();
@@ -33047,6 +33097,16 @@ if (explicit.length) name = explicit[0];
 }
 if (options.allowNameConflict) this._recordNetNameWarning(primary, sources);
 primary.name = name;
+let offset = 0;
+const wireStyles = {};
+for (const source of sources) {
+for (const [key, style] of Object.entries(source.wireStyles)) {
+const [branch, segment] = key.split(':').map(Number);
+wireStyles[`${offset + branch}:${segment}`] = { ...style };
+}
+offset += this._explicitBranches(source).length;
+}
+primary.wireStyles = wireStyles;
 if (sources.some((source) => source.analysis?.acGround || source.analysis?.role === 'dc-bias')) {
 primary.analysis = { ...(primary.analysis || {}), role: 'dc-bias', acGround: true };
 }
@@ -33170,7 +33230,7 @@ if (!involved.has(key)) net.terminals.push(r);
 const addedNew = okRefs.some((r) => !involved.has(`${r.comp}.${r.term}`));
 if (addedNew && net.terminals.length >= 2) {
 try {
-if (this.rerouteNet(net, 'refresh') === false) throw new Error('unable to route wire safely');
+if (this.rerouteNet(net, 'refresh') === false) throw new Error('there is no clear route for the wire. Move a part to make room.');
 } catch (err) {
 this._restoreNetTopology(topology);
 throw err;
@@ -33348,7 +33408,10 @@ const styleAnchors = styledSegments
 .flatMap(({ a, b }) => [a, b]);
 const reduced = reduceBranches(paths, [...terminals, ...styleAnchors], net.allowDiagonal);
 if (!reduced.length || samePolylineSet(paths, reduced)) return;
+const headedPins = this._arrowheadPoints(net).filter((point) => terminals.some((pin) => samePoint(pin, point)));
 this._installRestyledBranches(net, reduced, styledSegments);
+const headed = this._arrowheadPoints(net);
+this._addArrowheads(net, headedPins.filter((pin) => !headed.some((point) => samePoint(point, pin))));
 net.junctions = this._netJunctions(net, net.branches);
 }
 _styledSegments(net, paths) {
@@ -33366,41 +33429,25 @@ return a && b ? { branch, segment, a, b, style: { ...style }, order } : null;
 .sort((a, b) => a.branch - b.branch || a.segment - b.segment || a.order - b.order);
 }
 _installRestyledBranches(net, paths, styledSegments) {
-const onSegment = (p, a, b) =>
-(b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x) &&
-p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) &&
-p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
-const styledPoints = styledSegments.flatMap(({ a, b }) => [a, b]);
-const restyledPaths = paths.map((path) => {
-const expanded = [path[0]];
+const branches = paths.map((p) => clonePath(p, net.allowDiagonal));
+net.branches = branches.length ? branches : null;
+net.route = branches.length ? clonePath(branches[0], net.allowDiagonal) : null;
+net.wireStyles = {};
+branches.forEach((path, branch) => {
 for (let i = 1; i < path.length; i++) {
-const a = path[i - 1];
-const b = path[i];
-const dx = b.x - a.x;
-const dy = b.y - a.y;
-const boundaries = styledPoints
-.filter((point) => !samePoint(point, a) && !samePoint(point, b) && onSegment(point, a, b))
-.sort((left, right) =>
-((left.x - a.x) * dx + (left.y - a.y) * dy) -
-((right.x - a.x) * dx + (right.y - a.y) * dy));
-for (const point of boundaries) {
-if (!samePoint(expanded.at(-1), point)) expanded.push({ ...point });
-}
-if (!samePoint(expanded.at(-1), b)) expanded.push({ ...b });
-}
-return expanded;
-});
-const rebuiltStyles = {};
-restyledPaths.forEach((path, branch) => {
-for (let i = 1; i < path.length; i++) {
-const match = styledSegments.find(({ a, b }) =>
-onSegment(path[i - 1], a, b) && onSegment(path[i], a, b));
-if (match) rebuiltStyles[`${branch}:${i}`] = { ...match.style };
+const [start, end] = [path[i - 1], path[i]];
+const covered = styledSegments
+.map((segment) => ({ segment, shared: sharedLength(start, end, segment.a, segment.b) }))
+.filter(({ shared }) => shared > 0)
+.sort((p, q) => q.shared - p.shared);
+if (!covered.length) continue;
+const styles = covered.map(({ segment }) => styleOfPiece(segment.style, segment, start, end));
+const heads = styles.filter(({ arrowhead }) => arrowhead !== undefined).map(({ arrowhead }) => arrowheadEnds(arrowhead));
+const style = { ...styles[0] };
+if (heads.length) style.arrowhead = arrowheadOf(heads.some((head) => head.start), heads.some((head) => head.end));
+net.wireStyles[`${branch}:${i}`] = style;
 }
 });
-net.wireStyles = rebuiltStyles;
-net.branches = restyledPaths.map((p) => clonePath(p, net.allowDiagonal));
-net.route = clonePath(restyledPaths[0], net.allowDiagonal);
 }
 _joinGrownBranches(net) {
 const paths = this._explicitBranches(net);
@@ -33423,13 +33470,6 @@ const onSegment = (p, a, b) =>
 (b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x) &&
 p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) &&
 p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
-const splitArrowhead = (style, originalStart, originalEnd, pieceStart, pieceEnd) => {
-if (style.arrowhead === undefined) return { ...style };
-const value = normalizeArrowhead(style.arrowhead);
-const start = (value === 'start' || value === 'both') && same(pieceStart, originalStart);
-const end = (value === 'end' || value === 'both') && same(pieceEnd, originalEnd);
-return { ...style, arrowhead: start && end ? 'both' : start ? 'start' : end ? 'end' : 'none' };
-};
 const entries = [];
 for (const [branch, path] of paths.entries()) {
 const split = splitPoints
@@ -33450,7 +33490,7 @@ onSegment(a, path[index - 1], point) && onSegment(b, path[index - 1], point));
 const source = sourceStyles[`${branch}:${sourceSegment}`];
 if (!source) continue;
 styles[segment] = splitSegment === sourceSegment
-? splitArrowhead(source, path[sourceSegment - 1], path[sourceSegment], a, b)
+? styleOfPiece(source, { a: path[sourceSegment - 1], b: path[sourceSegment] }, a, b)
 : { ...source };
 }
 entries.push({ points, styles });
@@ -33520,34 +33560,16 @@ this.invalidateRoutingCache();
 const primary = nets.find((net) => name && canonicalNetName(net.name) === name) || nets[0];
 const others = nets.filter((net) => net !== primary);
 const allowDiagonal = nets.some((net) => net.allowDiagonal);
-const splitAtPoint = (path) => {
-const pieces = [];
-let current = [path[0]];
-for (let i = 1; i < path.length; i++) {
-if (onInterior(path[i - 1], path[i])) {
-current.push({ ...p });
-pieces.push(current);
-current = [{ ...p }];
-}
-current.push(path[i]);
-if (samePoint(path[i], p) && i < path.length - 1) {
-pieces.push(current);
-current = [{ ...p }];
-}
-}
-pieces.push(current);
-return pieces.filter((piece) => piece.length >= 2)
-.map((piece) => clonePath(piece, allowDiagonal));
-};
 const junctions = nets.flatMap((net) => net.junctions);
 const uniquePoints = (points) => points.filter((q, index, all) => all.findIndex((other) => samePoint(other, q)) === index);
-const branches = nets.flatMap((net) => this._explicitBranches(net)).flatMap(splitAtPoint);
+const branches = [primary, ...others].flatMap((net) => this._explicitBranches(net));
 this._mergeNets(primary, others, null, { allowNameConflict: true });
 primary.name = name;
 primary.allowDiagonal = allowDiagonal;
 primary.branches = branches;
-primary.route = branches.length ? clonePath(branches[0], allowDiagonal) : null;
-primary.junctions = uniquePoints([...this._netJunctions(primary, branches), ...junctions, p]);
+this._splitBranchesAt(primary, [p]);
+primary.route = clonePath(primary.branches[0], allowDiagonal);
+primary.junctions = uniquePoints([...this._netJunctions(primary, primary.branches), ...junctions, p]);
 this._syncJoinedNet(primary);
 return primary;
 }
@@ -33829,7 +33851,7 @@ const newPath = allowDiagonal
 : waypoints.length
 ? clonePath([srcPos, ...waypoints, P])
 : routed || direct;
-if (!newPath) throw new Error('unable to route wire safely');
+if (!newPath) throw new Error('there is no clear route for the wire. Move a part to make room.');
 const joined = [...new Set([srcNet, targetNet].filter(Boolean))];
 const grown = new Set([...joined.flatMap((n) => n.terminals.map((t) => `${t.comp}.${t.term}`)), `${term.comp}.${term.term}`]);
 let atPin = false;
@@ -33878,7 +33900,7 @@ if (!preserveExistingGeometry) this._reduceNet(net);
 else this._joinGrownBranches(net);
 if (mergingExisting && !this._pathsConnectedToTerminals(net)) {
 this._restoreNetTopology(topology);
-throw new Error('unable to route wire safely');
+throw new Error('there is no clear route for the wire. Move a part to make room.');
 }
 if (relay) this.rerouteNet(net, 'refresh');
 this._syncReferenceMarkerNetName(net);
@@ -33888,7 +33910,8 @@ this.syncJunctionSolders();
 return net;
 }
 _routerMade(net) {
-if (net.allowDiagonal || Object.keys(net.wireStyles || {}).length || net.terminals.length < 2) return false;
+const styled = Object.values(net.wireStyles).some((style) => Object.keys(style).some((key) => key !== 'arrowhead'));
+if (net.allowDiagonal || styled || net.terminals.length < 2) return false;
 const anchors = net.terminalWorlds().filter(Boolean);
 if (anchors.length !== net.terminals.length) return false;
 const drawn = unitEdges(net.paths());
@@ -33945,7 +33968,7 @@ const newPath = allowDiagonal
 : waypoints.length
 ? clonePath([P0, ...waypoints, P])
 : smartRoute(P0, P, this._routingEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))));
-if (!newPath) throw new Error('unable to route wire safely');
+if (!newPath) throw new Error('there is no clear route for the wire. Move a part to make room.');
 const net = originNet || targetNet || this._createNet();
 net.preserveEmpty = true;
 if (originNet && targetNet && originNet !== targetNet) {
@@ -34013,8 +34036,7 @@ const last = normalizePath(path.slice(prev));
 if (last.length > 1) next.push(last);
 }
 if (next.length === 0) return this.removeNet(net);
-net.branches = next.map((p) => clonePath(p, net.allowDiagonal));
-net.route = net.branches?.[0] ? clonePath(net.branches[0], net.allowDiagonal) : null;
+this._installRestyledBranches(net, next, this._styledSegments(net, paths));
 net.junctions = this._netJunctions(net, next);
 this._keepSplitNameAtSource(this._splitDisconnectedNet(net));
 this.syncJunctionSolders();
@@ -34056,8 +34078,7 @@ if (tail.length > 1) next.push(tail);
 if (next.length === 0) {
 this.removeNet(net);
 } else {
-net.branches = next.map((p) => clonePath(p, net.allowDiagonal));
-net.route = clonePath(net.branches[0], net.allowDiagonal);
+this._installRestyledBranches(net, next, this._styledSegments(net, paths));
 net.junctions = this._netJunctions(net, next);
 this._keepSplitNameAtSource(this._splitDisconnectedNet(net));
 }
@@ -34141,10 +34162,10 @@ const ends = rest.map((path, i) => ({ comp: '', term: String(i), point: path[0] 
 components.push(...splitByComponent(rest, ends).map((piece) => ({ terminals: [], paths: piece.paths })));
 }
 this.netNameWarnings = this.netNameWarnings.filter((warning) => warning.netId !== net.id);
+const styledSegments = this._styledSegments(net, paths);
 const apply = (n, comp) => {
 n.terminals = comp.terminals.map(({ comp, term }) => ({ comp, term }));
-n.branches = comp.paths.length ? comp.paths.map((p) => clonePath(p, n.allowDiagonal)) : null;
-n.route = n.branches && n.branches.length ? clonePath(n.branches[0], n.allowDiagonal) : null;
+this._installRestyledBranches(n, comp.paths, styledSegments);
 n.junctions = this._netJunctions(n, comp.paths);
 if (!n.terminals.length) n.preserveEmpty = true;
 };
@@ -34153,6 +34174,8 @@ const children = [net];
 for (let i = 1; i < components.length; i++) {
 const child = this._createNet(net.name);
 child.allowDiagonal = net.allowDiagonal;
+child.style = { ...net.style };
+child.drawOrder = net.drawOrder;
 apply(child, components[i]);
 children.push(child);
 }
@@ -34259,6 +34282,8 @@ primary.junctions = [
 ...this._netJunctions(primary, primary.branches || []),
 ].filter((point, index, all) =>
 all.findIndex((other) => other.x === point.x && other.y === point.y) === index);
+const port = primary.terminals.map(({ comp }) => this.components.get(comp)).find((component) => INTERFACE_PIN_TYPES.has(component?.type));
+if (port) this._nameDroppedOnNet(primary, port);
 mergedCount += nets.length - 1;
 merged = true;
 break;
@@ -34376,6 +34401,7 @@ if (net.terminals.length === before) continue;
 if (net.terminals.length === 0 && (!net.preserveEmpty || !this._netHasGeometry(net))) {
 this.removeNet(net);
 }
+else if (INTERFACE_PIN_TYPES.has(this.components.get(r.comp).type)) this._syncInterfacePinLabels(net, { enforceName: true });
 removed = net;
 break;
 }
@@ -36422,7 +36448,10 @@ __exports.captureComponentTerminalPositions = captureComponentTerminalPositions;
 __exports.componentTerminalMoves = componentTerminalMoves;
 __exports.rerouteTouchedNets = rerouteTouchedNets;
 __exports.setPartValue = setPartValue;
+let samePoint; __bind(() => { ({ samePoint } = __require("src/core/geometry.js")); });
 let netTerminalPositionKey; __bind(() => { ({ netTerminalPositionKey } = __require("src/core/model.js")); });
+let setPinArrowhead; __bind(() => { ({ setPinArrowhead } = __require("src/core/pin-arrowheads.js")); });
+let netUnroutedPins; __bind(() => { ({ netUnroutedPins } = __require("src/core/unrouted-pins.js")); });
 function netsTouching(circuit, refs) {
 const wanted = new Set(refs);
 const netOfPin = new Map();
@@ -36469,14 +36498,65 @@ terminals,
 }];
 }));
 }
+function retryPoint(circuit, refs) {
+const edit = circuit._componentEdit;
+const pending = new Set(edit?.pending);
+const transforms = refs.map((refdes) => [refdes, { ...circuit.getComponent(refdes).transform }]);
+const topology = circuit._snapshotNetTopology();
+return () => {
+circuit._restoreNetTopology(topology);
+for (const [refdes, transform] of transforms) circuit.getComponent(refdes).transform = { ...transform };
+circuit._componentEdit = edit && { ...edit, pending: new Set(pending) };
+circuit.invalidateRoutingCache();
+};
+}
 function rerouteTouchedNets(circuit, refs, moved, { fresh = false, beforeTerminals = null, terminalMoves = null } = {}) {
-for (const id of netsTouching(circuit, refs)) {
+const touched = netsTouching(circuit, refs);
+const headed = [...touched].flatMap((id) => {
 const net = circuit.nets.get(id);
-if (!net) continue;
-const unchanged = fresh && beforeTerminals?.has(id)
-&& beforeTerminals.get(id) === netTerminalPositionKey(circuit, net);
-const routeArg = unchanged ? null : terminalMoves || (fresh ? 'refresh' : moved);
-if (circuit.rerouteNet(net, routeArg) === false) return id;
+const points = circuit._arrowheadPoints(net);
+return net.terminals.filter((pin) => points.some((point) => samePoint(point, circuit._pinBefore(pin, terminalMoves || moved || new Map())?.before)));
+});
+const isUnchanged = (net) => fresh && beforeTerminals?.has(net.id)
+&& beforeTerminals.get(net.id) === netTerminalPositionKey(circuit, net);
+const reroute = (id, turned) => {
+const net = circuit.nets.get(id);
+return !net || circuit.rerouteNet(net, isUnchanged(net) ? null : turned) !== false;
+};
+const addArrowheads = (net) => {
+const unrouted = netUnroutedPins(circuit, net);
+const has = (pins, { comp, term }) => pins.some((pin) => pin.comp === comp && pin.term === term);
+for (const pin of headed) if (has(net.terminals, pin) && !has(unrouted, pin)) setPinArrowhead(circuit, pin);
+};
+const again = terminalMoves && touched.size > 1 ? retryPoint(circuit, refs) : null;
+const order = [...touched];
+const late = new Set();
+for (let i = 0; i < order.length; i++) {
+if (reroute(order[i], terminalMoves || (fresh ? 'refresh' : moved))) continue;
+const [stuck] = order.splice(i, 1);
+if (!again || (late.has(stuck) && [...touched].some((id) => circuit.nets.get(id)?.allowDiagonal))) return stuck;
+order.push(stuck);
+again();
+i = -1;
+if (!late.has(stuck)) {
+late.add(stuck);
+continue;
+}
+const nets = order.map((id) => circuit.nets.get(id)).filter((net) => net && !isUnchanged(net));
+for (const net of nets) Object.assign(net, { branches: null, route: null, junctions: [], wireStyles: {} });
+circuit.invalidateRoutingCache();
+const none = order.find((id) => !reroute(id, 'refresh'));
+if (none) return none;
+nets.forEach(addArrowheads);
+break;
+}
+if (touched.size > 1) {
+for (const id of touched) {
+const net = circuit.nets.get(id);
+if (!net || !netUnroutedPins(circuit, net).length) continue;
+circuit.rerouteNet(net, 'refresh');
+addArrowheads(net);
+}
 }
 return null;
 }
@@ -36495,7 +36575,7 @@ const name = circuit.nets.get(stuck)?.name || stuck;
 circuit.setValue(refdes, saved.value);
 circuit._restoreNetTopology(saved.topology);
 circuit.invalidateRoutingCache();
-throw new Error(`unable to reroute ${name} around the resized ${refdes}`);
+throw new Error(`there is no clear route for ${name} at this size of ${refdes}. Move a part to make room.`);
 }
 circuit.reconnectCoincidentNets();
 circuit.syncJunctionSolders();
@@ -36837,7 +36917,7 @@ __exports.drawsOwnArrowhead = drawsOwnArrowhead;
 __exports.hasPinArrowhead = hasPinArrowhead;
 __exports.setPinArrowhead = setPinArrowhead;
 __exports.wireDirection = wireDirection;
-let arrowheadEnds, polylineArrowheadStyles, polylineArrowheadValue; __bind(() => { ({ arrowheadEnds, polylineArrowheadStyles, polylineArrowheadValue } = __require("src/core/line-style.js")); });
+let arrowheadEnds, arrowheadOf, polylineArrowheadStyles, polylineArrowheadValue; __bind(() => { ({ arrowheadEnds, arrowheadOf, polylineArrowheadStyles, polylineArrowheadValue } = __require("src/core/line-style.js")); });
 let roomyType; __bind(() => { ({ roomyType } = __require("src/core/components/categories.js")); });
 let samePoint; __bind(() => { ({ samePoint } = __require("src/core/geometry.js")); });
 let TRANSFER_FUNCTION_TYPES; __bind(() => { ({ TRANSFER_FUNCTION_TYPES } = __require("src/core/transfer-function.js")); });
@@ -36872,8 +36952,7 @@ for (const each of ends) {
 const heads = headsOf(net, each);
 const start = each.start ? on : heads.start;
 const end = each.end ? on : heads.end;
-const value = start && end ? 'both' : start ? 'start' : end ? 'end' : 'none';
-net.wireStyles = polylineArrowheadStyles(net.wireStyles, each.branch, each.path, value);
+net.wireStyles = polylineArrowheadStyles(net.wireStyles, each.branch, each.path, arrowheadOf(start, end));
 }
 return pin;
 }
@@ -43375,7 +43454,7 @@ if (!circuit.nets.has(net.id)) continue;
 const pinMoved = net.terminals.some((t) => t.comp === component.refdes && moves.has(t.term));
 if (!pinMoved && !detached.has(net)) continue;
 if (circuit.rerouteNet(net, pinMoved ? moved : null) === false) {
-throw new Error(`unable to reroute ${net.name || net.id} for the ${type}`);
+throw new Error(`there is no clear route for net ${net.name || net.id} to the ${type}. Move a part to make room.`);
 }
 }
 if (isReferenceMarker(component) && !markerName) {
@@ -43400,6 +43479,7 @@ circuit.renameComponent(component.refdes, circuit.nextRefdes(toPrefix, { reserve
 }
 circuit._ensureComponentInstanceLabel(component);
 if (!MOS_TYPES.has(type)) component.size = null;
+if (switchState(component)) component.value = '';
 if (!WAVEFORM_TYPES.has(type)) component.waveform = null;
 const sizeLabel = circuit.sizeLabelOf(component.refdes);
 if (sizeLabel && fromDef.labelOffset && toDef.labelOffset && component.size) {
@@ -46325,7 +46405,8 @@ const hit = segmentAt(net, p);
 if (!hit) throw new Error(`no straight segment of ${net.id} passes through (${p.x},${p.y})`);
 const breaks = managedWireBreaks(net);
 const run = wireRunAt(hit.pts, hit.segment, breaks);
-const before = JSON.stringify({ route: net.route, branches: net.branches, junctions: net.junctions });
+const before = JSON.stringify({ route: net.route, branches: net.branches, junctions: net.junctions, wireStyles: net.wireStyles });
+const pathsBefore = net.paths();
 const overlapsBefore = new Set(crossNetOverlaps([...circuit.nets.values()].map((n) => ({ id: n.id, paths: n.paths() })))
 .map((o) => [o.key.split(':')[0], o.otherKey.split(':')[0]].sort().join('|')));
 const bodyBefore = new Set(wireBodyIssues(evaluate, circuit, net.id));
@@ -46342,11 +46423,13 @@ const saved = JSON.parse(before);
 net.route = saved.route;
 net.branches = saved.branches;
 net.junctions = saved.junctions;
+net.wireStyles = saved.wireStyles;
 circuit.syncJunctionSolders();
 };
 const reached = moveManagedWireRun(circuit, live, snap(to));
 if (reached === run.val) throw new Error(`the ${run.orient === 'h' ? 'horizontal' : 'vertical'} run at ${run.val} cannot move to ${snap(to)}: a neighboring run or a pin is in the way`);
 if (net.branches?.length) net.route = net.branches[0].map((q) => ({ ...q }));
+circuit._reanchorWireArrowheads(net, pathsBefore, net.paths());
 circuit._reduceNet(net);
 circuit.syncJunctionSolders();
 const collision = crossNetOverlaps([...circuit.nets.values()].map((n) => ({ id: n.id, paths: n.paths() })))
@@ -48352,7 +48435,7 @@ return;
 setSelection(added.components, undefined, true);
 setLabelSelection(added.labels, undefined, true);
 if (!added.updated) fitView({ animate: true });
-logLine(added.updated ? 'Updated the small-signal model on the drawing in place' : `Placed the small-signal model below the drawing: ${added.components.length} drawing-only parts`, 'status');
+logLine(added.updated ? 'Updated the small-signal model on the drawing.' : `Placed the small-signal model below the drawing: ${added.components.length} drawing-only parts`, 'status');
 }
 function renderSmallSignalModel(report) {
 editor.latestSmallSignalModel = null;
@@ -49192,7 +49275,7 @@ function moveLabelSafely(label, x, y) {
 try {
 if (label?.isNetLabel?.()) {
 const placement = editor.circuit.nets.has(label.netId) ? editor.circuit.netLabelDragPlacement(label, { x, y }) : null;
-if (!placement) throw new Error('net label has no drawable path');
+if (!placement) throw new Error('this net has no wire to put the label on');
 x = placement.anchor.x;
 y = placement.anchor.y;
 label.netSide = placement.side;
@@ -49591,7 +49674,7 @@ return false;
 setSelection([]);
 setLabelSelection([label.id]);
 editor.selectedNets = new Set([net.id]);
-logLine(`${provisional ? 'provisional net label' : `placed net label "${net.name}"`} on ${net.id} @ (${point.x},${point.y})`);
+logLine(`${provisional ? 'placed a net label to name' : `placed net label "${net.name}"`} on ${net.id} @ (${point.x},${point.y})`);
 render();
 if (provisional) inlineEditLabel(label, { provisional: true, initialSnapshot: label._provisionalInitialSnapshot, initialName: label._provisionalInitialName });
 return true;
@@ -54171,17 +54254,17 @@ items.push(heading('Broken links'));
 for (const broken of links) {
 const where = `${broken.name}: ${brokenLinkPlaces(broken)} → ${broken.link}`;
 if (broken.to) {
-items.push(item(`Relink ${where} to ${broken.to}`, `No design is called ${broken.link} now; ${broken.to} was saved under that name`, () => void relinkOnDesk([broken])));
+items.push(item(`Relink ${where} to ${broken.to}`, `No design has the name ${broken.link} now. ${broken.to} had that name before.`, () => void relinkOnDesk([broken])));
 } else {
 const why = broken.candidates.length
-? `No design is called ${broken.link} now; ${broken.candidates.join(' and ')} were all saved under that name, so pick one`
-: `No design in the workspace is or was called ${broken.link}`;
+? `No design has the name ${broken.link} now. ${broken.candidates.join(' and ')} had that name before. Select one of them`
+: `No design in the workspace has or had the name ${broken.link}`;
 const how = broken.parts.length ? `with ${parts(broken.parts)} selected (right-click, Link to design)` : '(edit the link in its notes)';
 items.push(item(`Open ${where}`, `${why}: opens ${broken.name} ${how}`, () => void openAtParts(broken)));
 }
 }
 const fixable = links.filter((broken) => broken.to);
-if (fixable.length > 1) items.push(item(`Relink all ${fixable.length}`, 'Relink each to the design saved under its name', () => void relinkOnDesk(fixable)));
+if (fixable.length > 1) items.push(item(`Relink all ${fixable.length}`, 'Link each one to the design that had its name before', () => void relinkOnDesk(fixable)));
 }
 if (unsaved) {
 items.push(heading('Unsaved changes'));
@@ -56836,7 +56919,7 @@ state.session = null;
 state.seen = { circuit: editor.circuit, revision: editor.modelRevision };
 if (first && drawnTimingDiagram(editor.circuit)) fitView({ animate: true });
 render();
-logLine(first ? 'drew the timing diagram on the drawing; it now follows the timing editor' : 'moved the timing diagram under the drawing');
+logLine(first ? 'Added the timing diagram to the drawing. It now changes with the timing editor.' : 'Moved the timing diagram below the drawing.');
 };
 const samePair = ([a, b], [x, y]) => (a === x && b === y) || (a === y && b === x);
 const activePairs = () => {
@@ -56862,7 +56945,7 @@ const auto = element('button', { type: 'button', class: 'timing-chip', text: 'Au
 auto.addEventListener('click', () => { state.gaps = state.gaps === 'auto' ? activePairs() : 'auto'; renderPairs(); redraw(); });
 head.append(auto);
 if (own.length < 2) {
-head.append(element('span', { class: 'timing-pairs-none', text: 'two rows needed' }));
+head.append(element('span', { class: 'timing-pairs-none', text: 'needs two rows' }));
 return;
 }
 const matrix = element('table', { class: 'timing-pairs-matrix' });
@@ -59244,7 +59327,7 @@ ClipboardItem = globalThis.ClipboardItem,
 embedFont = withEmbeddedMathFont,
 rasterize = svgToPngDataUrl,
 } = {}) {
-if (!clipboard?.write || !ClipboardItem) throw new Error('image clipboard is unavailable in this browser');
+if (!clipboard?.write || !ClipboardItem) throw new Error('this browser cannot copy images');
 const png = Promise.resolve().then(() => embedFont(svg)).then((value) => rasterize(value, scale, { dpi })).then(pngDataUrlBlob);
 png.catch(() => {});
 return clipboard.write([new ClipboardItem({ 'image/png': png })]);
@@ -59589,7 +59672,7 @@ toggle: undefined,
 };
 const EDITOR_COMMANDS = [
 { name: 'settings', aliases: ['preferences', 'prefs', 'options', 'config'], help: 'open the settings menu' },
-{ name: 'panel', aliases: ['sidebar', 'side-panel', 'sidepanel', 'inspector'], toggle: true, help: 'show or hide the components, nets, and selection panel (Shift+P)' },
+{ name: 'panel', aliases: ['sidebar', 'side-panel', 'sidepanel', 'inspector'], toggle: true, help: 'show or hide the side panel: components, nets, and the selection (Shift+P)' },
 { name: 'reference', aliases: ['reference-window', 'references', 'ref'], toggle: true, help: 'show or hide reference windows: another design beside this one (Shift+V)' },
 { name: 'plots', aliases: ['plot', 'graphs', 'scope', 'oscilloscope', 'waveforms', 'time-domain', 'spectrum'], toggle: true, help: 'show or hide the plots of a signal-flow diagram: responses, step, root locus, swing, loop gain, the nets in time and their spectra (Shift+W)' },
 { name: 'calculator', aliases: ['calc', 'calculate', 'math-window'], toggle: true, help: 'show or hide the calculator: type 20*log(123), Enter works it out (Shift+E)' },
@@ -59604,15 +59687,15 @@ const EDITOR_COMMANDS = [
 { name: 'beats', aliases: ['beat-strip', 'steps', 'slides'], toggle: true, help: 'show or hide the beats window (Shift+B)' },
 { name: 'tips', aliases: ['hints'], toggle: true, help: 'turn the corner tips on or off' },
 { name: 'reduce-motion', aliases: ['reduce-animations', 'reduced-motion'], toggle: true, help: 'reduce animations: no zooms, slides, or flashes (Settings)' },
-{ name: 'hardware-acceleration', aliases: ['gpu'], toggle: true, help: 'draw the Atlas and net beams on the GPU where there is one (Settings)' },
-{ name: 'arrange-suggestions', aliases: ['suggestions', 'suggest'], toggle: true, help: 'offer to draw a cell an edit completes as your other drawings draw it (Settings)' },
+{ name: 'hardware-acceleration', aliases: ['gpu'], toggle: true, help: 'use the graphics processor (GPU), if there is one, for the Atlas and the net beams (Settings)' },
+{ name: 'arrange-suggestions', aliases: ['suggestions', 'suggest'], toggle: true, help: 'when you complete a pair or a cell, offer to arrange it as in your other drawings (Settings)' },
 { name: 'invert-pictures', aliases: ['pictures-follow-theme', 'invert-images', 'dark-pictures'], toggle: true, help: 'in the dark theme, invert pictures on a light background (Settings)' },
 { name: 'net-beams', aliases: ['beams', 'flight-lines', 'net-flight-lines'], toggle: true, help: 'beams from a hovered net to the nets its name connects (Settings)' },
 { name: 'trackpad', aliases: ['scrolling', 'scroll', 'touchpad'], toggle: true, help: 'two-finger scroll pans and pinch zooms; off: the wheel zooms' },
 { name: 'page-guide', aliases: ['pageguide', 'column', 'ieee'], choices: ['none', 'ieee-1col', 'ieee-2col', 'a4', 'custom'], help: 'frame the drawing for a page: none, ieee-1col, ieee-2col, a4, or custom' },
 { name: 'atlas', aliases: ['atlas-view', 'collage', 'overview', 'gallery', 'all-designs'], help: 'all designs in the workspace, at their real size (Shift+Backspace)' },
 { name: 'symbols', aliases: ['symbol-sheet', 'symbol-reference', 'library', 'legend'], help: 'all symbols as the registry draws them (Learn → Symbols)' },
-{ name: 'built-in-drawings', aliases: ['drawings', 'cells', 'built-in-cells'], help: 'the built-in drawings Shift+Q arranges parts like (Learn → Symbols)' },
+{ name: 'built-in-drawings', aliases: ['drawings', 'cells', 'built-in-cells'], help: 'the built-in drawings that Shift+Q uses to arrange parts (Learn → Symbols)' },
 { name: 'fit', aliases: ['zoom-fit', 'zoom', 'fit-view'], help: 'fit the view to the drawing (f)' },
 { name: 'fit-selection', aliases: ['zoom-selection', 'zoom-to-selection'], help: 'zoom to the selection (Shift+F)' },
 { name: 'shortcuts', aliases: ['keys', 'keybindings', 'hotkeys', 'cheatsheet', 'keymap'], help: 'show the keyboard shortcuts (?)' },
@@ -59623,17 +59706,17 @@ const EDITOR_COMMANDS = [
 { name: 'redo', help: 'redo the last undone edit (Shift+U)' },
 { name: 'save', aliases: ['write'], help: 'save the document (Ctrl/Cmd+S)' },
 { name: 'save-as', aliases: ['saveas'], help: 'save a copy under any name (Ctrl/Cmd+Shift+S)' },
-{ name: 'open', aliases: ['browse', 'files'], help: 'open a document file (Ctrl/Cmd+O)' },
+{ name: 'open', aliases: ['browse', 'files'], help: 'open a design file (Ctrl/Cmd+O)' },
 { name: 'new', aliases: ['new-document', 'blank'], help: 'start a new schematic' },
 { name: 'export', aliases: ['download', 'pdf', 'png'], help: 'export as SVG, PDF, or PNG (Ctrl/Cmd+E)' },
 { name: 'present', aliases: ['presentation', 'slideshow', 'play'], help: 'present the beats full screen (Shift+F5)' },
 { name: 'workspace', aliases: ['folder'], help: 'choose the workspace folder' },
-{ name: 'more', aliases: ['menu', 'document-menu'], help: 'open the More menu of document actions' },
-{ name: 'tutorial', aliases: ['learn', 'tour'], choices: ['ota', '5t', 'sc', 'switched-cap', 'sdm', 'dsm', 'delta-sigma', 'sigma-delta'], help: 'tutorial [ota|sc|sdm] — a 5T OTA drawn step by step, a switched-cap integrator clocked and analyzed, or a delta-sigma modulator\'s signal flow, in a new document' },
+{ name: 'more', aliases: ['menu', 'document-menu'], help: 'open the More menu of design actions' },
+{ name: 'tutorial', aliases: ['learn', 'tour'], choices: ['ota', '5t', 'sc', 'switched-cap', 'sdm', 'dsm', 'delta-sigma', 'sigma-delta'], help: 'tutorial [ota|sc|sdm] — a 5T OTA drawn step by step, a switched-cap integrator clocked and analyzed, or a delta-sigma modulator\'s signal flow, in a new design' },
 { name: 'phase-beats', aliases: ['beats-from-phases'], help: 'make beats from the switch phases: one per state of the timing diagram, or one per phase (More menu)' },
-{ name: 'show-in-folder', aliases: ['reveal'], help: 'show the document file in the file manager' },
-{ name: 'rename-document', aliases: ['rename-file', 'rename-design'], help: 'rename the current document\'s file: type the new name in the name field' },
-{ name: 'delete-document', help: 'permanently delete the current document file (asks first)' },
+{ name: 'show-in-folder', aliases: ['reveal'], help: 'show the design file in the file manager' },
+{ name: 'rename-document', aliases: ['rename-file', 'rename-design'], help: 'rename the current design\'s file: type the new name in the name field' },
+{ name: 'delete-document', help: 'permanently delete the current design file (asks first)' },
 { name: 'insert', aliases: ['part', 'component', 'symbol'], canvas: true, help: 'insert a part, fuzzy-searching the symbols (i)' },
 { name: 'wire', aliases: ['draw-wire', 'route'], canvas: true, help: 'draw a wire (w)' },
 { name: 'rotate', aliases: ['turn'], canvas: true, help: 'rotate the selection 90° clockwise (r)' },
@@ -59658,7 +59741,7 @@ const EDITOR_COMMANDS = [
 { name: 'link-bubbles-all', aliases: ['peek-all', 'show-all-links'], canvas: true, help: 'show or hide the designs of all linked parts beside the drawing (Shift+O)' },
 { name: 'enter-link', aliases: ['dive', 'descend', 'open-link'], canvas: true, help: 'open the selected part\'s linked design, with a way back up (Alt+↓)' },
 { name: 'leave-link', aliases: ['up', 'ascend', 'parent', 'used-in', 'where-used'], canvas: true, help: 'back up to the design this one was opened from, else to a design it is used in (Alt+↑)' },
-{ name: 'join-lines', aliases: ['join', 'merge-lines'], canvas: true, help: 'join the selected line annotations into one continuous line (j)' },
+{ name: 'join-lines', aliases: ['join', 'merge-lines'], canvas: true, help: 'join the selected line annotations into one continuous line (Shift+J)' },
 { name: 'align-to', aliases: ['snap-to'], canvas: true, help: 'align the selection to another object\'s edge or point (Shift+A)' },
 { name: 'align', needsArg: true, choices: ['left', 'right', 'top', 'bottom', 'center-x', 'center-y'], canvas: true, help: 'align the selection: left, right, top, bottom, center-x, or center-y (Ctrl/Cmd+Shift+arrows)' },
 { name: 'distribute', aliases: ['spread', 'even'], needsArg: true, choices: ['x', 'y'], canvas: true, help: 'space the selection evenly: x (horizontal) or y (vertical)' },
@@ -59706,7 +59789,7 @@ const DOCUMENT_COMMANDS = [
 { name: 'synthesize', aliases: ['synthesise', 'synth', 'logic-synthesis'], help: 'synthesize logic A B Y=0110 ... [--style nand] [--gates ...] [--max-inputs 2|3] (gates for a truth table: 0, 1, Z, - per row)' },
 { name: 'arrange', help: 'arrange <refdes> ... [--list] [--pick N] (draw the parts as another drawing of them does)' },
 { name: 'notes', help: 'notes set|append TEXT, notes clear (the design\'s notes, Markdown)' },
-{ name: 'tag', aliases: ['tags', 'label-design'], help: 'tag add|rm|set NAME ... (the document\'s tags; the Atlas search finds them)' },
+{ name: 'tag', aliases: ['tags', 'label-design'], help: 'tag add|rm|set NAME ... (the design\'s tags; the Atlas search finds them)' },
 { name: 'fix', aliases: ['autofix', 'repair'], help: 'fix (apply the safe Design Check repairs)' },
 { name: 'figures', aliases: ['annotations'], help: 'figures [--arrange] (what the tools annotated; --arrange puts each where a new one goes)' },
 { name: 'pictures', aliases: ['picture'], help: 'pictures | picture ID NAME | picture ID --unnamed (name a picture on the drawing, for the notes)' },
@@ -61605,7 +61688,10 @@ fragments,
 anchor,
 style: styleSource?.style || null,
 };
-if (!quiet) logLine(`copied ${comps.length} component(s), ${freeLabels.length} label(s), ${nets.length} net(s), ${fragments.length} wire island(s)`);
+if (!quiet) {
+const counts = [[comps.length, 'component'], [freeLabels.length, 'label'], [nets.length, 'net'], [fragments.length, 'separate wire']];
+logLine(`Copied ${counts.filter(([n]) => n).map(([n, what]) => `${n} ${what}${n === 1 ? '' : 's'}`).join(', ')}.`);
+}
 return true;
 }
 function copyGhostSelection() {
@@ -61879,7 +61965,7 @@ logLine(`Cannot paste the picture: ${err.message}`, 'error');
 return;
 }
 if (image.src.length > MAX_IMAGE_DATA) {
-logLine('The picture is too large to keep in the document, even scaled down.', 'error');
+logLine('The picture is too large to keep in the design, even scaled down.', 'error');
 return;
 }
 const w = Math.max(2 * GRID, snap(Math.min(START_WIDTH, image.width)));
@@ -61943,7 +62029,7 @@ return canonicalNetName(editor.circuit.labelOf(refdes)?._text || refdes);
 }
 function pasteClipboard({ recordHistory = true, connect = true } = {}) {
 if (!editor.clipboard) {
-logLine('nothing copied');
+logLine('There is nothing to paste. Copy some objects first.');
 return;
 }
 if (editor.clipboard.netLabel) {
@@ -63220,19 +63306,20 @@ function clearDiagnosticFocus() {
 editor.diagnosticSelection = { components: new Set(), nets: new Set(), labels: new Set() };
 }
 function evaluationText(report) {
+const count = (key, one, many = `${one}s`) => { const n = report[key]?.length; return n && `${n} ${n === 1 ? one : many}`; };
 const problems = [
-report.unconnectedTerminals?.length && `${report.unconnectedTerminals.length} unconnected terminal(s)`,
-report.unroutedPins?.length && `${report.unroutedPins.length} pin(s) with no wire to their net`,
-report.overlappingBBoxes?.length && `${report.overlappingBBoxes.length} overlapping bbox pair(s)`,
-report.wireThroughBBoxes?.length && `${report.wireThroughBBoxes.length} wire/body violation(s)`,
-report.diagonalWireSegments?.length && `${report.diagonalWireSegments.length} diagonal segment(s)`,
-report.gridViolations?.length && `${report.gridViolations.length} grid violation(s)`,
-report.crossNetOverlaps?.length && `${report.crossNetOverlaps.length} cross-net overlap(s)`,
-report.labelComponentOverlaps?.length && `${report.labelComponentOverlaps.length} label/component overlap(s)`,
-report.wideCaptions?.length && `${report.wideCaptions.length} caption(s) larger than the block`,
-report.labelOverlaps?.length && `${report.labelOverlaps.length} label overlap(s)`,
-report.netNameWarnings?.length && `${report.netNameWarnings.length} merged net name conflict(s)`,
-report.brokenLinks?.length && `${report.brokenLinks.length} broken link(s)`,
+count('unconnectedTerminals', 'unconnected terminal'),
+count('unroutedPins', 'pin with no wire to its net', 'pins with no wire to their nets'),
+count('overlappingBBoxes', 'pair of overlapping parts', 'pairs of overlapping parts'),
+count('wireThroughBBoxes', 'wire through a part', 'wires through a part'),
+count('diagonalWireSegments', 'diagonal wire segment'),
+count('gridViolations', 'object off the grid', 'objects off the grid'),
+count('crossNetOverlaps', 'overlap of wires of two nets', 'overlaps of wires of two nets'),
+count('labelComponentOverlaps', 'label on a part', 'labels on a part'),
+count('wideCaptions', 'caption larger than its block', 'captions larger than their blocks'),
+count('labelOverlaps', 'overlap of two labels', 'overlaps of two labels'),
+count('netNameWarnings', 'conflict of net names', 'conflicts of net names'),
+count('brokenLinks', 'broken link'),
 ].filter(Boolean);
 return problems.length ? `Check: ${problems.join('; ')}` : 'Check: no issues found';
 }
@@ -63271,10 +63358,10 @@ link: broken.link,
 to: broken.to,
 message: `${brokenLinkPlaces(broken)} → ${broken.link}`,
 hint: broken.to
-? `No design is called ${broken.link} now; ${broken.to} was saved under that name (renamed outside the editor?)`
+? `No design has the name ${broken.link} now. ${broken.to} had that name before.`
 : broken.candidates.length
-? `No design is called ${broken.link} now; ${broken.candidates.join(' and ')} were all saved under that name, so pick one: ${mend(broken)}`
-: `No design in the workspace is or was called ${broken.link}: ${mend(broken)}`,
+? `No design has the name ${broken.link} now. ${broken.candidates.join(' and ')} had that name before. Select one of them: ${mend(broken)}`
+: `No design in the workspace has or had the name ${broken.link}: ${mend(broken)}`,
 }));
 }
 function mend(broken) {
@@ -63616,7 +63703,7 @@ const forget = persistence.browserOnly && !persistence.deletesFile(editor.curren
 if (forget === deleteWording) return;
 deleteWording = forget;
 if (deleteCircuitBtn) {
-setButtonText(deleteCircuitBtn, forget ? 'Remove from list…' : 'Delete document…');
+setButtonText(deleteCircuitBtn, forget ? 'Remove from list…' : 'Delete design…');
 deleteCircuitBtn.title = forget ? 'The file stays on disk' : '';
 }
 }
@@ -63743,7 +63830,7 @@ async function refreshCircuitList() {
 try {
 editor.workspaceState = await persistence.workspace();
 } catch (err) {
-logLine(`Cannot list documents: ${err.message}`, 'error');
+logLine(`Cannot list designs: ${err.message}`, 'error');
 return;
 }
 syncFolderActions();
@@ -63759,7 +63846,7 @@ const lockedFolder = folder?.locked ? folder.name : '';
 const clearable = persistence.browserOnly ? (folder ? recent : documents).filter((doc) => doc.path !== editor.currentDocumentPath).length : 0;
 const signature = JSON.stringify([groups.map(([name, items]) => [name, items.map((item) => [label(item), item.path])]), lockedFolder, clearable]);
 if (circuitSelectEl.dataset.signature !== signature) {
-const children = [new Option(documents.length || recentEntries.length ? 'Open document…' : 'No documents yet', '')];
+const children = [new Option(documents.length || recentEntries.length ? 'Open design…' : 'No designs yet', '')];
 for (const [name, items] of groups) {
 if (!items.length) continue;
 const group = document.createElement('optgroup');
@@ -63785,7 +63872,7 @@ render();
 circuitSelectEl.value = editor.currentDocumentPath || '';
 circuitSelectEl.title = editor.currentDocumentPath
 ? editor.currentDocumentPath
-: persistence.browserOnly ? 'Open a document file or a folder of documents' : `Open a document from ${editor.workspaceState.workspace}`;
+: persistence.browserOnly ? 'Open a design file or a folder of designs' : `Open a design from ${editor.workspaceState.workspace}`;
 }
 async function withFileAccess(action) {
 try {
@@ -63810,7 +63897,7 @@ if (!count) return;
 const keepsOpen = (folder ? recent : documents).some((doc) => doc.path === editor.currentDocumentPath);
 const clear = await confirmChoice({
 title: 'Clear opened files from the list?',
-message: `This removes ${count} opened file${count === 1 ? '' : 's'} from the document list${keepsOpen ? ', but not the file that you edit' : ''}. The files stay on disk${folder ? `, and folder “${folder.name}” stays open` : ''}.`,
+message: `This removes ${count} opened file${count === 1 ? '' : 's'} from the design list${keepsOpen ? ', but not the file that you edit' : ''}. The files stay on disk${folder ? `, and folder “${folder.name}” stays open` : ''}.`,
 confirmLabel: 'Clear list',
 });
 if (!clear) return;
@@ -63819,9 +63906,9 @@ const removed = await persistence.forgetOpened({ keep: editor.currentDocumentPat
 circuitSelectEl.dataset.signature = '';
 await refreshCircuitList();
 await documentListChanged();
-logLine(`Removed ${removed} file${removed === 1 ? '' : 's'} from the document list. The files stay on disk.`);
+logLine(`Removed ${removed} file${removed === 1 ? '' : 's'} from the design list. The files stay on disk.`);
 } catch (err) {
-logLine(`Cannot clear the document list: ${err.message}`, 'error');
+logLine(`Cannot clear the design list: ${err.message}`, 'error');
 }
 }
 async function allowFolderAccess() {
@@ -63849,7 +63936,7 @@ const openPath = params.get('open');
 if (openPath) window.history.replaceState(null, '', window.location.pathname);
 await listPromise;
 const folder = editor.workspaceState?.folder;
-if (folder?.locked) logLine(`The browser needs permission to open folder “${folder.name}” again: choose “Allow access to folder” in the document list.`);
+if (folder?.locked) logLine(`The browser needs permission to open folder “${folder.name}” again: choose “Allow access to folder” in the design list.`);
 if (openPath && openPath !== editor.currentDocumentPath) await openDocumentPath(openPath);
 else void checkOpenFileChanged();
 return opensOnAtlas({ openPath, documents: editor.workspaceState?.documents, browserOnly: persistence.browserOnly });
@@ -63994,7 +64081,7 @@ return false;
 }
 }
 if (!validDocumentName(name)) {
-logLine('Enter a document name. Names cannot start with "." or contain / \\ : * ? " < > |.', 'error');
+logLine('Enter a design name. Names cannot start with "." or contain / \\ : * ? " < > |.', 'error');
 circuitNameEl.focus();
 return false;
 }
@@ -64014,8 +64101,8 @@ data = await saveWith({ overwrite: !!target.path, ...(overwriteNewer ? { force: 
 } catch (err) {
 if (err.code !== 'exists' && err.code !== 'changed') throw err;
 const replace = await confirmChoice(err.code === 'exists' ? {
-title: 'Replace existing document?',
-message: `A document named "${name}" already exists in ${displayPath(target.dir || editor.currentDocumentDir || editor.workspaceState?.workspace)}. Replacing it overwrites its contents.`,
+title: 'Replace existing design?',
+message: `A design named "${name}" already exists in ${displayPath(target.dir || editor.currentDocumentDir || editor.workspaceState?.workspace)}. Replacing it overwrites its contents.`,
 confirmLabel: 'Replace',
 danger: true,
 } : {
@@ -64060,7 +64147,7 @@ render();
 return true;
 } catch (err) {
 if (err.code === 'canceled') logLine(`Save canceled${err.message === 'save canceled' ? '' : `: ${err.message}`}.`);
-else logLine(`Cannot save document: ${err.message}`, 'error');
+else logLine(`Cannot save design: ${err.message}`, 'error');
 return false;
 } finally {
 editor.saveInFlight -= 1;
@@ -64092,7 +64179,7 @@ logLine(`Opened ${displayPath(data.path)}.`, undefined, { status: `Opened ${data
 return true;
 } catch (err) {
 if (err.code === 'canceled') logLine(`Open canceled: ${err.message}.`);
-else if (!quiet) logLine(`Cannot open document: ${err.message}`, 'error');
+else if (!quiet) logLine(`Cannot open design: ${err.message}`, 'error');
 return false;
 }
 }
@@ -64277,7 +64364,7 @@ if (!choice) return;
 if (choice.paths?.length > 1) {
 circuitSelectEl.dataset.signature = '';
 await refreshCircuitList();
-logLine(`Added ${choice.paths.length} documents to the document list. Press Shift+Backspace to see them in the Atlas.`);
+logLine(`Added ${choice.paths.length} designs to the design list. Press Shift+Backspace to see them in the Atlas.`);
 }
 requestCircuitLoad(choice.path);
 } catch (err) {
@@ -64321,17 +64408,17 @@ if (!choice) return false;
 circuitSelectEl.dataset.signature = '';
 await refreshCircuitList();
 const count = choice.paths?.length || 1;
-logLine(`Added ${count} document${count === 1 ? '' : 's'} to the document list.`);
+logLine(`Added ${count} design${count === 1 ? '' : 's'} to the design list.`);
 await documentListChanged();
 return true;
 }
 function workspaceFolderMessage() {
 const workspace = editor.workspaceState;
-if (!persistence.browserOnly) return `Workspace folder is now ${displayPath(workspace.workspace)}. New documents are saved there.`;
+if (!persistence.browserOnly) return `Workspace folder is now ${displayPath(workspace.workspace)}. New designs are saved there.`;
 const count = (workspace.documents || []).length;
 const found = `${count} document${count === 1 ? '' : 's'}`;
 return workspace.folder?.writable
-? `Opened folder “${workspace.folder.name}” (${found}). Saving writes its files in place, and new documents are saved there.`
+? `Opened folder “${workspace.folder.name}” (${found}). Saving writes its files in place, and new designs are saved there.`
 : `Read folder “${workspace.folder?.name}” (${found}). This browser cannot write to the folder, so saving downloads a copy.`;
 }
 async function revealCurrentDocument() {
@@ -64343,7 +64430,7 @@ return;
 try {
 await persistence.reveal(editor.currentDocumentPath);
 } catch (err) {
-logLine(`Cannot show the document folder: ${err.message}`, 'error');
+logLine(`Cannot show the design folder: ${err.message}`, 'error');
 }
 }
 function newDesignMessage() {
@@ -64426,7 +64513,7 @@ let renaming = false;
 function beginDocumentRename() {
 for (const [button, menu] of toolbarMenus) closeToolbarMenu(button, menu);
 if (!canRenameDocument()) {
-logLine(editor.currentDocumentPath ? 'This document\'s file cannot be renamed here: open its folder as the workspace first.' : 'Save the document first; then it can be renamed.', 'error');
+logLine(editor.currentDocumentPath ? 'This design\'s file cannot be renamed here: open its folder as the workspace first.' : 'Save the design first; then it can be renamed.', 'error');
 return;
 }
 renaming = true;
@@ -64451,7 +64538,7 @@ const current = !!oldPath && oldPath === editor.currentDocumentPath;
 const oldName = current ? editor.currentCircuitName : documentNameForPath(oldPath);
 if (!oldPath || name === oldName) return null;
 if (!validDocumentName(name)) {
-logLine('Enter a document name. Names cannot start with "." or contain / \\ : * ? " < > |.', 'error');
+logLine('Enter a design name. Names cannot start with "." or contain / \\ : * ? " < > |.', 'error');
 return null;
 }
 editor.syncGeneration += 1;
@@ -64466,7 +64553,7 @@ try {
 data = await withFileAccess(() => persistence.save({ ...(dir ? { dir } : {}), name }, saved.state, { overwrite: false }));
 } catch (err) {
 if (err.code !== 'exists') throw err;
-logLine(`A document named "${name}" already exists there. Use a different name.`, 'error');
+logLine(`A design named "${name}" already exists there. Use a different name.`, 'error');
 return null;
 }
 await withFileAccess(() => persistence.delete(oldPath));
@@ -64488,7 +64575,7 @@ await relinkWorkspace(oldName, data.name, data.path);
 return data;
 } catch (err) {
 if (err.code === 'canceled') logLine('Rename canceled.');
-else logLine(`Cannot rename the document: ${err.message}`, 'error');
+else logLine(`Cannot rename the design: ${err.message}`, 'error');
 return null;
 } finally {
 editor.saveInFlight -= 1;
@@ -64550,10 +64637,10 @@ const what = list.length === 1 ? displayPath(list[0]) : `${list.length} designs:
 const unsaved = list.includes(editor.currentDocumentPath) && hasUnsavedChanges()
 ? ' and discards the open design\'s unsaved changes' : '';
 deleteDialogMessage.textContent = forget
-? `This takes ${what} off the document list${unsaved}. The files stay on disk.`
+? `This takes ${what} off the design list${unsaved}. The files stay on disk.`
 : `This permanently deletes ${what}${unsaved}. This cannot be undone.`;
 const title = document.getElementById('delete-dialog-title');
-if (title) title.textContent = forget ? 'Remove from the list?' : list.length === 1 ? 'Delete document file?' : `Delete ${list.length} document files?`;
+if (title) title.textContent = forget ? 'Remove from the list?' : list.length === 1 ? 'Delete design file?' : `Delete ${list.length} design files?`;
 const confirm = document.getElementById('confirm-delete');
 if (confirm) setButtonText(confirm, forget ? 'Remove from list' : list.length === 1 ? 'Delete file' : 'Delete files');
 askWithDialog(deleteDialog);
@@ -64575,7 +64662,7 @@ logLine(`Cannot delete ${documentNameForPath(path)}: ${err.message}`, 'error');
 }
 await refreshCircuitList();
 const names = done.map((path) => `"${documentNameForPath(path)}"`).join(', ');
-if (done.length) logLine(forget ? `Removed ${names} from the document list; the files stay on disk.` : `Deleted ${names}.`);
+if (done.length) logLine(forget ? `Removed ${names} from the design list; the files stay on disk.` : `Deleted ${names}.`);
 } finally {
 editor.deleteInFlight = false;
 renderSaveState();
@@ -64727,11 +64814,11 @@ await documentListChanged();
 return;
 }
 if (!result.paths.length) {
-logLine('Drop .json document files or a folder of them to open them.', 'error');
+logLine('Drop .json files, or a folder with .json files, to open them.', 'error');
 return;
 }
 if (await documentListChanged()) return;
-if (result.paths.length > 1) logLine(`Added ${result.paths.length} documents to the document list. Press Shift+Backspace to see them in the Atlas.`);
+if (result.paths.length > 1) logLine(`Added ${result.paths.length} designs to the design list. Press Shift+Backspace to see them in the Atlas.`);
 requestCircuitLoad(result.paths[0]);
 }
 let diskOfferOpen = false;
@@ -64915,7 +65002,7 @@ return;
 }
 const file = [...ev.dataTransfer.files].find((candidate) => /\.json$/i.test(candidate.name));
 if (!file) {
-logLine('Drop a .json document file to open it.', 'error');
+logLine('Drop a .json design file to open it.', 'error');
 return;
 }
 let state;
@@ -66177,7 +66264,7 @@ if (!exportDialog) return;
 exportDialog.dataset.target = exportTarget ? 'atlas' : 'document';
 exportDialog.dataset.content = exportTarget ? 'drawing' : exportContent;
 const title = document.getElementById('export-dialog-title');
-if (title) title.textContent = exportTarget ? 'Export atlas' : 'Export document';
+if (title) title.textContent = exportTarget ? 'Export atlas' : 'Export design';
 const content = document.getElementById('export-atlas-content');
 if (content) {
 content.hidden = !exportTarget;
@@ -66309,7 +66396,7 @@ document.getElementById('btn-arrange-figures')?.addEventListener('click', () => 
 let moved = 0;
 commit(() => { moved = arrangeFigures(editor.circuit); });
 render();
-logLine(moved ? `arranged the annotations: ${moved} moved` : 'the annotations are where they go already');
+logLine(moved ? `Moved ${moved} annotation${moved === 1 ? '' : 's'} to the default position${moved === 1 ? '' : 's'}.` : 'The annotations are in their default positions already.');
 });
 }
 __exports.selectedFigureMembers = selectedFigureMembers;
@@ -66334,8 +66421,8 @@ function svgIcon(name) {
 return `<svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name]}</svg>`;
 }
 const TITLES = {
-open: ['Open document', 'Open'],
-save: ['Save document as', 'Save'],
+open: ['Open design', 'Open'],
+save: ['Save design as', 'Save'],
 folder: ['Choose workspace folder', 'Use this folder'],
 };
 function showFileDialog(persistence, { mode = 'open', dir = '', name = '', title: customTitle } = {}) {
@@ -66348,7 +66435,7 @@ let result = null;
 const pathInput = element('input', { type: 'text', class: 'file-dialog-path', 'aria-label': 'Folder path', spellcheck: 'false', autocomplete: 'off' });
 const status = element('p', { class: 'file-dialog-status', role: 'status' });
 const list = element('ul', { class: 'file-dialog-list', role: 'listbox', tabindex: '0', 'aria-label': 'Folder contents' });
-const nameInput = element('input', { type: 'text', class: 'file-dialog-name', value: name, 'aria-label': 'Document name', spellcheck: 'false', autocomplete: 'off' });
+const nameInput = element('input', { type: 'text', class: 'file-dialog-name', value: name, 'aria-label': 'Design name', spellcheck: 'false', autocomplete: 'off' });
 const actionButton = element('button', { type: 'submit', class: 'confirm-action', text: actionLabel });
 const navButton = (icon, label, onclick) => element('button', { type: 'button', class: 'icon-button', title: label, 'aria-label': label, html: svgIcon(icon), onclick });
 const newFolderButton = element('button', { type: 'button', html: `${svgIcon('new-folder')}<span>New folder</span>`, onclick: () => startNewFolder() });
@@ -66428,7 +66515,7 @@ setStatus(listing.missing
 ? `"${listing.missing}" no longer exists (renamed or moved?). The dialog shows the nearest folder above it.`
 : mode === 'folder'
 ? `${visible.length} folder${visible.length === 1 ? '' : 's'}`
-: visible.length ? `${documents} document file${documents === 1 ? '' : 's'}` : 'This folder is empty.');
+: visible.length ? `${documents} design file${documents === 1 ? '' : 's'}` : 'This folder is empty.');
 updateAction();
 }
 function startNewFolder() {
@@ -68516,13 +68603,14 @@ id: 'first-circuit',
 title: 'Draw a first circuit',
 intro: 'A drawing has parts and wires. Wires connect only at their ends and at junction dots. Two wires that cross do not connect.',
 steps: [
-'Click **New** in the toolbar. Type a name for the design, and then press `Enter` to save the design.',
+'Click **New** in the toolbar. Type a name for the design, and then press `Enter` to save the design. Click the drawing area, so that the keys go to the drawing.',
 'Press `i` to open the parts list. Type some letters of the part name, for example ``nmos`` or ``resistor``. Press `Enter`.',
-'Click the drawing to put the part there. To turn the part before you put it, press `r`. Press `Esc` to stop.',
+'Click the drawing to put the part there. To turn the part before you put it, press `r`.',
+'To put a different part, press `Esc` one time. The parts list opens again. Press `Esc` again to stop.',
 'To put or move a part outside the view, hold it near an edge of the drawing area. The view then moves slowly in that direction.',
 'Press `w`. Click a pin, and then click a different pin. A wire connects the two pins. You can also drag from a pin to start a wire.',
 'Use the same procedure to add a ``supply``, a ``ground``, an ``input`` port, and an ``output`` port. Connect them to the circuit with wires.',
-'Press `l` and type a net name. Click a wire to give that name to the net of the wire. Press `Esc` to stop.',
+'Press `l`, type a net name, and press `Enter`. Click a wire to give that name to its net. Press `Esc` to stop.',
 'Press `Ctrl/Cmd+S` to save the design.',
 ],
 keywords: 'place insert part component wire connect pin net label name start begin new schematic',
@@ -68601,7 +68689,8 @@ steps: [
 'On the paper, the ring adds parts. It shows circuit parts, blocks, or gates, as the drawing has. **More** has the others.',
 'On a part, the ring turns, copies, moves, and deletes it. **Change type** has all types that it can become.',
 'If you select more than one part first, the ring acts on all of them.',
-'On a pin or a wire, the ring names, highlights, or disconnects the net.',
+'On a wire or a connected pin, the ring names or highlights the net. It also deletes the wire run or disconnects the pin.',
+'On a pin with no connection, the ring adds a supply, a ground, a port, a stub, or a wire.',
 'On a text, a box, a line, or a plot, the ring changes its look or its settings.',
 'Drag a wire from a pin and let go in empty space. Then click the part to connect, or type its name.',
 'When a part follows the mouse, hold the right button to turn it, flip it, or change its type.',
@@ -68633,7 +68722,7 @@ title: 'Set transistor sizes and part values',
 intro: 'A transistor can have a size. A passive part or a source can have a value. You can show sizes and values on the drawing or in a parts table.',
 steps: [
 'Select a part. The side panel shows the part under **Selection**. If the side panel is hidden, press `Shift+P`.',
-'Type a size in the **Size** field, for example ``2u/180n x4``. Or type a value in the **Value** field, for example ``10k``. Then press `Enter`.',
+'Type a size in the **Size** field, for example ``2u/180n x4``. For a different part, type a value in the **Value** field, for example ``10k``. Then press `Enter`.',
 'A value that is not a number is a symbol. In a symbol, ``_`` makes the remaining letters of the word a subscript. For example, ``FSR_DPS`` shows DPS as a subscript. To make only D a subscript, type ``FSR_{D}PS``.',
 'Press `Shift+Z` to open the sizing window. This window shows all parts in one table. Type in its cells as in a spreadsheet.',
 'To show a size or a value on the drawing, right-click the part. Choose **Sizing** or **Value**, and then choose **Below the name**.',
@@ -68664,12 +68753,12 @@ doc: 'symbolic-analysis.md',
 {
 id: 'annotate',
 title: 'Put analysis results on the drawing',
-intro: 'A window does not change the drawing by itself. **Annotate** adds equations, plots, and tables to the drawing. When you annotate again, these items change where they are.',
+intro: 'A window does not change the drawing by itself. **Annotate** adds equations, plots, and tables to the drawing. When you annotate again, these items show the new results and stay in their positions.',
 steps: [
 'Derive a result in the analysis window.',
 'Click **Annotate…** at the bottom of the window. Choose the item to add, for example **Equations**, a Bode plot, or **Everything**.',
 'In the Plots window (`Shift+W`), click **Annotate** to add the plot that the window shows.',
-'Drag the figure to the position that you want. When you annotate again, the figure changes but stays in its position.',
+'Drag the figure to the position that you want.',
 'To move all figures back to their default positions next to the circuit, choose **Arrange figures** in the **More** menu.',
 ],
 sections: [
@@ -68700,7 +68789,8 @@ intro: 'The signal-flow analysis finds the transfer functions of a block diagram
 steps: [
 'Press `i` and insert the blocks, for example **Transfer function H(s)**, **H(z)**, **Gain**, and **Sum junction**.',
 'Connect the blocks with wires. Put an input port on each input and an output port on the output.',
-'A wire into a ``block`` part gets an arrowhead at the end where you finish the wire. To change it, right-click the wire and click the arrowhead buttons, for example for two directions.',
+'The analysis does not read a ``block`` part. Use it only in a diagram that you do not analyze.',
+'A wire between ``block`` parts gets an arrowhead in the direction that you draw the wire. To change it, right-click the wire and click the arrowhead buttons, for example for two directions.',
 'To type the transfer function or the gain of a block, double-click the block. An example is ``1/s``.',
 'To make an input of a sum junction negative, right-click the junction and choose **Input polarity**.',
 'You can also hold the right button on the junction and choose **Signs** in the ring. On a touch screen, hold a finger on it.',
@@ -69292,7 +69382,7 @@ sections: [
 title: 'Good to know',
 items: [
 'Each design saves the windows that it shows.',
-'To show a linked design in a window, select the part with the link and press `o`.',
+'To see the linked design of a part next to that part, you do not need a window. Select the part and press `o`.',
 ],
 },
 ],
@@ -70716,8 +70806,8 @@ message(`Cannot read the history: ${file.error}`);
 return;
 }
 if (!file.entries) {
-message('This file\'s history does not fit its drawing (was the file edited outside Mosfeteer?), so it cannot be read. It stays in the file until you remove it.');
-win.list.replaceChildren(el('li', {}, [el('button', { type: 'button', class: 'history-afresh window-action', text: 'Remove it and start afresh', onclick: () => void startAfresh() })]));
+message('This file\'s history does not fit its drawing (did a different program change the file?). Mosfeteer cannot read it. It stays in the file until you remove it.');
+win.list.replaceChildren(el('li', {}, [el('button', { type: 'button', class: 'history-afresh window-action', text: 'Remove the unreadable history', onclick: () => void startAfresh() })]));
 return;
 }
 message(file.entries.some((entry) => entry.outside)
@@ -74793,7 +74883,7 @@ circuit.ensureUniqueTerminals(refs);
 for (const id of netsTouching(refs)) touched.add(id);
 for (const id of touched) {
 const net = circuit.nets.get(id);
-if (net && circuit.rerouteNet(net, 'refresh') === false) throw new Error(`unable to reroute net ${id}`);
+if (net && circuit.rerouteNet(net, 'refresh') === false) throw new Error(`there is no clear route for net ${id}. Move a part to make room.`);
 }
 circuit.syncJunctionSolders();
 circuit.invalidateRoutingCache();
@@ -74801,7 +74891,7 @@ recordHistoryEntry(before);
 markModelChanged();
 layoutPreviewRects = [];
 logLine(plan.exact !== false ? 'aligned selection'
-: plan.kind === 'distribute' ? 'distributed on grid; adjacent intervals differ by at most one cell'
+: plan.kind === 'distribute' ? 'spaced evenly on the grid; the gaps differ by one cell at most'
 : 'aligned to the nearest grid point; exact alignment falls between grid points');
 render();
 return true;
@@ -75115,7 +75205,7 @@ const terminalsChanged = !beforeTerminals.has(id)
 || beforeTerminals.get(id) !== netTerminalPositionKey(circuit, net);
 const routeArg = componentTerminalMoves(circuit, refs, beforeComponents);
 if (terminalsChanged && rerouteNet(net, routeArg) === false) {
-throw new Error(`unable to reroute net ${id} safely`);
+throw new Error(`there is no clear route for net ${id}. Move a part to make room.`);
 }
 }
 }
@@ -75164,7 +75254,7 @@ return false;
 }
 function rerouteTouchedNets(refs, moved, options = {}) {
 const id = rerouteTouchedNetsIn(circuit, refs, moved, options);
-if (id !== null) throw new Error(`unable to reroute net ${id} safely`);
+if (id !== null) throw new Error(`there is no clear route for net ${id}. Move a part to make room.`);
 }
 function pickVerticesInBox(box, add) {
 const caught = boxSelectionContents(box.x0, box.y0, box.x1, box.y1);
@@ -76672,7 +76762,7 @@ function finishWireStroke(stroke) {
 const plan = stroke.plan();
 const shorts = plan.links.filter((link) => link.reason === 'short');
 if (!plan.wires.length) {
-logLine(shorts.length ? 'stroke: no wires (they short nets)' : 'stroke: no pins joined');
+logLine(shorts.length ? 'The stroke added no wires, because they short two nets.' : 'The stroke added no wires. Start on a pin and cross a different pin.');
 return;
 }
 const before = snapshot();
@@ -76740,7 +76830,7 @@ cursor = { x: hit.x ?? x, y: hit.y ?? y };
 hintLine(`WIRE: from ${hit.refdes}.${hit.term} · click a terminal to finish · Enter ends here`);
 noteWireToolStart();
 } else if (hit.refdes === wire.source.refdes && hit.term === wire.source.term) {
-logLine('same terminal — click the other terminal');
+logLine('The wire starts at this terminal. Click a different terminal.');
 } else {
 try {
 connectWireToTerminal(hit);
@@ -76769,7 +76859,7 @@ return;
 }
 wire.points.push({ x, y });
 cursor = { x, y };
-hintLine(`wire segment @ (${x},${y}) — click more points or commit`);
+hintLine(`WIRE: from the wire at (${x},${y}) · click points, then a target · Enter ends here`);
 } else {
 startWireAt({ x, y });
 if (wire?.source) noteWireToolStart();
@@ -76824,7 +76914,7 @@ P = target.point;
 k = target.segmentIndex - 1;
 } else ({ P, k } = projectOnNet(wireHit.net, w, wireHit.branch));
 if (k < 0) {
-logLine('no junction point on that wire');
+logLine('A wire cannot connect at this point. Click a different point on the wire.');
 return;
 }
 wire.source = { x: P.x, y: P.y, netId: wireHit.net.id };
@@ -76835,7 +76925,7 @@ hintLine(`WIRE: from net ${wireHit.net.id} · click points, then a target · Ent
 wire.source = { x: snap(w.x), y: snap(w.y) };
 wire.points = [];
 cursor = { x: snap(w.x), y: snap(w.y) };
-hintLine('wire from a free point — click points, then commit');
+hintLine('WIRE: from a free point · click points, then a target · Enter ends here');
 }
 }
 function commitWireAtCursor() {
@@ -76857,7 +76947,7 @@ return;
 }
 const path = draftRoutePath(wire, cursor);
 if (!path || path.length < 2) {
-logLine('unable to route wire safely');
+logLine('There is no clear route for the wire. Move a part to make room.');
 render();
 return;
 }
@@ -76882,7 +76972,7 @@ const src = wire.source;
 const end = circuit.components.get(dst.refdes).terminalWorld(dst.term);
 const draftPath = draftRoutePath(wire, end);
 if (!draftPath || draftPath.length < 2) {
-logLine('unable to route wire safely');
+logLine('There is no clear route for the wire. Move a part to make room.');
 return;
 }
 const points = draftPath ? draftPath.slice(1, -1) : wire.points;
@@ -76908,7 +76998,7 @@ let P;
 let k;
 if (targetIdentity) {
 if (targetIdentity.netId !== wireHit.net.id || targetIdentity.pathIndex !== wireHit.branch) {
-logLine('wire target must be on the selected wire');
+logLine('Click a point on the selected wire, or select a different wire first.');
 return;
 }
 P = targetIdentity.point;
@@ -76935,20 +77025,20 @@ point: { ...P },
 };
 }
 if (k < 0) {
-logLine('no junction point on that wire');
+logLine('A wire cannot connect at this point. Click a different point on the wire.');
 return;
 }
 if (src.refdes) {
 const srcNet = circuit.netOfTerminal(`${src.refdes}.${src.term}`);
 if (srcNet && srcNet.id === wireHit.net.id) {
-logLine('already the same net');
+logLine('These points are on the same net already.');
 return;
 }
 }
 const before = snapshot();
 const draftPath = draftRoutePath(wire, P);
 if (!draftPath || draftPath.length < 2) {
-logLine('unable to route wire safely');
+logLine('There is no clear route for the wire. Move a part to make room.');
 return;
 }
 const points = draftPath.slice(1, -1);
@@ -78796,7 +78886,7 @@ const point = expected.point;
 const moved = point.x !== expected.from.x || point.y !== expected.from.y;
 if (!moved) continue;
 if ([...circuit.components.values()].some((c) => c.worldTerminals().some((t) => t.x === point.x && t.y === point.y))) {
-throw new Error(`managed bridge junction landed on a component pin on ${id}`);
+throw new Error(`a junction of net ${id} lands on a pin`);
 }
 }
 }
@@ -79643,7 +79733,7 @@ wire.source = { refdes: comp.refdes, term: key };
 wire.points = [];
 hintLine(`WIRE: from ${comp.refdes}.${key} · click or type the target terminal`);
 } else if (comp.refdes === wire.source.refdes && key === wire.source.term) {
-logLine('same terminal');
+logLine('The wire starts at this terminal. Type a different terminal.');
 } else {
 try {
 connectWireToTerminal({ refdes: comp.refdes, term: key });
@@ -80360,7 +80450,7 @@ deleteMode = true;
 render();
 }
 function activateWire() {
-if (hasWireDraft()) { logLine('active interaction retained'); render(); return; }
+if (hasWireDraft()) { logLine('A wire is not complete. Click a pin or a wire to complete it, or press Esc to cancel it.'); render(); return; }
 leaveActiveInteraction();
 disarmTools();
 terminalSnap = !!altHeld;
@@ -80760,7 +80850,7 @@ fitView();
 restoreStartup().then(async (showAtlas) => {
 await syncActiveCircuit();
 if (showAtlas) await openAtlas({ startup: true });
-}).catch((err) => logLine(`Cannot restore the last document: ${err.message}`, 'error'))
+}).catch((err) => logLine(`Cannot restore the last design: ${err.message}`, 'error'))
 .finally(revealStartup);
 startSessionHeartbeat();
 syncActiveCircuit();
@@ -80772,7 +80862,7 @@ logLine('Ready. Press ? for the keys.');
 } catch (err) {
 const b = banner();
 if (b) {
-b.textContent = `Init failed: ${err && err.message ? err.message : err}`;
+b.textContent = `The editor cannot start: ${err && err.message ? err.message : err}`;
 b.classList.add('error');
 }
 throw err;
@@ -81289,7 +81379,7 @@ const port = conflicts.find((conflict) => conflict.kind === 'port')?.component;
 const target = port ? `port ${port.refdes}` : 'an existing named net';
 return confirmChoice({
 title: 'Connect named nets?',
-message: `The name ${name} is already used by ${target}. Connect this net to the existing name by its name only?${shortedPartsWarning(conflicts)}`,
+message: `The name ${name} is already used by ${target}. Connect this net to it by name, without a wire?${shortedPartsWarning(conflicts)}`,
 confirmLabel: 'Connect',
 cancelLabel: 'Keep separate',
 });
@@ -82936,11 +83026,11 @@ note,
 }
 function runBlock(current) {
 const budget = el('input', { type: 'text', class: 'signal-flow-optimize-field', 'aria-label': 'Evaluations', title: 'Most candidates to score', value: String(current.evaluations), onchange: (ev) => { const v = Math.round(Number(ev.target.value)); if (v >= 50) { current.evaluations = v; changed(); } } });
-const prune = el('input', { type: 'checkbox', 'aria-label': 'Zero coefficients that barely matter' });
+const prune = el('input', { type: 'checkbox', 'aria-label': 'Set coefficients with almost no effect to zero' });
 prune.checked = current.prune !== false;
 prune.addEventListener('change', () => { current.prune = prune.checked; changed(); });
 return el('div', { class: 'signal-flow-optimize-group' }, [
-el('label', { class: 'signal-flow-spectrum-toggle', title: 'Try small coefficients at zero' }, [prune, el('span', { text: 'Zero coefficients that barely matter' })]),
+el('label', { class: 'signal-flow-spectrum-toggle', title: 'Try small coefficients at zero' }, [prune, el('span', { text: 'Set coefficients with almost no effect to zero' })]),
 el('div', { class: 'signal-flow-swing-controls' }, [
 controlPair('Candidates', budget),
 controlPair('', el('button', { type: 'button', class: 'signal-flow-optimize-run', text: 'Run', onclick: () => (running ? running.stop() : run()) })),
@@ -83036,7 +83126,7 @@ el('span', { class: 'signal-flow-optimize-number', text: what, title: spec ? `Th
 ]);
 };
 return el('div', { class: 'signal-flow-optimize-sensitivity' }, [
-el('div', { class: 'signal-flow-optimize-heading', text: fragile.length ? `Sensitive to ${fragile.length === 1 ? 'one coefficient' : `${fragile.length} coefficients`}` : 'Sensitivity: none fragile' }),
+el('div', { class: 'signal-flow-optimize-heading', text: fragile.length ? `Sensitive to ${fragile.length === 1 ? 'one coefficient' : `${fragile.length} coefficients`}` : 'Sensitivity: no coefficient is sensitive' }),
 el('p', { class: 'field-hint', text: `The largest change of a transfer-function spec when one coefficient changes by 1%. The swing test has too much noise for this measurement. A mark shows ${SENSITIVE_DB} dB or more for each 1%, or an unstable result at 1%. The parts of that coefficient must match to that accuracy. "On a limit" means that a 1% change fails a limit that the result just meets.` }),
 gridTable(['Coefficient', 'Change'], entries.map(row)),
 ]);
@@ -83406,7 +83496,7 @@ if (current.prune !== false && isFeasible(best) && !stopped()) {
 const groups = coefficientGroups(circuit, names).map((group) => group.names);
 const candidates = pruneCandidates(names, best.own, groups);
 if (candidates.length) {
-say(`Trying ${candidates.length === 1 ? 'a coefficient that barely matters' : `${candidates.length} coefficients that barely matter`} at zero, verified at length...`);
+say(`Trying ${candidates.length === 1 ? 'a coefficient with almost no effect' : `${candidates.length} coefficients with almost no effect`} at zero, verified at length...`);
 final = await driveSearch(pruneSearch(candidates, { own: best.own, start: best.score, links }), pool);
 }
 }
@@ -87457,7 +87547,7 @@ const what = win.doc ? win.doc.name : win.model ? 'the small-signal model' : 'th
 let write;
 try {
 if (win.pasted) {
-if (!navigator.clipboard?.write || typeof ClipboardItem !== 'function') throw new Error('image clipboard is unavailable in this browser');
+if (!navigator.clipboard?.write || typeof ClipboardItem !== 'function') throw new Error('this browser cannot copy images');
 const png = pngOf(win.pasted.src);
 png.catch(() => {});
 write = navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
@@ -88439,7 +88529,7 @@ detailEl.innerHTML = '<div class="no-items">Select a component or label to inspe
 return;
 }
 if (isTransientCopyGhostRef(comp.refdes)) {
-detailEl.innerHTML = '<div class="no-items">Copy ghost — commit it to inspect its terminals</div>';
+detailEl.innerHTML = '<div class="no-items">Click the drawing to put the copy. Then you can inspect its terminals.</div>';
 return;
 }
 detailEl.appendChild(detailHeader(componentDisplayName(comp), comp.value ? `${shortPlacementLabel(comp.type)} · ${switchPhase(comp) ? `phase ${plainMarkup(comp.value)}` : comp.value}` : shortPlacementLabel(comp.type)));
@@ -89855,7 +89945,7 @@ if (!written?.box) return;
 alignLabelColumn(written.ids, { left: written.left, top: written.top });
 setSelection([]);
 setLabelSelection([written.box.id]);
-logLine(target ? 'updated the plot on the drawing in place' : 'placed the graph on the drawing; drag to move it, its corners to resize');
+logLine(target ? 'Updated the plot on the drawing.' : 'Added the plot to the drawing. Drag it to move it. Drag its corners to change its size.');
 render();
 }
 const legendOf = (box) => editor.circuit.plotLegend(box);
@@ -90918,7 +91008,7 @@ edits.push({ part, column, text: cellText || null });
 }
 }
 if (!edits.length) {
-say('Nothing here takes that.', 'error');
+say('No selected cell can take the copied value.', 'error');
 return 0;
 }
 return applyEdits(edits, 'Pasted');
@@ -91539,11 +91629,11 @@ const sel = label
 : '';
 const touch = usingTouch();
 const parts = [];
-if (editor.analysisPick) parts.push('click a wire or pin for the analysis node · Esc cancel');
+if (editor.analysisPick) parts.push('click a wire or pin for the analysis node · Esc cancels');
 if (touch && editor.mode === 'insert' && editor.pendingPlace) {
 parts.push(`place ${editor.pendingPlace.kind === 'label' ? 'label' : editor.pendingPlace.type} · drag it, then let go${editor.pendingPlace.kind === 'component' ? ` · ${GHOST_FINGERS}` : ''}`);
 } else if (editor.mode === 'insert') {
-parts.push(editor.pendingPlace ? `place ${editor.pendingPlace.kind === 'label' ? 'label' : editor.pendingPlace.type} @ click/Enter · arrows move · R/Shift+R/Ctrl+R · Alt symmetric · Esc cancel` : editor.insertQuery ? `~${editor.insertQuery} · Enter pick` : 'type or alias to filter · Esc exit');
+parts.push(editor.pendingPlace ? `place ${editor.pendingPlace.kind === 'label' ? 'label' : editor.pendingPlace.type} · click or Enter puts it · arrows move it · r turns it · Shift+R mirrors it · hold Alt for a mirrored pair · Esc cancels` : editor.insertQuery ? `parts like "${editor.insertQuery}" · Enter picks the marked one` : 'type the name of a part · Esc exits');
 }
 if (editor.symmetry) {
 const mirroring = editor.drag?.mode === 'copyghost' ? !!editor.drag.ghost?.mirror : !!symmetryTwin();
@@ -91551,19 +91641,19 @@ parts.push(editor.symmetry.operation
 ? `SYMMETRY about ${symmetryAxisText()}${editor.symmetry.settled ? ' (held)' : ''}${editor.activeSymmetryCells ? ` · ${editor.activeSymmetryCells} ${editor.activeSymmetryCells === 1 ? 'cell' : 'cells'} each side, ${editor.activeSymmetryCells * 2} apart` : ''}${mirroring ? (editor.drag?.mode === 'copyghost' ? ' · commits both' : ' · Enter places both') : ' · on the axis'}`
 : `SYMMETRY armed at (${editor.symmetry.pin.x},${editor.symmetry.pin.y}) · move to mirror`);
 }
-if (editor.labelMode === 'net') parts.push('click wire · selected/highlighted net resolves crossings · Esc cancel');
+if (editor.labelMode === 'net') parts.push('click a wire to label its net · where two nets cross, select one of them first · Esc ends');
 if (editor.labelMode === 'highlight') parts.push('click a wire, pin, net label, rail marker, or port to cycle its net color · 8 removes all · Esc exits');
-if (editor.labelMode === 'annotation') parts.push('click anywhere for free text · Esc cancel');
-if (editor.labelMode === 'equation') parts.push('click anywhere for LaTeX equation · Enter/blur commit · Esc cancel');
+if (editor.labelMode === 'annotation') parts.push('click anywhere to put free text · Esc cancels');
+if (editor.labelMode === 'equation') parts.push('click anywhere to put a LaTeX equation · Enter keeps it · Esc cancels');
 if (editor.labelMode === 'table') parts.push('click to place a table, then pick its size · Esc exits');
 if (editor.wire) {
 parts.push(
 `${editor.terminalSnap ? 'TERMINAL SNAP · ' : ''}` + (editor.wire.source
 ? editor.wire.source.fixed
-? `WIRE fixed endpoint @ (${editor.wire.source.fixed.point.x},${editor.wire.source.fixed.point.y}) → click points / target`
+? `WIRE from (${editor.wire.source.fixed.point.x},${editor.wire.source.fixed.point.y}) · click points, then a target`
 : editor.wire.source.refdes
-? `WIRE ${editor.wire.source.refdes}.${editor.wire.source.term} → terminal click commits · other clicks guide · Enter commits`
-: `WIRE (${editor.wire.source.x},${editor.wire.source.y}) → terminal click commits · other clicks guide · Enter commits`
+? `WIRE from ${editor.wire.source.refdes}.${editor.wire.source.term} · click a terminal to complete it · other clicks add corners · Enter ends it here`
+: `WIRE from (${editor.wire.source.x},${editor.wire.source.y}) · click a terminal to complete it · other clicks add corners · Enter ends it here`
 : `WIRE (${editor.wire.routeStyle || editor.routeMode}): click a terminal or point to start${editor.terminalSnap ? ' · drag to wire the pins passed' : ''}`),
 );
 }
@@ -91579,7 +91669,7 @@ const suggestion = arrangeSuggestionHint();
 if (suggestion) parts.push(suggestion);
 if (editor.netWarnings.length) parts.push('⚠ wire overlap with another net (highlighted)');
 if (editor.unroutedPins.length) parts.push(`⚠ ${editor.unroutedPins.map(({ ref }) => ref).join(', ')}: no room for the wire (circled) · move a part, then reroute`);
-if (editor.circuit.netNameWarnings?.length) parts.push('⚠ merged net names require reconciliation');
+if (editor.circuit.netNameWarnings?.length) parts.push('⚠ joined nets had different names · run Design Check (x)');
 if (editor.clipboardNotice) parts.unshift(editor.clipboardNotice);
 const fields = statusFields({
 mode: editor.analysisPick ? 'PICK NET' : interaction.label,
@@ -91772,7 +91862,7 @@ return hints;
 if (hover.part) {
 add('q', 'edit value');
 add('z', 'change type');
-add('right-drag', 'quick actions');
+add('right-hold', 'ring of actions');
 return hints;
 }
 if (empty) {
@@ -91997,7 +92087,7 @@ return PASTE_STYLE_FIELDS.filter(({ field }) => style[field] !== undefined && ta
 function pasteStyleFields(fields) {
 const style = editor.clipboard?.style;
 if (!style) {
-logLine('nothing copied');
+logLine('There is no style to paste. Copy one object first.');
 return false;
 }
 noteTip('style-paste');
@@ -92040,7 +92130,7 @@ return true;
 }
 function pasteStyle() {
 if (!editor.clipboard?.style) {
-logLine(editor.clipboard ? 'style paste requires a single copied object' : 'nothing copied');
+logLine(editor.clipboard ? 'You can paste a style only from one object. Copy one object.' : 'There is no style to paste. Copy one object first.');
 return false;
 }
 noteTip('style-paste');
@@ -95213,7 +95303,7 @@ const naturalCompare = new Intl.Collator(undefined, { numeric: true, sensitivity
 const EDITOR_KEYMAP = Object.freeze([
 ['anywhere in the editor', [
 ['Shift+P', 'Show or hide the side panel with the components, the nets, and the selection.'],
-['Shift+S', 'Show or hide the analysis window. Its modes are circuit, signal flow, switched-cap, and logic.'],
+['Shift+S', 'Show or hide the analysis window. Its modes are Circuit, Signal flow, Switched-cap, Logic, and Synthesis.'],
 ['Shift+V', 'Show or hide the reference windows. A reference window shows a different design next to this design.'],
 ['Shift+W', 'Show or hide the plots. Drag to move the view. Right-drag to zoom. Double-click to see the full plot.'],
 ['Shift+E', 'Show or hide the calculator. Up and Down show the earlier lines.'],
@@ -95238,9 +95328,9 @@ const EDITOR_KEYMAP = Object.freeze([
 ['drag from a pin', 'Draw a wire without wire mode. Drop it on a pin or a wire. Drop it on empty space to add a part.'],
 ['terminal letters', 'Select a terminal or complete a connection during wiring.'],
 ['Backspace (wire)', 'Remove the last point of the wire that is not complete.'],
-['l', 'Type net label names, then click a wire for each name. A bus name such as DOUT[3:0] gives one name for each bit.'],
-['p', 'Type port names, then click to put each port. Press p again to change between input, output, and inout.'],
-['n', 'Type free text, then click to put it. The editor asks for more text until you press Esc.'],
+['l', 'Type net label names and press Enter. Then click a wire for each name. A bus name such as DOUT[3:0] gives one name for each bit.'],
+['p', 'Type port names and press Enter. Then click to put each port. Press p again to change between input, output, and inout.'],
+['n', 'Type free text and press Enter. Then click to put it. The editor asks for more text until you press Esc.'],
 ['e', 'Put an equation label in LaTeX. The label starts with $$ and opens the text editor.'],
 ['Alt+Shift+F', 'Align the columns of the table that you write, on the drawing or in the notes.'],
 ['Alt+Shift+Arrow', 'Move the column or the row of the text cursor in the table that you write.'],
@@ -95265,7 +95355,7 @@ const EDITOR_KEYMAP = Object.freeze([
 ['Ctrl/Cmd+Shift+C', 'Copy the selection as an image for other applications. If nothing is selected, copy the full drawing.'],
 ['Ctrl/Cmd+V', 'Paste the copied objects, a picture, or the cells of a table at the cursor.'],
 ['Ctrl/Cmd+Shift+V', 'Paste the style of one copied object.'],
-['Delete', 'Start the delete tool. Click the objects to delete. The tool stays on until Esc.'],
+['Delete', 'Delete the selected objects. If nothing is selected, start the delete tool: click each object to delete. The tool stays on until Esc.'],
 ['dd', 'Delete the selected objects.'],
 ['q', 'Type a value for the selected parts and labels, or for the item at the cursor. The value can be a value, a size, a name, or text.'],
 ['z', 'Change the type of the selected parts, for example nmos to pmos or R to C. The wires stay. On a box or a circle, z changes the shape.'],
@@ -95295,8 +95385,7 @@ const EDITOR_KEYMAP = Object.freeze([
 ['Enter', 'Select the label or the component at the cursor.'],
 ['click a selected object', 'Select the next object below it at that point.'],
 ['Ctrl/Cmd+A', 'Select all components, labels, and nets that are not empty.'],
-['Tab / Shift+Tab (selection)', 'Select the next or the previous component or label.'],
-['Tab / Shift+Tab (focus)', 'Move the focus through the objects on the drawing. Press Enter or Space to select one.'],
+['Tab / Shift+Tab (selection)', 'With one component or label selected, select the next or the previous one.'],
 ['Esc', 'Stop the current action.'],
 ]],
 ['view', [
@@ -95305,7 +95394,7 @@ const EDITOR_KEYMAP = Object.freeze([
 ['Space+drag', 'Move the view.'],
 ['two fingers', 'Move the view and zoom.'],
 ['drag with a finger', 'Move the view from an empty area. On an object, move the object.'],
-['double tap', 'Open the menu of an object. On an empty area, open the parts list.'],
+['double tap', 'Edit the name, the value, or the text of an object. If it has none, open its menu. On an empty area, open the parts list.'],
 ['hold', 'Open the ring of parts or related items. Slide to an item and let go, or let go and then tap an item.'],
 ]],
 ['atlas', [
@@ -95336,9 +95425,9 @@ const EDITOR_KEYMAP = Object.freeze([
 ['file and console', [
 ['Ctrl/Cmd+S', 'Save.'],
 ['Ctrl/Cmd+Shift+S', 'Save as. Select a folder and a name.'],
-['Ctrl/Cmd+O', 'Open a document file from a folder.'],
+['Ctrl/Cmd+O', 'Open a design file from a folder.'],
 ['Ctrl/Cmd+E', 'Open the export dialog.'],
-['drop a file', 'Drop a .json file on the window to open a copy. Drop a CSV file to plot it.'],
+['drop a file', 'Drop a .json file on the window to open the design. Drop a CSV file to plot it.'],
 ['x / Shift+X', 'Check the design. Shift+X saves without a check.'],
 ['/ / Ctrl/Cmd+F', 'Find parts, nets, and label text. Esc clears the search. In the notes, Learn, or the sizing window, Ctrl/Cmd+F finds text in that window.'],
 ['Ctrl/Cmd+H', 'Replace text in names and labels. Aa makes the search case-sensitive. .* uses a regular expression. Enter replaces all.'],
@@ -95365,15 +95454,15 @@ const EDITOR_KEYMAP = Object.freeze([
 ['Esc', 'Remove the ghost or stop insert mode.'],
 ]],
 ['labels', [
-['l', 'Type the names, then click a wire for each name. Press Esc to stop.'],
-['n', 'Type the text, then click to put it. The editor then goes back to selection.'],
+['l', 'Type the names and press Enter. Then click a wire for each name. Press Esc to stop.'],
+['n', 'Type the text and press Enter. Then click to put it. Press Esc to stop.'],
 ['t / = / F2', 'Edit the selected label or part name, or the one at the pointer.'],
-['Shift+Left / Shift+Right', 'Align the text to the left or to the right. The default is the center.'],
+['Shift+Left / Shift+Right', 'Align the text to the left or to the right. Press the same keys again to go back to the default.'],
 ['dd / Delete', 'Delete the selected label.'],
 ['double-click', 'Edit the label text in place.'],
 ['Tab / Shift+Tab', 'Save the label edit, then select the next or the previous label.'],
 ['Ctrl/Cmd+, / Ctrl/Cmd+.', 'In the label editor, make the selected text a subscript or a superscript.'],
-['Enter / blur', 'Save the label edits. Esc cancels them.'],
+['Enter / click outside', 'Save the label edits. Esc cancels them.'],
 ]],
 ['mouse', [
 ['left', 'Click to select. Drag on empty space to select an area. Drag an object to move it.'],
@@ -95386,12 +95475,12 @@ const EDITOR_KEYMAP = Object.freeze([
 ['Ctrl/Cmd+drag a wire', 'Start a new branch from that point.'],
 ['drag a resize handle', 'Change the size of a block or a box. Hold Shift to make it square. Hold Ctrl/Cmd to keep its center.'],
 ['drop a part on a wire', 'If two in-line pins of a free part are on one straight wire, the editor puts the part into the wire.'],
-['Shift+drag (Delete)', 'Cut the wire segments that the stroke crosses.'],
+['Shift+drag (Delete)', 'Delete the wire segments, parts, and labels that the stroke crosses.'],
 ['double-click paper', 'Open the insert menu at that point.'],
 ['middle', 'Drag to move the view.'],
-['right-hold paper', 'Open the part palette. Move toward a part to put it there. Stop on a sector to see its variants.'],
-['right-hold a pin', 'Connect the pin to a ground, a supply, VCM, a port, a stub with a label, or a wire.'],
-['right-hold a part', 'Change the part to a related type.'],
+['right-hold paper', 'Open the ring of parts. Move toward a part and let go. Then click to put it. Stop on a sector to see its variants.'],
+['right-hold a pin', 'Connect the pin to a ground, a supply, VCM, a port, a stub with a label, or a wire. On a connected pin, show the net options.'],
+['right-hold a part', 'Turn, mirror, copy, move, or delete the part, or change its value or its type.'],
 ['right-hold a wire', 'Show the net options: name, label, highlight color, tidy, and delete the run.'],
 ['right tap / drag', 'Tap to open the context menu. Drag to zoom to a box.'],
 ['wheel', 'Zoom at the pointer. With trackpad scrolling on, scroll moves the view and pinch zooms.'],
@@ -96175,7 +96264,7 @@ const TUTORIAL_STEPS = Object.freeze([
 {
 id: 'tail',
 title: 'Place the tail transistor',
-text: 'Press **i** and type **nmos**. Click the marked position at the bottom. To see all keys, press **?** at any time.',
+text: 'Press **i** and type **nmos**. Press **Enter**. Then click the marked position at the bottom. To see all keys, press **?** at any time.',
 touch: 'Tap **Insert** and then **NMOS transistor**. Drag on the drawing to move the part. Let go when the part is on the marked position.',
 targets: 'tail',
 done: (circuit, roles) => roles.nmos.length >= 1,
@@ -96425,7 +96514,7 @@ id: 'ota',
 title: 'Draw a five-transistor OTA',
 card: '5T OTA',
 name: 'tutorial-5t-ota',
-blurb: 'This takes about five minutes, in a new document. You put the transistors, connect them, add the rails and ports, and name the nets. The card shows the position of each part.',
+blurb: 'This takes about five minutes, in a new design. You put the transistors, connect them, add the rails and ports, and name the nets. The card shows the position of each part.',
 steps: TUTORIAL_STEPS,
 targets: TUTORIAL_TARGETS,
 roles: tutorialRoles,
