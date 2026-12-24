@@ -210,7 +210,7 @@ function liveLabel(trace) {
 // the trace it was held from. It becomes a trace as a Derive brings it back;
 // the traces drawn, each held one named by the Values it was held at.
 const { holds, holdsChanged, label: traceLabel, shown: shownTraces, restore: restoreHolds } = heldTraces('small-signal', {
-  traces: () => traces, heldLabel, liveLabel, heldFrom, liveOf: (trace) => trace.id, skip: (record) => !record.ratios,
+  traces: () => traces, heldLabel, liveLabel, heldFrom, isOf: (record, trace) => record.of === trace.id, skip: (record) => !record.ratios,
 });
 
 /** Hold a trace: a copy at the Values now, in a color of its own. */

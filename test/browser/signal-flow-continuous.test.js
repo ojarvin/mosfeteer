@@ -18,7 +18,7 @@ describe('signal-flow analysis of continuous-time diagrams', { skip: browserSkip
   const type = (selector, text) => h.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.value = ${JSON.stringify(text)}; e.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   const results = () => h.evaluate(`document.querySelector('.signal-flow-results').textContent`);
   const derive = async (name) => {
-    await h.open(name);
+    if (name) await h.open(name);
     if (await h.evaluate(`document.getElementById('analysis-dialog').hidden`)) await h.key('S');
     await h.until(`!document.getElementById('analysis-dialog').hidden`);
     await h.click('.signal-flow-derive');
@@ -93,5 +93,71 @@ describe('signal-flow analysis of continuous-time diagrams', { skip: browserSkip
     await h.evaluate(`${h.module('editor-state.js')}.then((s) => { s.editor.circuit.analysisValues.coefficients.T_d = 0.5; })`);
     await h.click('.signal-flow-derive');
     await h.until(`/none: the loop is unstable/.test(document.querySelector('.signal-flow-results').textContent)`, 10000);
+  });
+
+  test('a modulator derived again at other numbers keeps one trace for each result, and its held trace comes back after a reload', async () => {
+    await derive('modulator');
+    await tab('Magnitude');
+    const legend = () => h.evaluate(`[...document.querySelectorAll('.plots-window .signal-flow-legend-row .signal-flow-legend-math')].map((m) => m.textContent.replace(/\\s+/g, ' ').trim())`);
+    const again = async (name, value) => {
+      await type(`.signal-flow-coefficient[data-name="${name}"] .signal-flow-coefficient-value`, value);
+      await derive();
+    };
+    const first = await legend();
+    await again('k_2', '1.6');
+    assert.deepEqual(await legend(), first, 'the sliders move the traces: a second Derive adds none');
+    await h.evaluate(`document.querySelector('.plots-window .signal-flow-legend-hold').click()`);
+    await again('k_2', '1.4');
+    assert.equal((await legend()).length, first.length + 1);
+    // The same design read from its file: the held copy joins its live one.
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => window.__load(m.editor.circuit.toJSON()))`);
+    await h.settle();
+    await derive();
+    const back = await legend();
+    assert.equal(back.length, first.length + 1, JSON.stringify(back));
+    assert.match(back.join(' | '), /k_?2 ?= ?1\.6/);
+    // Another coefficient with the same number is another function.
+    await h.evaluate(`window.__run('value K1 k_3')`);
+    await derive();
+    assert.equal((await legend()).length, 2 * first.length + 1);
+  });
+
+  test('a sweep and a swing keep the name of the output they ran at when another output is picked', async () => {
+    await derive('modulator');
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.circuit.windows.sweep = { name: 'k_1', points: 2, samples: 4096, measures: [] }; })`);
+    await tab('Swing');
+    await h.click('.plots-window .signal-flow-swing-run');
+    await h.until(`/^Full scale/.test(document.querySelector('.plots-window .signal-flow-swing-status').textContent)`, 20000);
+    const tone = () => h.evaluate(`[...document.querySelectorAll('.plots-window .signal-flow-swing .net-pick')].map((p) => p.textContent).filter((t) => /tone/.test(t))`);
+    const named = await tone();
+    await tab('Sweep');
+    await h.click('.plots-window .sweep-run');
+    await h.until(`/^2 points/.test(document.querySelector('.plots-window .sweep-status').textContent)`, 30000);
+    const drawn = () => h.evaluate(`document.querySelector('.plots-window .sweep-plot').textContent`);
+    assert.match(await drawn(), /SNDR/);
+    await h.evaluate(`(() => { const s = document.getElementById('signal-flow-output'); s.value = [...s.options].find((o) => o.value !== s.value).value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await derive();
+    // The output picked now was not measured: its name is on no old curve.
+    assert.doesNotMatch(await drawn(), /SNDR/);
+    assert.match(await h.evaluate(`document.querySelector('.plots-window .sweep-status').textContent`), /Sweep again/);
+    await tab('Swing');
+    await h.evaluate(`document.querySelector('.plots-window .signal-flow-swing .net-pick input').click()`);
+    assert.deepEqual(await tone(), named);
+  });
+
+  test('Update plot waits for the spectrum of the numbers now', async () => {
+    await derive('modulator');
+    await tab('Magnitude');
+    await h.evaluate(`(() => { const c = document.querySelector('.plots-window .signal-flow-spectrum-toggle input'); if (!c.checked) c.click(); })()`);
+    await h.until(`!!document.querySelector('.plots-window .signal-flow-legend-spectrum')`, 20000);
+    await h.evaluate(`[...document.querySelectorAll('.plots-window .signal-flow-graph .signal-flow-graph-actions button')].find((b) => b.textContent === 'Annotate').click()`);
+    const spectrum = () => h.evaluate(`JSON.stringify(window.__circuit().labels.find((l) => l.plot?.kind === 'response').plot.traces.find((t) => t.background).points)`);
+    const old = await spectrum();
+    await type('.signal-flow-coefficient[data-name="k_2"] .signal-flow-coefficient-value', '1.4');
+    await h.evaluate(`Promise.all([${h.module('signal-flow-ui.js')}, ${h.module('editor-state.js')}]).then(([m, s]) => m.updatePlot([...s.editor.circuit.labels.values()].find((l) => l.plot)))`);
+    const updated = await spectrum();
+    assert.notEqual(updated, old);
+    await h.evaluate(`Promise.all([${h.module('signal-flow-ui.js')}, ${h.module('editor-state.js')}]).then(([m, s]) => m.updatePlot([...s.editor.circuit.labels.values()].find((l) => l.plot)))`);
+    assert.equal(await spectrum(), updated);
   });
 });

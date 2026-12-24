@@ -85,7 +85,7 @@ let traces = [];
 // it was held from comes back. The traces drawn, each held one named by
 // the numbers it was held at.
 const { holds, holdsChanged: saveHeld, label: traceLabel, shown: shownTraces, restore: restoreHolds } = heldTraces('signal-flow', {
-  traces: () => traces, heldLabel, liveLabel, heldFrom, liveOf: (trace) => trace.id, skip: (record) => record.kind === 'spectrum',
+  traces: () => traces, heldLabel, liveLabel, heldFrom, isOf: (record, trace) => [trace.id, trace.derivedId].includes(record.of), skip: (record) => record.kind === 'spectrum',
 });
 const heldSpectraList = () => holds().filter((record) => record.kind === 'spectrum');
 /** The held records changed (a hold, a removal, a box ticked): saved. */
@@ -355,6 +355,7 @@ function clearResults() {
   clearTimeout(swingTimer); // and one waiting for the sliders to settle
   locusRun++;
   spectrumRunner.drop(); // and a spectrum waiting to run
+  spectrumSettled();
   for (const key of ['swing', 'spectrum']) plotsBusy.set(key, false);
   swing = null;
   swingOld = false;
@@ -590,7 +591,7 @@ function loopData(key, result) {
 
 // ----- swing: each net's peak against the input amplitude ------------------------------
 
-// The last sweep: { signals, fullScale, frequency, points: [{ a, peaks, tone, overloaded }] }.
+// The last sweep: { signals, output, fullScale, frequency, points: [{ a, peaks, tone, overloaded }] }.
 let swing = null;
 let swingRun = 0; // a sweep in progress stops when a newer one starts
 let swingShown = null; // keys of the nets on the plot
@@ -694,7 +695,7 @@ function sweepSwing(done) {
   }
   status.classList.remove('analysis-error');
   const amplitudes = sweepAmplitudes();
-  swing = { signals: sim.signals, fullScale: sim.fullScale, frequency: sim.frequency, points: [] };
+  swing = { signals: sim.signals, output: flow().output, fullScale: sim.fullScale, frequency: sim.frequency, points: [] };
   if (!swingShown) swingShown = new Set([...sim.signals.filter((s) => ['state', 'quantizer-input', 'output'].includes(s.role)).map((s) => s.key), SWING_TONE]);
   // Its coefficients get sliders, derived or not.
   renderCoefficients();
@@ -749,7 +750,7 @@ function swingTraces() {
     points: swing.points.map((p) => ({ a: p.a, db: p.overloaded ? null : db(p.peaks[entry.index]) })),
   }));
   if (swing.points.some((p) => p.tone !== null && p.tone !== undefined)) {
-    const output = swing.signals.find((s) => s.key === flow().output);
+    const output = swing.signals.find((s) => s.key === swing.output);
     traces.push({ key: SWING_TONE, tone: true, label: `\\text{tone at } ${output?.name || 'out'}`, color: TRACE_COLORS[traces.length % TRACE_COLORS.length], points: swing.points.map((p) => ({ a: p.a, db: p.overloaded ? null : db(p.tone) })) });
   }
   return traces;
@@ -1075,7 +1076,7 @@ function heldFrom(record, live, value = live.value) {
     value: withCoefficients(value, record.values),
     color: record.color,
     on: record.on !== false,
-    held: { values: record.values, base: record.base, key: record.key, of: record.of, ...(Number.isFinite(record.offset) ? { offset: record.offset } : {}) },
+    held: { values: record.values, base: record.base, key: record.key, of: live.id, ...(Number.isFinite(record.offset) ? { offset: record.offset } : {}) },
   };
 }
 
@@ -1156,27 +1157,34 @@ function spectrumStatus() {
 }
 
 const spectrumRunner = latestRunner('spectrum', simulatedSpectrum); // in a worker thread
+let spectrumSettled = () => {}; // the end of the last runSpectrum
 
 /** Simulate the spectrum in a worker thread, the windows free meanwhile;
  *  where none can start, in this one after the busy dots are on screen.
- *  The latest ask wins: a run still going for an older one is stopped. */
+ *  The latest ask wins: a run still going for an older one is stopped.
+ *  Resolves when the spectrum shown is that of the latest ask. */
 function runSpectrum() {
+  const settledBefore = spectrumSettled;
+  const settled = new Promise((resolve) => { spectrumSettled = resolve; });
+  settledBefore(settled);
   const settings = flow().spectrum || {};
   if (!settings.on || !hasQuantizer()) {
     spectrumRunner.drop();
     plotsBusy.set('spectrum', false);
     spectrum = null;
     renderGraph();
-    return;
+    spectrumSettled();
+    return settled;
   }
   plotsBusy.set('spectrum', true);
   const request = spectrumRequest();
   const finish = (result) => {
     plotsBusy.set('spectrum', false);
     showSpectrum(request, result);
+    spectrumSettled();
   };
-  if (request.error) { spectrumRunner.drop(); finish(request); return; }
-  spectrumRunner.ask(request, finish);
+  if (request.error) { spectrumRunner.drop(); finish(request); } else spectrumRunner.ask(request, finish);
+  return settled;
 }
 
 /** What one spectrum run simulates, from the settings and the sliders:
@@ -1296,13 +1304,26 @@ function bandControls() {
   return row;
 }
 
+/**
+ * What a result's trace is known by: its output, its input, and its function.
+ * The sliders move a trace, so the function of a sampled result is its
+ * equation at numbers that come from the names of its coefficients, not at
+ * the sliders' numbers: a second Derive finds the trace again.
+ */
+function traceId(entry, output) {
+  const numberOf = (name) => 1 + [...name].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 997, 7) / 997;
+  const own = entry.sampled && entry.value.at(Object.fromEntries(entry.value.symbols.map((name) => [name, numberOf(name)])));
+  const { equation } = own ? sampledEquation({ ...entry, value: { ...entry.value, at: () => own } }) : entry;
+  return `${output.key}\n${entry.input}\n${equation}`;
+}
+
 /** Add an entry's response to the graph (a graph keeps one variable). */
 function addTrace(entry, variable, output) {
-  const id = `${output.key}\n${entry.input}\n${entry.equation}`;
+  const id = entry.traceId;
   if (traces.some((trace) => trace.id === id)) return;
   const color = freeTraceColor(new Set(traces.map((trace) => trace.color)), traces.length);
   // A trace is named by its ratio (OUT/IN); the equation can be annotated on its own.
-  traces.push({ id, label: entry.label, equation: entry.equation, color, value: entry.value, variable, on: true, noise: !!entry.quantizer, ...(entry.continuous ? { continuous: true } : {}), input: entry.input, output: output.key, ...(output.decimation > 1 ? { decimation: output.decimation } : {}) });
+  traces.push({ id, derivedId: `${output.key}\n${entry.input}\n${entry.equation}`, label: entry.label, equation: entry.equation, color, value: entry.value, variable, on: true, noise: !!entry.quantizer, ...(entry.continuous ? { continuous: true } : {}), input: entry.input, output: output.key, ...(output.decimation > 1 ? { decimation: output.decimation } : {}) });
   // The design keeps its held copies, and they come back with it.
   restoreHolds();
 }
@@ -1629,7 +1650,9 @@ async function updatePlots(boxes = null, { table = true, xScale = null } = {}) {
   const job = { stopped: false, current: null, stop() { this.stopped = true; this.current?.stop(); } };
   updating = job;
   try {
-    if (flow().spectrum?.on) runSpectrum();
+    // A magnitude graph has the spectrum of these numbers behind its curves.
+    const spectrumRun = flow().spectrum?.on ? runSpectrum() : null;
+    if (boxes.some((box) => plotKind(box) === 'magnitude')) await spectrumRun;
     if (boxes.some((box) => box.plot.kind === 'swing')) {
       logLine('Updating the plots. The swing sweep is in progress...');
       await runSwing();
@@ -1874,7 +1897,7 @@ function appendSqnr(block, entry, ntf, poles) {
 /** A result's switch: pressed when its response is on the graph, pressed
  *  again to take it off. */
 function appendTraceButton(block, entry) {
-  const id = `${latest.output.key}\n${entry.input}\n${entry.equation}`;
+  const id = entry.traceId;
   const plotted = traces.some((trace) => trace.id === id);
   block.append(el('div', { class: 'signal-flow-entry-actions' }, [
     el('button', {
@@ -1965,6 +1988,7 @@ async function derive() {
 /** Show a derived `result`, of the drawing at `reading` (readDrawing). */
 function showDerived(result, reading) {
   latest = result;
+  if (latest.ok) for (const entry of latest.entries) entry.traceId = traceId(entry, latest.output);
   derivedReading = reading;
   section.querySelector('.signal-flow-stale').hidden = readingCurrent(reading);
   // Each new response joins the graph, beside those already there.
