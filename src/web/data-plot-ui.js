@@ -23,6 +23,7 @@ import { plainTex } from '../core/bode-figure.js';
 import { createPaneGrid } from './plot-pane-grid.js';
 import { expressionPoints, normalizeExpr } from '../core/expression-trace.js';
 import { calculate } from '../core/calculator.js';
+import { extentOf } from '../core/plot-scale.js';
 import { compactLayout, paneBeside, paneLayout, paneOfTrace, paneScales, placeTrace, remapCursorPanes, swapPanes, takesScales, withPaneLayout, withPaneScale } from '../core/plot-panes.js';
 import { editor } from './editor-state.js';
 import { logLine } from './status-bar-ui.js';
@@ -560,7 +561,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     /** A new expression's trace, last in the list (its fields under it). */
     addExpression() {
       const xs = shown().flatMap((t) => t.points.map((p) => p[0]));
-      const range = xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 1];
+      const range = xs.length ? extentOf(xs) : [0, 1];
       const expr = normalizeExpr({ text: 'sin(2pi x)', from: range[0], to: range[1] }) || normalizeExpr({ text: 'sin(2pi x)', from: 0, to: 1 });
       const taken = new Set([...shown(), ...(draft.curves || [])].map((t) => t.color));
       const trace = { label: 'sin(2pi x)', color: DATA_TRACE_COLORS.find((c) => !taken.has(c)) || DATA_TRACE_COLORS[0], points: expressionPoints(expr), expr, removed: false, column: `expr${Date.now()}` };

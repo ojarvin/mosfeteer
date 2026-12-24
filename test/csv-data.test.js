@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { cellNumber, columnX, guessFormat, readTable, splitLine, suggestScale, suggestedEvery, tableTraces } from '../src/core/csv-data.js';
 import { dataPlotFromText } from '../src/core/data-plot.js';
 import { MAX_PLOT_POINTS } from '../src/core/model.js';
+import { specView } from '../src/core/plot-scale.js';
+import { plotSpec } from '../src/core/plot-spec.js';
 
 test('a cell is a number, a value with an SI suffix, or a gap', () => {
   assert.equal(cellNumber(' 1.5e-3 '), 1.5e-3);
@@ -144,4 +146,9 @@ test('a file is read every row unless every Nth is asked for; past what a trace 
   assert.equal(dataPlotFromText(big, { y: 'v' }).traces[0].points.length, MAX_PLOT_POINTS);
   assert.throws(() => dataPlotFromText(big), /a plot keeps 160000 points in all: read one row in 2 or fewer \(--every 2\)/);
   assert.equal(dataPlotFromText(big, { every: 2 }).traces[1].points.length, MAX_PLOT_POINTS / 2);
+  // ... and the plot of them all is drawn, a trace from a file on an analysis's plot too.
+  const full = dataPlotFromText(big, { y: 'v' });
+  assert.deepEqual(specView(plotSpec(full), { w: 400, h: 300 }).x, [0, MAX_PLOT_POINTS - 1]);
+  const step = { kind: 'step', unit: 't', range: { low: 0, high: 1 }, traces: [{ label: 'a', color: '#000000', points: [{ t: 0, y: 0 }, { t: 1, y: 1 }] }], extra: full.traces };
+  assert.deepEqual(plotSpec(step).x.range, [0, MAX_PLOT_POINTS - 1]);
 });

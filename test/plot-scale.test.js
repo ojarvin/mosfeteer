@@ -33,6 +33,9 @@ test('log axes tick decades, then 1-2-5, then plain numbers', () => {
   assert.deepEqual(near.filter((t) => t.major).map((t) => t.text), ['0.01', '0.1']);
   const zoomed = axisTicks('log', Math.log10(0.24), Math.log10(0.26));
   assert.ok(zoomed.length >= 3 && zoomed.every((t) => /^0\.2[4-6]\d*$/.test(t.text)), zoomed.map((t) => t.text).join());
+  // Large and small numbers keep the figures that tell the ticks apart.
+  assert.deepEqual(axisTicks('log', Math.log10(0.995e6), Math.log10(1.005e6), { target: 5 }).map((t) => t.text), ['9.96·10^{5}', '9.98·10^{5}', '10^{6}', '1.002·10^{6}', '1.004·10^{6}']);
+  assert.equal(new Set(axisTicks('log', Math.log10(1.23e-4), Math.log10(1.235e-4)).map((t) => t.text)).size, axisTicks('log', Math.log10(1.23e-4), Math.log10(1.235e-4)).length);
   assert.ok(axisTicks('log', -12, 12).length <= 13, 'many decades are thinned');
 });
 

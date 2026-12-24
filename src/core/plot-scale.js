@@ -27,7 +27,9 @@ export function tickText(value, step = 0) {
   const magnitude = Math.abs(value);
   if (magnitude >= 1e5 || magnitude < 1e-3) {
     const exponent = Math.floor(Math.log10(magnitude) + 1e-12);
-    const mantissa = Number((value / 10 ** exponent).toPrecision(3));
+    // Three figures, or as many as the step needs.
+    const figures = step > 0 ? Math.min(12, exponent + 1 - Math.floor(Math.log10(step) + 1e-9)) : 0;
+    const mantissa = Number((value / 10 ** exponent).toPrecision(Math.max(3, figures)));
     return mantissa === 1 ? `10^{${exponent}}` : mantissa === -1 ? `-10^{${exponent}}` : `${mantissa}·10^{${exponent}}`;
   }
   // As many decimals as the step needs.
@@ -128,6 +130,18 @@ export function logMinorGrid(u0, u1, { ticks = [], length = Infinity, minDecade 
   return lines;
 }
 
+/** The least and the greatest of `values`, by a loop: a plot can have more
+ *  points than a function takes arguments. */
+export function extentOf(values) {
+  let low = Infinity;
+  let high = -Infinity;
+  for (const v of values) {
+    if (v < low) low = v;
+    if (v > high) high = v;
+  }
+  return [low, high];
+}
+
 /**
  * The u range that fits `values` (already in u coordinates): rounded out to
  * `step` when given (whole 20 dB), else padded by `pad` of the span. A
@@ -136,8 +150,7 @@ export function logMinorGrid(u0, u1, { ticks = [], length = Infinity, minDecade 
 export function fitRange(values, { step = null, pad = 0.05, include = [] } = {}) {
   const finite = [...values, ...include].filter(Number.isFinite);
   if (!finite.length) return [-1, 1];
-  let low = Math.min(...finite);
-  let high = Math.max(...finite);
+  const [low, high] = extentOf(finite);
   if (high - low < 1e-12) {
     const around = step || Math.max(Math.abs(low) * 0.1, 1);
     return [low - around, high + around];
