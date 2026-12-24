@@ -415,7 +415,7 @@ function withAliases(solved, system) {
   const ops = system.ops;
   const names = [...system.aliases.keys()];
   const variables = [...solved.variables, ...names];
-  // With every unknown folded (an opamp buffer alone), the columns are empty.
+  // With all unknowns folded (an opamp buffer alone), the columns are empty.
   const solvedColumns = solved.columns.length ? solved.columns : Array.from({ length: system.rhsCount }, () => []);
   const columns = solvedColumns.map((column) => [
     ...column,
