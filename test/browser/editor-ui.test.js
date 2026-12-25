@@ -235,6 +235,14 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     }
   });
 
+  test('the drawing of each icon in the top bar is at the middle height of its button', async () => {
+    const off = await h.evaluate(`[...document.querySelectorAll('.toolbar .icon-button')]
+      .filter((b) => b.getClientRects().length && b.querySelector('svg'))
+      .map((b) => { const box = b.querySelector('svg').getBBox(); return [b.id, box.y + box.height / 2 - 12]; })
+      .filter(([, y]) => Math.abs(y) > 0.3)`);
+    assert.deepEqual(off, []);
+  });
+
   test('window state never makes a design unsaved; an edit does, and leaving it asks to save, discard, or keep editing', async () => {
     await h.open('amplifier');
     assert.equal(await unsaved(), false);
