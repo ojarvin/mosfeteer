@@ -622,6 +622,50 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     }
   });
 
+  test('a mouse click on a button around the drawing gives the next key to the drawing', async () => {
+    await h.open('amplifier');
+    const press = async (selector) => {
+      const at = await h.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await h.tap(at.x, at.y);
+    };
+    const type = async (key, code) => {
+      await h.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, windowsVirtualKeyCode: code });
+      await h.send('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code });
+      await h.settle();
+    };
+    const mode = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.mode)`);
+    const inserts = async (what) => {
+      await type('i', 73);
+      assert.equal(await mode(), 'insert', what);
+      await type('Escape', 27);
+      await type('Escape', 27);
+      assert.equal(await mode(), 'normal');
+    };
+    await h.evaluate(`window.__run('add resistor R91 --at 2000 0')`);
+    await h.evaluate(`window.__run('add resistor R92 --at 2000 400')`);
+    await press('#btn-undo');
+    await inserts('Undo');
+    await press('#btn-settings');
+    await h.until(`!document.getElementById('settings-menu').hidden`);
+    await type('Escape', 27);
+    await h.until(`document.getElementById('settings-menu').hidden`);
+    await inserts('Settings, closed by Escape');
+    await press('#btn-help');
+    await h.until(`document.getElementById('help-dialog').open`);
+    await type('Escape', 27);
+    await h.until(`!document.getElementById('help-dialog').open`);
+    await inserts('Learn, closed by Escape');
+    // The keys of the empty drawing's card, after a dialog opened from it.
+    await h.click('#btn-new-document');
+    await h.untilDiscarding(`!document.getElementById('empty-state').hidden`);
+    await h.settle();
+    await press('[data-empty-action="learn"]');
+    await h.until(`document.getElementById('help-dialog').open`);
+    await type('Escape', 27);
+    await h.until(`!document.getElementById('help-dialog').open`);
+    await inserts('Learn from the card');
+  });
+
   test('the tutorial is offered, never pushed: the empty drawing points to Learn, and starting it asks about unsaved changes', async () => {
     await h.open('amplifier');
     await h.click('#btn-new-document');

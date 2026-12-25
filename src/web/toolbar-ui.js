@@ -18,6 +18,7 @@ import { appendContextItem, openMenuAt } from './context-menu.js';
 import { compactLayout } from './compact-layout.js';
 import { usingTouch } from './touch-bar.js';
 import { syncThemeColor } from './web-app.js';
+import { atlasOpen } from './atlas.js';
 import { saveCircuit } from './document-session.js';
 import { editor } from './editor-state.js';
 import { removeAllNetHighlights } from './annotation-tools.js';
@@ -403,6 +404,7 @@ export const toolbarMenus = [
 export function closeToolbarMenu(button, menu, focusButton = false) {
   if (menu.hidden) return;
   menu.hidden = true;
+  delete menu.returnFocus;
   button.setAttribute('aria-expanded', 'false');
   if (focusButton) button.focus();
 }
@@ -684,6 +686,15 @@ export function installToolbarUi() {
     });
   }
 
+  // The other buttons around the drawing do the same, before their click acts:
+  // a dialog that opens from one gives the keys back to the drawing too.
+  for (const part of document.querySelectorAll('.toolbar, .statusbar, #empty-state')) {
+    part.addEventListener('click', (ev) => {
+      const button = ev.target.closest('button');
+      if (ev.detail > 0 && button && button === document.activeElement && !button.closest('.toolbar-menu') && !atlasOpen()) canvasEl.focus({ preventScroll: true });
+    }, true);
+  }
+
   for (const [button, menu] of toolbarMenus) {
     button.addEventListener('click', (ev) => {
       ev.preventDefault();
@@ -699,6 +710,7 @@ export function installToolbarUi() {
       if (ev.detail === 0) [...menu.querySelectorAll('[role^="menuitem"]:not(:disabled)')].find((item) => item.getClientRects().length)?.focus();
       else {
         menu.tabIndex = -1;
+        if (!atlasOpen()) menu.returnFocus = canvasEl;
         menu.focus({ preventScroll: true });
       }
     });
@@ -740,10 +752,9 @@ export function installToolbarUi() {
     const open = toolbarMenus.find(([, menu]) => !menu.hidden);
     if (!open) return;
     ev.preventDefault();
-    // A menu opened by a key from elsewhere (the Atlas's Shift+L) gives the
-    // keys back there, not to its button, which was never pressed.
+    // A menu opened by a click, or by a key from elsewhere (the Atlas's
+    // Shift+L), gives the keys back there, not to its button.
     const back = open[1].returnFocus;
-    delete open[1].returnFocus;
     closeToolbarMenu(open[0], open[1], !back?.isConnected);
     if (back?.isConnected) back.focus({ preventScroll: true });
   });
