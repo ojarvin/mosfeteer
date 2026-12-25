@@ -603,6 +603,98 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`!!document.querySelector('#help-dialog #btn-tutorial')`), true, 'the tutorial is in Learn');
   });
 
+  test('in a low window the toolbar menus scroll to their last item', async () => {
+    await h.open('amplifier');
+    const size = (height) => h.send('Emulation.setDeviceMetricsOverride', { width: 1100, height, deviceScaleFactor: 1, mobile: false });
+    await size(700);
+    try {
+      for (const [button, menu] of [['#btn-settings', '#settings-menu'], ['#btn-document-menu', '#document-menu']]) {
+        await h.click(button);
+        await h.until(`!document.querySelector('${menu}').hidden`);
+        await h.settle();
+        const at = await h.evaluate(`(() => { const r = document.querySelector('${menu}').getBoundingClientRect(); return { x: r.x + 60, y: r.y + 60 }; })()`);
+        await h.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...at, deltaX: 0, deltaY: 3000 });
+        await h.until(`(() => { const r = [...document.querySelectorAll('${menu} [role="menuitem"]')].filter((item) => item.getClientRects().length).at(-1).getBoundingClientRect(); return r.bottom <= innerHeight; })()`);
+        await h.click(button);
+      }
+    } finally {
+      await size(900);
+    }
+  });
+
+  test('a mouse click on a button around the drawing gives the next key to the drawing', async () => {
+    await h.open('amplifier');
+    const press = async (selector) => {
+      const at = await h.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await h.tap(at.x, at.y);
+    };
+    const type = async (key, code) => {
+      await h.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, windowsVirtualKeyCode: code });
+      await h.send('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code });
+      await h.settle();
+    };
+    const mode = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.mode)`);
+    const inserts = async (what) => {
+      await type('i', 73);
+      assert.equal(await mode(), 'insert', what);
+      await type('Escape', 27);
+      await type('Escape', 27);
+      assert.equal(await mode(), 'normal');
+    };
+    await h.evaluate(`window.__run('add resistor R91 --at 2000 0')`);
+    await h.evaluate(`window.__run('add resistor R92 --at 2000 400')`);
+    await press('#btn-undo');
+    await inserts('Undo');
+    await press('#btn-settings');
+    await h.until(`!document.getElementById('settings-menu').hidden`);
+    await type('Escape', 27);
+    await h.until(`document.getElementById('settings-menu').hidden`);
+    await inserts('Settings, closed by Escape');
+    await press('#btn-help');
+    await h.until(`document.getElementById('help-dialog').open`);
+    await type('Escape', 27);
+    await h.until(`!document.getElementById('help-dialog').open`);
+    await inserts('Learn, closed by Escape');
+    // The keys of the empty drawing's card, after a dialog opened from it.
+    await h.click('#btn-new-document');
+    await h.untilDiscarding(`!document.getElementById('empty-state').hidden`);
+    await h.settle();
+    await press('[data-empty-action="learn"]');
+    await h.until(`document.getElementById('help-dialog').open`);
+    await type('Escape', 27);
+    await h.until(`!document.getElementById('help-dialog').open`);
+    await inserts('Learn from the card');
+  });
+
+  test('a part picked with the mouse in the side panel takes the next tool key', async () => {
+    await h.open('amplifier');
+    await h.until(`!!document.querySelector('#side-panel [id^="component-option-"]')`);
+    const row = await h.evaluate(`(() => { const row = document.querySelector('#side-panel [id^="component-option-"]'); const r = row.getBoundingClientRect(); return { refdes: row.id.slice('component-option-'.length), x: r.x + 30, y: r.y + r.height / 2 }; })()`);
+    const rotation = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.get('${row.refdes}').transform.rotation)`);
+    const before = await rotation();
+    await h.tap(row.x, row.y);
+    await h.settle();
+    await h.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'r', windowsVirtualKeyCode: 82 });
+    await h.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'r', windowsVirtualKeyCode: 82 });
+    await h.settle();
+    assert.equal(await rotation(), (before + 90) % 360);
+  });
+
+  test('a net picked in the side panel lets go of the part picked before', async () => {
+    await h.open('amplifier');
+    await h.until(`!!document.querySelector('#nets-list [role="option"]')`);
+    const tap = async (selector) => {
+      const at = await h.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + 20, y: r.y + r.height / 2 }; })()`);
+      await h.tap(at.x, at.y);
+      await h.settle();
+    };
+    const picked = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => ({ parts: m.editor.multi.size, nets: m.editor.selectedNets.size }))`);
+    await tap('#side-panel [id^="component-option-"]');
+    assert.deepEqual(await picked(), { parts: 1, nets: 0 });
+    await tap('#nets-list [role="option"]');
+    assert.deepEqual(await picked(), { parts: 0, nets: 1 });
+  });
+
   test('the tutorial is offered, never pushed: the empty drawing points to Learn, and starting it asks about unsaved changes', async () => {
     await h.open('amplifier');
     await h.click('#btn-new-document');

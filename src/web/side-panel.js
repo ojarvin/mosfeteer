@@ -342,6 +342,8 @@ export function renderNets() {
         else for (const id of groupedIds) next.add(id);
         editor.selectedNets = next;
       } else {
+        // As a click on the wire does: the net alone, no part picked before.
+        setSelection([]);
         editor.selectedNets = new Set(groupedIds);
       }
       editor.componentRangeAnchor = null;
@@ -756,6 +758,15 @@ export function installSidePanel() {
   });
 
   installPanelTabs();
+
+  // A part or a net picked with the mouse is picked for a tool key (r, Delete):
+  // the drawing takes the keyboard. A row reached by a key keeps it.
+  for (const listEl of [componentsListEl, netsListEl]) {
+    listEl?.addEventListener('click', (ev) => {
+      const at = document.activeElement;
+      if (ev.detail > 0 && (at === document.body || at?.closest('[role="option"]'))) canvasEl.focus({ preventScroll: true });
+    });
+  }
 
   panelFilterEl?.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return;
