@@ -23,7 +23,7 @@ const ACTION_BUTTONS = [
   ['touch-wire-corner', 'wireCorner', { key: '/' }],
   ['touch-wire-back', 'wireBack', { key: 'Backspace' }],
   ['touch-clear-highlights', 'clearHighlights', { key: '8' }],
-  ['touch-finish', 'finish', { key: 'Enter' }],
+  ['touch-finish', 'finish', null, 'finish'],
   ['touch-cancel', 'cancel', { key: 'Escape' }],
 ].map(([id, can, key, run]) => ({ el: document.getElementById(id), can, key, run }));
 
@@ -91,9 +91,10 @@ export function syncTouchBar(can) {
 }
 
 /** `remove()` deletes the selection, `menu()` opens the menu of the
- *  selection, and `render()` draws the editor again. */
-export function installTouchBar({ remove, menu, render }) {
-  const actions = { remove, menu };
+ *  selection, `finish()` ends the draft of the tool, and `render()` draws the
+ *  editor again. */
+export function installTouchBar({ remove, menu, finish, render }) {
+  const actions = { remove, menu, finish };
   if (!barEl) return;
   // A list lights the entry that Enter picks only after a key: a finger
   // picks with a tap (data-keys, style.css). The keys that the bar's buttons

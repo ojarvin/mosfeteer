@@ -7008,6 +7008,9 @@ function canvasPointerMove(ev) {
   if (touchInput.owns(ev)) return;
   // A finger has no hover, and a palm beside the pen is not a pointer.
   if (ev.pointerType === 'touch') return;
+  // After a tap on a button, the browser sends a mouse move with no pointer.
+  // A real mouse sends its pointer move first.
+  if (ev.type === 'mousemove' && usingTouch()) return;
   cursorPlaced = true;
   if (isCompatibilityMove(ev)) return;
   canvasMouseMove(ev);
@@ -7368,7 +7371,7 @@ installCompactLayout();
 installTouchTips();
 installDoubleTaps();
 installScreenKeyboard();
-installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, menu: openSelectionMenu, render });
+installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, menu: openSelectionMenu, finish: finishDraft, render });
 document.getElementById('btn-fit').addEventListener('click', () => {
   canvasEl.focus({ preventScroll: true });
   fitSelectionOrAll({ animate: true });
@@ -7380,7 +7383,7 @@ afterRender(() => {
     transform: ghost || (editorIdle() && (multi.size > 0 || selLabels.size > 0)),
     remove: selection && editorIdle(),
     menu: editorIdle() && !!selectionMenuPoint(),
-    finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
+    finish: !!wire?.points?.length || annotationPoints.length > 1 || (labelMode === 'box' && !annotationStart && selection),
     cancel: selection || !editorIdle(),
     wireCorner: !!wire?.source,
     wireBack: !!wire?.points?.length,
@@ -8474,6 +8477,18 @@ function wrapSelectionInBox() {
   render();
   if (caption) inlineEditLabel(caption, { removeOnEmpty: true });
   return true;
+}
+
+/** Finish on the touch bar: the draft ends at the last point that the finger
+ *  tapped. Enter ends it at the cursor, but a finger has no cursor. */
+function finishDraft() {
+  if (wire?.source) {
+    const last = wire.points.at(-1);
+    if (last) cursor = { x: snap(last.x), y: snap(last.y) };
+    commitWireAtCursor();
+  } else if (labelMode === 'line') commitLineAnnotation(false);
+  else if (labelMode === 'arrow') commitArrowAnnotation(false);
+  else if (labelMode === 'box') wrapSelectionInBox();
 }
 
 /** Disarm the one-shot tools: move, copy, delete, label and annotation placement. */

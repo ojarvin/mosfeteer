@@ -834,4 +834,63 @@ describe('touch', { skip: browserSkip() }, () => {
     await h.click('#btn-undo');
     assert.equal(await ed('c.components.size'), count, 'one undo entry');
   });
+
+  test('Finish ends an arrow, a line, and a wire at the last point that the finger tapped', async () => {
+    // A free place in view: a corner, a leg, and a second leg.
+    const spots = [{ x: 200, y: 80 }, { x: 320, y: 80 }, { x: 320, y: 160 }];
+    const drawn = {
+      arrow: `[...c.labels.values()].filter((l) => l.kind === 'arrow').at(-1)?.points`,
+      line: `[...c.labels.values()].filter((l) => l.kind === 'line').at(-1)?.points`,
+      wire: `[...c.nets.values()].flatMap((n) => [n.route, ...(n.branches ?? [])]).find((w) => w?.some((p) => p.x === 200 && p.y === 80))`,
+    };
+    for (const [tool, points] of Object.entries(drawn)) {
+      await h.evaluate(`window.__load(${JSON.stringify(amplifier())})`);
+      await h.evaluate(`document.getElementById('btn-mode-${tool}').click()`);
+      for (const spot of spots) await slowTap(await at(spot.x, spot.y));
+      await slowTap(await middle('#touch-finish'));
+      const got = await ed(`(${points} ?? []).map(({ x, y }) => ({ x, y }))`);
+      assert.deepEqual(got, spots, tool);
+      for (let i = 0; i < 3; i += 1) await h.key('Escape');
+    }
+  });
+
+  test('a tap on a toolbar moves no draft and no ghost: the finger has no hover', async () => {
+    const spot = { x: 240, y: 80 };
+    const tools = {
+      arrow: `document.getElementById('btn-mode-arrow').click()`,
+      line: `document.getElementById('btn-mode-line').click()`,
+      box: `document.getElementById('btn-mode-box').click()`,
+      wire: `document.getElementById('btn-mode-wire').click()`,
+      'net label': `document.getElementById('btn-mode-net-label').click()`,
+      text: `document.getElementById('btn-mode-annotation').click()`,
+    };
+    for (const [name, arm] of Object.entries(tools)) {
+      await h.evaluate(`window.__load(${JSON.stringify(amplifier())})`);
+      await h.evaluate(arm);
+      const here = await at(spot.x, spot.y);
+      if (name !== 'net label' && name !== 'text') await slowTap(here);
+      const before = await ed('({ ...e.cursor })');
+      // The middle of the bar's edge does no action, and a button does its own.
+      for (const id of ['#touch-bar', '#touch-select-more', '#touch-rotate']) {
+        await slowTap(await middle(id));
+        assert.deepEqual(await ed('({ ...e.cursor })'), before, `${name}, ${id}`);
+      }
+      await h.evaluate(`document.getElementById('touch-select-more').getAttribute('aria-pressed') === 'true' && document.getElementById('touch-select-more').click()`);
+      for (let i = 0; i < 3; i += 1) await h.key('Escape');
+    }
+  });
+
+  test('Rotate and Mirror on the touch bar turn a ghost and leave it in its place', async () => {
+    const from = await center('RD');
+    await slowTap(from);
+    await slowTap(await middle('#touch-copy'));
+    const ghost = () => ed('({ mode: e.drag?.mode, x: e.cursor.x, y: e.cursor.y })');
+    await slowTap(from);
+    const before = await ghost();
+    assert.equal(before.mode, 'copyghost');
+    for (const id of ['#touch-mirror', '#touch-rotate']) {
+      await slowTap(await middle(id));
+      assert.deepEqual(await ghost(), before, id);
+    }
+  });
 });

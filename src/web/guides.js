@@ -65,6 +65,7 @@ export const GUIDES = Object.freeze([
       'To flip a part that you drag, tap with a second finger. A tap at its left or right side flips it left to right. A tap above or below flips it top to bottom.',
       'To draw a wire, tap **Wire** and drag from one pin to a different pin.',
       'During a wire, tap **Turn the corner** or **Remove the last point** in the touch bar to change its path.',
+      'To draw an arrow, a line, or a wire with free ends, tap each point and then tap **Finish**. It ends at the last point that you tapped.',
       'To select more than one object, hold a finger on one object. Tap the other objects with a second finger.',
       'To select with a box, tap an empty area. Immediately put the finger down again and drag.',
       'To select many objects with one finger, tap **Tools** and then **Select more**. Then tap the objects, or drag a box. Tap **Select more** again to stop.',

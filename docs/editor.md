@@ -307,8 +307,9 @@ moves first, the two are a pinch. Two fingers that land together (within
 redo (`host.fingersTap`); the view waits for `PINCH_SLOP`, so a tap does not
 nudge it. The input is told by each event's `pointerType`, never
 by the device. The touch bar (`src/web/touch-bar.js`) shows after touch or
-pen input and goes after a mouse press; its buttons press the keys (Delete
-and More act directly), and Select more stands for a held Shift. In that state
+pen input and goes after a mouse press; its buttons press the keys (Delete,
+More, and Finish act directly: Finish ends a draft at its last tapped point,
+because a finger has no cursor), and Select more stands for a held Shift. In that state
 (`usingTouch`) hints, messages, and placeholders go through
 `src/web/touch-text.js`, which turns clicks into taps and drops the parts
 that name a key, so a new hint is written one time, for the mouse; the

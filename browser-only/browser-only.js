@@ -68825,6 +68825,7 @@ steps: [
 'To flip a part that you drag, tap with a second finger. A tap at its left or right side flips it left to right. A tap above or below flips it top to bottom.',
 'To draw a wire, tap **Wire** and drag from one pin to a different pin.',
 'During a wire, tap **Turn the corner** or **Remove the last point** in the touch bar to change its path.',
+'To draw an arrow, a line, or a wire with free ends, tap each point and then tap **Finish**. It ends at the last point that you tapped.',
 'To select more than one object, hold a finger on one object. Tap the other objects with a second finger.',
 'To select with a box, tap an empty area. Immediately put the finger down again and drag.',
 'To select many objects with one finger, tap **Tools** and then **Select more**. Then tap the objects, or drag a box. Tap **Select more** again to stop.',
@@ -79433,6 +79434,7 @@ else edgePan.stop();
 function canvasPointerMove(ev) {
 if (touchInput.owns(ev)) return;
 if (ev.pointerType === 'touch') return;
+if (ev.type === 'mousemove' && usingTouch()) return;
 cursorPlaced = true;
 if (isCompatibilityMove(ev)) return;
 canvasMouseMove(ev);
@@ -79728,7 +79730,7 @@ installCompactLayout();
 installTouchTips();
 installDoubleTaps();
 installScreenKeyboard();
-installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, menu: openSelectionMenu, render });
+installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, menu: openSelectionMenu, finish: finishDraft, render });
 document.getElementById('btn-fit').addEventListener('click', () => {
 canvasEl.focus({ preventScroll: true });
 fitSelectionOrAll({ animate: true });
@@ -79740,7 +79742,7 @@ syncTouchBar({
 transform: ghost || (editorIdle() && (multi.size > 0 || selLabels.size > 0)),
 remove: selection && editorIdle(),
 menu: editorIdle() && !!selectionMenuPoint(),
-finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
+finish: !!wire?.points?.length || annotationPoints.length > 1 || (labelMode === 'box' && !annotationStart && selection),
 cancel: selection || !editorIdle(),
 wireCorner: !!wire?.source,
 wireBack: !!wire?.points?.length,
@@ -80619,6 +80621,15 @@ logLine(`Added a ${box.shape || 'box'} around the selection.`);
 render();
 if (caption) inlineEditLabel(caption, { removeOnEmpty: true });
 return true;
+}
+function finishDraft() {
+if (wire?.source) {
+const last = wire.points.at(-1);
+if (last) cursor = { x: snap(last.x), y: snap(last.y) };
+commitWireAtCursor();
+} else if (labelMode === 'line') commitLineAnnotation(false);
+else if (labelMode === 'arrow') commitArrowAnnotation(false);
+else if (labelMode === 'box') wrapSelectionInBox();
 }
 function disarmTools() {
 if (labelMode === 'sketch') setSketchVisible(false);
@@ -95976,7 +95987,7 @@ const ACTION_BUTTONS = [
 ['touch-wire-corner', 'wireCorner', { key: '/' }],
 ['touch-wire-back', 'wireBack', { key: 'Backspace' }],
 ['touch-clear-highlights', 'clearHighlights', { key: '8' }],
-['touch-finish', 'finish', { key: 'Enter' }],
+['touch-finish', 'finish', null, 'finish'],
 ['touch-cancel', 'cancel', { key: 'Escape' }],
 ].map(([id, can, key, run]) => ({ el: document.getElementById(id), can, key, run }));
 let selectMore = false;
@@ -96016,8 +96027,8 @@ if (!off) busy = true;
 }
 barEl.toggleAttribute('data-idle', !busy);
 }
-function installTouchBar({ remove, menu, render }) {
-const actions = { remove, menu };
+function installTouchBar({ remove, menu, finish, render }) {
+const actions = { remove, menu, finish };
 if (!barEl) return;
 const root = document.documentElement;
 window.addEventListener('keydown', (ev) => { if (ev.isTrusted) root.setAttribute('data-keys', ''); }, true);
