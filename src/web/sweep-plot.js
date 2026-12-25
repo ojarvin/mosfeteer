@@ -22,7 +22,7 @@
  */
 
 import { SINE_INPUT_TITLE, fillSineFields } from './time-plot.js';
-import { TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } from '../core/analysis/signal-flow.js';
+import { TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceMarkup } from '../core/analysis/signal-flow.js';
 import { SPECTRUM_AVERAGES, SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, SWEEP_METRICS, measureKey, measureParts, simulatedMeasures, simulationSignals, sweepLabels, sweepValues, testSine } from '../core/analysis/spectrum-run.js';
 import { blankFrequency, clockedSine, readsHertz } from '../core/analysis/test-frequency.js';
 import { refreshFrequencyFields } from './frequency-fields.js';
@@ -35,6 +35,8 @@ import { plotsBusy } from './plots-window.js';
 import { afterPaint } from './busy-indicator.js';
 import { startWorker } from './worker-thread.js';
 import { controlPair, element as el, onFieldCommit } from './dom.js';
+import { nameOption, nameSelect } from './name-field.js';
+import { symbolText } from '../core/analysis/present.js';
 import { differingNames } from './trace-hold.js';
 import { netPicker } from './net-picker.js';
 import { texToMathML } from '../core/render.js';
@@ -398,12 +400,12 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
   const measures = el('div', { class: 'time-nets sweep-measures' });
   const node = el('div', { class: 'sweep-editor' }, [
     el('div', { class: 'signal-flow-swing-controls time-controls' }, [
-      controlPair('Sweep', name),
+      controlPair('Sweep', nameSelect(name)),
       controlPair('Scale', scale),
       controlPair('From', from),
       controlPair('To', to),
       controlPair('Points', points),
-      controlPair('Input', input),
+      controlPair('Input', nameSelect(input)),
       controlPair('Amplitude', amplitude, 'dBFS'),
       controlPair('Frequency', frequency, 'f/fs'),
       controlPair('Samples', samples),
@@ -426,7 +428,7 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
   function fill() {
     const now = settings();
     const names = sweepable();
-    name.replaceChildren(...names.map((n) => el('option', { value: n, text: n })));
+    name.replaceChildren(...names.map((n) => nameOption(n, symbolText(n))));
     const chosen = names.includes(now.name) ? now.name : names[0];
     if (chosen) name.value = chosen;
     const value = chosen ? api.resolvedWith({})[chosen] ?? 1 : 1;
@@ -438,7 +440,7 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     points.value = now.points ? String(now.points) : '';
     scale.value = now.scale === 'log' ? 'log' : 'linear';
     const real = realSources();
-    input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
+    input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => nameOption(s.id, sineSourceMarkup(s))));
     input.value = inputOf(now);
     fillSineFields({ amplitude, frequency }, now, input.value);
     refreshFrequencyFields(node, api.resolvedWith({}));

@@ -31,6 +31,7 @@ import { analysisDialog } from './elements.js';
 import { commit, markSettingsChanged, onDocumentShown } from './main.js';
 import { logLine } from './status-bar-ui.js';
 import { element as el, mathSpan, onFieldCommit } from './dom.js';
+import { nameOption, nameSelect } from './name-field.js';
 import { annotateMathFigure } from './figure-annotate.js';
 import { switchedCapTable } from '../core/analysis/annotation-tables.js';
 import { registerAnnotations } from './annotate-menu.js';
@@ -92,7 +93,7 @@ const PORT_TYPES = { input: ['input', 'inputoutput', 'port'], output: ['output',
 
 /** What a select offers: the drawing's ports of that role (input, output,
  *  in/out, or plain ports), then each other net -- named ones by name,
- *  the rest by id. Each as { value, text }. */
+ *  the rest by id. Each as { value, text, after }, sorted by its text. */
 function netChoices(role) {
   const circuit = editor.circuit;
   const valueOf = (net) => canonicalNetName(net.name) || net.id;
@@ -110,7 +111,7 @@ function netChoices(role) {
     const value = valueOf(net);
     if (seen.has(value)) continue;
     seen.add(value);
-    nets.push({ value, text: net.name ? plainTexText(value) : `${net.id} (unnamed)` });
+    nets.push({ value, text: plainTexText(value), after: net.name ? '' : ' (unnamed)' });
   }
   nets.sort((a, b) => compareNames(a.text, b.text));
   return { ports, nets };
@@ -118,14 +119,14 @@ function netChoices(role) {
 
 function fillPortSelect(select, role, chosen) {
   const { ports, nets } = netChoices(role);
-  const option = ({ value, text }) => el('option', { value, text });
+  const option = ({ value, name = value, after }) => nameOption(value, name, { after });
   select.replaceChildren(
     el('option', { value: '', text: `the ${role} port` }),
     ...(ports.length ? [el('optgroup', { label: 'Ports' }, ports.map(option))] : []),
     ...(nets.length ? [el('optgroup', { label: 'Nets' }, nets.map(option))] : []),
   );
   // A net chosen before keeps its place even if nothing offers it now.
-  if (chosen && ![...ports, ...nets].some((choice) => choice.value === chosen)) select.append(option({ value: chosen, text: plainTexText(chosen) }));
+  if (chosen && ![...ports, ...nets].some((choice) => choice.value === chosen)) select.append(option({ value: chosen }));
   select.value = chosen || '';
 }
 
@@ -140,10 +141,10 @@ function fillForm() {
   const states = phases.ok ? phases.states : [];
   readout.replaceChildren(
     el('option', { value: '', text: 'end of the last phase' }),
-    ...states.map((state) => el('option', { value: state.name, text: `end of ${plainTexText(state.name)}` })),
+    ...states.map((state) => nameOption(state.name, state.name, { before: 'end of ' })),
   );
   // A phase chosen before keeps its place too: Derive reads there.
-  if (s.readout && !states.some((state) => state.name === s.readout)) readout.append(el('option', { value: s.readout, text: `end of ${plainTexText(s.readout)}` }));
+  if (s.readout && !states.some((state) => state.name === s.readout)) readout.append(nameOption(s.readout, s.readout, { before: 'end of ' }));
   readout.value = s.readout || '';
   section.querySelector('#sc-sampling').value = s.sampling === 'slot' ? 'slot' : '';
   const card = section.querySelector('.sc-phases');
@@ -673,7 +674,7 @@ export function switchedCapSettingsRestored() {
 }
 
 export function installSwitchedCapUi() {
-  const select = (id, key) => el('select', { id, onchange: (ev) => { settings()[key] = ev.target.value; changed(); } });
+  const select = (id, key) => nameSelect(el('select', { id, onchange: (ev) => { settings()[key] = ev.target.value; changed(); } }));
   const row = (label, id, control) => el('div', { class: 'signal-flow-source' }, [el('label', { for: id, class: 'signal-flow-source-name', text: label }), control]);
   section = el('div', { id: 'analysis-switched-cap', class: 'signal-flow-section sc-section', hidden: true }, [
     el('p', { class: 'analysis-intro', text: 'Derive gives the exact H(z) from the phases of the timing diagram. It also gives the kT/C noise if you tick it.' }),

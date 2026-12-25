@@ -93,7 +93,10 @@ Component names and owned labels are one synchronized unique identity. Names
 accept markup such as `M_{2}` and `R_{D}`; canonicalize for connectivity but
 preserve authored markup for display. A descriptive name typed for a part
 (`2-stage opamp`) keeps its text as the label and takes a derived identity
-(`X2_stage_opamp`, `componentNameIdentity`); stored refdes and net-side port
+(`X2_stage_opamp`, `componentNameIdentity`). A sign at the end of a name or a
+word is part of the identity: the ports `VIN+` and `VIN-` are `VIN_p` and
+`VIN_n`. A file from before that rule keeps the part `VIN` with the label
+`VIN+` (`namesComponent`); stored refdes and net-side port
 renames stay strict. Default numeric labels use explicit
 subscripts (`M_{1}`) while refdes connectivity remains `M1`. Never mutate the
 circuit when rejecting a duplicate.

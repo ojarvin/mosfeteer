@@ -213,6 +213,28 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     await h.evaluate(`document.querySelector('.calculator-line').value = ''`);
   });
 
+  test('the icons of the top bar and of the tool rail have one ink; only what is on is colored', async () => {
+    const inks = `(() => {
+      const found = {};
+      for (const b of document.querySelectorAll('.toolbar button, .mode-toolbar button, #btn-fit')) {
+        if (!b.getClientRects().length || !b.querySelector('svg') || b.id === 'btn-save' || b.getAttribute('aria-pressed') === 'true') continue;
+        (found[getComputedStyle(b).color] ??= []).push(b.id || b.className);
+      }
+      return found;
+    })()`;
+    const wide = await h.evaluate(inks);
+    assert.equal(Object.keys(wide).length, 1, JSON.stringify(wide));
+    try {
+      await h.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      await h.settle();
+      const phone = await h.evaluate(inks);
+      assert.deepEqual(Object.keys(phone), Object.keys(wide), JSON.stringify(phone));
+    } finally {
+      await h.send('Emulation.clearDeviceMetricsOverride');
+      await h.settle();
+    }
+  });
+
   test('window state never makes a design unsaved; an edit does, and leaving it asks to save, discard, or keep editing', async () => {
     await h.open('amplifier');
     assert.equal(await unsaved(), false);

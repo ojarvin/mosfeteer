@@ -19,8 +19,9 @@ import { installBodeUi, renderBode } from './bode-ui.js';
 import { analysisOptionDefaults, normalizeAnalysisOptions, readAnalysisFormState } from '../core/analysis/options.js';
 import { smallSignalAnnotationEntries, smallSignalTable } from '../core/analysis/annotation-tables.js';
 import { deriveSmallSignal, smallSignalRequest } from '../core/analysis/derive.js';
-import { analysisFormDefaults, analysisFormStorageKey, analysisNetOrder, restoredAnalysisInput, analysisNetOptionText, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues } from './analysis-state.js';
+import { analysisFormDefaults, analysisFormStorageKey, analysisNetOrder, restoredAnalysisInput, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues } from './analysis-state.js';
 import { installHintFolding } from './hints.js';
+import { nameInput, nameOption, nameSelect } from './name-field.js';
 import { canvasEl, analysisButton, analysisDialog, analysisForm, analysisTarget, analysisInput, analysisAcGrounds, analysisDeviceRegions, analysisApproxRo, analysisApproxBody, analysisApproxMiller, analysisParasitics, analysisApproxGmRo, analysisApproxDominantPole, analysisTimeConstants, analysisNameSubexpressions, analysisNoiseThermal, analysisNoiseFlicker, analysisNoiseOutput, analysisNoiseSources, analysisResult, analysisEquation, analysisDetails, analysisNetlistPanel, analysisNetlist, analysisModelPanel, analysisModelEl, analysisCancel, analysisAnnotate } from './elements.js';
 import { logLine, renderStatus } from './status-bar-ui.js';
 import { fitView } from './canvas-view.js';
@@ -116,7 +117,7 @@ function fillAnalysisDialog(targetNetId) {
   const ordered = analysisNetOrder(nets);
   for (const [select, value] of [[analysisTarget, defaults.target], [analysisInput, defaults.input]]) {
     if (!select) continue;
-    select.replaceChildren(...ordered.map((net) => Object.assign(document.createElement('option'), { value: net.id, textContent: analysisNetOptionText(net, { shared: shared.has(net.name) }) })));
+    select.replaceChildren(...ordered.map((net) => nameOption(net.id, net.name || `unnamed net ${net.id}`, { after: net.name && net.name !== net.id && shared.has(net.name) ? ` (${net.id})` : '' })));
     if (value) select.value = value;
   }
   fillNoiseSources();
@@ -1237,6 +1238,8 @@ export function installAnalysisUi() {
   installOptionsSummary();
   // Long explanations in the window fold to their first sentence.
   installHintFolding(analysisDialog);
+  for (const select of [analysisInput, analysisTarget]) if (select) nameSelect(select);
+  for (const input of [analysisAcGrounds, analysisLoopElement]) if (input) nameInput(input);
   installSettingsUndo(analysisDialog);
   for (const button of analysisTabButtons) {
     button.addEventListener('click', () => setAnalysisResultTab(button.dataset.analysisTab));

@@ -24,7 +24,7 @@
  */
 
 import { prepareSimulation } from '../core/analysis/simulate.js';
-import { TRACE_COLORS, bandEdges, defaultSineSource, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } from '../core/analysis/signal-flow.js';
+import { TRACE_COLORS, bandEdges, defaultSineSource, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceMarkup, sineSourceText } from '../core/analysis/signal-flow.js';
 import { SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, simulatedSpectra, spectraPlot, spectrumScale, testSine } from '../core/analysis/spectrum-run.js';
 import { responseSpec } from '../core/plot-spec.js';
 import { latestRunner } from './worker-thread.js';
@@ -34,6 +34,7 @@ import { plotsBusy } from './plots-window.js';
 import { thinSeries } from '../core/plot-scale.js';
 import { texToMathML } from '../core/render.js';
 import { controlPair, element as el } from './dom.js';
+import { nameOption, nameSelect } from './name-field.js';
 import { netPicker } from './net-picker.js';
 import { editor } from './editor-state.js';
 import { markSettingsChanged, onDocumentShown } from './main.js';
@@ -98,7 +99,7 @@ export function timeSection() {
   const annotateButton = el('button', { type: 'button', class: 'time-annotate', text: 'Annotate', title: 'Put the plot on the drawing', disabled: true, onclick: () => annotate() });
   const node = el('div', { class: 'signal-flow-time', hidden: true }, [
     el('div', { class: 'signal-flow-swing-controls time-controls' }, [
-      controlPair('Input', input),
+      controlPair('Input', nameSelect(input)),
       controlPair('Amplitude', amplitude, 'dBFS'),
       controlPair('Frequency', frequency, 'f/fs'),
       controlPair('Samples', samples),
@@ -118,7 +119,7 @@ function fill(sim, clock = 1) {
   const settings = state();
   const { sources } = signalFlowGraph(editor.circuit);
   const real = sources.filter(isSineSource);
-  parts.input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
+  parts.input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => nameOption(s.id, sineSourceMarkup(s))));
   parts.input.value = sineInput(settings, real);
   fillSineFields(parts, settings, parts.input.value, sim?.toneInput ? { amplitude: sim.toneInput.amplitudeDb, frequency: sim.frequency / clock } : null);
   refreshFrequencyFields(parts.el, api.diagramValues());

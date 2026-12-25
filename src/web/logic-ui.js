@@ -15,6 +15,7 @@ import { editor } from './editor-state.js';
 import { markSettingsChanged, onDocumentShown } from './main.js';
 import { logLine } from './status-bar-ui.js';
 import { element as el, mathSpan } from './dom.js';
+import { nameOption, nameSelect } from './name-field.js';
 import { annotateMathFigure } from './figure-annotate.js';
 import { logicColumns, logicEquations, logicTable, logicTableFits } from '../core/analysis/annotation-tables.js';
 import { registerAnnotations } from './annotate-menu.js';
@@ -54,10 +55,10 @@ function renderSignals() {
   const choices = result.clockChoices || [];
   const picker = choices.length > 1 || chosenClock() ? [el('div', { class: 'signal-flow-source' }, [
     el('label', { for: 'logic-clock', class: 'signal-flow-source-name', text: 'Clock' }),
-    el('select', { id: 'logic-clock', onchange: (ev) => chooseClock(ev.target.value) }, [
+    nameSelect(el('select', { id: 'logic-clock', onchange: (ev) => chooseClock(ev.target.value) }, [
       el('option', { value: '', text: choices.length > 1 ? 'pick the clock' : 'found in the drawing' }),
-      ...[...new Set([...choices, ...(chosenClock() ? [chosenClock()] : [])])].map((name) => el('option', { value: name, text: name, selected: name === chosenClock() })),
-    ]),
+      ...[...new Set([...choices, ...(chosenClock() ? [chosenClock()] : [])])].map((name) => nameOption(name, name, { selected: name === chosenClock() })),
+    ])),
   ])] : [];
   if (!result.ok) {
     host.replaceChildren(...picker, el('p', { class: 'field-hint', text: result.error }));

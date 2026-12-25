@@ -10,7 +10,8 @@ import { findInLabels, replaceInLabels } from '../core/label-search.js';
 import { confirmChoice } from './file-dialog.js';
 import { canvasEl } from './elements.js';
 import { logLine } from './status-bar-ui.js';
-import { appendMarkupText, setSidePanelVisible, sidePanelVisible } from './side-panel.js';
+import { appendMarkupText } from './dom.js';
+import { setSidePanelVisible, sidePanelVisible } from './side-panel.js';
 import { editor } from './editor-state.js';
 import { commit, render, setLabelSelection, setSelection } from './main.js';
 

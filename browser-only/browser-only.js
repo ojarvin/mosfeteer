@@ -13937,6 +13937,7 @@ let renderExpression; __bind(() => { ({ renderExpression } = __require("src/core
 let bodeSketch, evaluateExpression, expressionSymbols, polynomialRoots; __bind(() => { ({ bodeSketch, evaluateExpression, expressionSymbols, polynomialRoots } = __require("src/core/analysis/bode.js")); });
 let TRANSFER_FUNCTION_TYPES, isBlockIn, isRateChanger, parseGain, parseRate, readTransferFunction, sourceNames; __bind(() => { ({ TRANSFER_FUNCTION_TYPES, isBlockIn, isRateChanger, parseGain, parseRate, readTransferFunction, sourceNames } = __require("src/core/transfer-function.js")); });
 let analyzedCircuit, canonicalNetName; __bind(() => { ({ analyzedCircuit, canonicalNetName } = __require("src/core/model.js")); });
+let plainNameText, texToLabelMarkup; __bind(() => { ({ plainNameText, texToLabelMarkup } = __require("src/core/tex-markup.js")); });
 let COLOR_PALETTE; __bind(() => { ({ COLOR_PALETTE } = __require("src/core/style.js")); });
 let samplePath; __bind(() => { ({ samplePath } = __require("src/core/analysis/sampling.js")); });
 let c, cadd, cdiv, cexpi, cmul, cpow, polyAt; __bind(() => { ({ c, cadd, cdiv, cexpi, cmul, cpow, polyAt } = __require("src/core/analysis/complex.js")); });
@@ -13950,7 +13951,8 @@ const JUNCTION_INPUTS = ['n', 's', 'w'];
 const SOURCE_TYPES = new Set(['input', 'dither', 'tone', 'constant']);
 const isSignalInput = (source) => !source.quantizer && !source.dither && source.constant === undefined;
 const isSineSource = (source) => isSignalInput(source) || !!source.tone;
-const sineSourceText = (source) => (source.tone ? `Tone source ${source.id}` : `Test sine into ${source.wire ? 'open wire ' : ''}${source.name.replace(/[{}$]/g, '')}`);
+const sineSourceText = (source) => plainNameText(sineSourceMarkup(source));
+const sineSourceMarkup = (source) => (source.tone ? `Tone source ${source.id}` : `Test sine into ${source.wire ? 'open wire ' : ''}${texToLabelMarkup(source.name)}`);
 function defaultSineSource(sources) {
 const real = sources.filter(isSineSource);
 return real.find((s) => !s.tone) || (real.length === 1 ? real[0] : null);
@@ -15575,6 +15577,7 @@ __exports.JUNCTION_INPUTS = JUNCTION_INPUTS;
 __exports.isSignalInput = isSignalInput;
 __exports.isSineSource = isSineSource;
 __exports.sineSourceText = sineSourceText;
+__exports.sineSourceMarkup = sineSourceMarkup;
 __exports.sourceSetting = sourceSetting;
 __exports.refdesTex = refdesTex;
 __exports.signalRead = signalRead;
@@ -28359,6 +28362,7 @@ __exports.hasInlineMath = hasInlineMath;
 __exports.inlineMathTex = inlineMathTex;
 __exports.normalizeComponentRefdes = normalizeComponentRefdes;
 __exports.componentNameIdentity = componentNameIdentity;
+__exports.namesComponent = namesComponent;
 __exports.componentLabelText = componentLabelText;
 __exports.normalizeImage = normalizeImage;
 __exports.pictureName = pictureName;
@@ -29063,34 +29067,43 @@ return String(value ?? '')
 .replace(/(^|[^\\])\|\|/g, '$1\\|\\|');
 }
 const INTERFACE_PIN_TYPES = new Set(['input', 'output', 'inputoutput', 'port']);
-function normalizeComponentRefdes(value) {
+function normalizeComponentRefdes(value, { signs = true } = {}) {
 const raw = String(value ?? '').trim();
 if (!raw) return '';
 const runs = parseLabelRuns(raw);
-if (runs.some((run) => run.super)) return raw;
-return runs.map((run) => run.text).join('').replace(BUS_RANGE_SUFFIX, '_$1_$2');
+if (runs.some((run) => run.super && !(signs && /^[+\-\u2212\u2013]$/.test(run.text.trim())))) return raw;
+const text = runs.map((run) => run.text).join('');
+return (signs ? signWords(text) : text).replace(BUS_RANGE_SUFFIX, '_$1_$2');
 }
+const signWords = (text) => text.replace(/([A-Za-z0-9])([+\-\u2212\u2013])(?![A-Za-z0-9])/g, (_, before, sign) => `${before}_${sign === '+' ? 'p' : 'n'}`);
 const BUS_RANGE_SUFFIX = /\s*[[<]\s*(\d+)\s*:\s*(\d+)\s*[\]>]$/;
 const IDENTITY = /^[A-Za-z][A-Za-z0-9_]*$/;
 function componentNameIdentity(value) {
 const strict = normalizeComponentRefdes(value);
+return joinedIdentity(strict);
+}
+function joinedIdentity(strict) {
 if (!strict || IDENTITY.test(strict) || parseLabelRuns(strict).some((run) => run.super)) return strict;
 const joined = strict.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
 if (!joined) return strict;
 return /^[A-Za-z]/.test(joined) ? joined : `X${joined}`;
 }
+function namesComponent(text, refdes) {
+const id = String(refdes);
+return componentNameIdentity(text) === id || joinedIdentity(normalizeComponentRefdes(text, { signs: false })) === id;
+}
 function componentLabelText(refdes, source = null) {
 const canonical = normalizeComponentRefdes(refdes);
 const supplied = source === null || source === undefined ? '' : String(source).trim();
 if (supplied && normalizeComponentRefdes(supplied) === canonical && (/[_^]\{/.test(supplied) || BUS_RANGE_SUFFIX.test(supplied))) return supplied;
-if (supplied && supplied !== canonical && componentNameIdentity(supplied) === canonical) return supplied;
+if (supplied && supplied !== canonical && namesComponent(supplied, canonical)) return supplied;
 const voltagePort = canonical.match(/^V(IO|I|O)(\d+)$/);
 if (voltagePort) return `V_{${voltagePort[1]}${voltagePort[2]}}`;
 const numeric = canonical.match(/^([A-Za-z]+)(\d+)$/);
 return numeric ? `${numeric[1]}_{${numeric[2]}}` : canonical;
 }
 function labelMatchesRefdes(text, refdes) {
-return componentNameIdentity(text) === normalizeComponentRefdes(refdes);
+return namesComponent(text, normalizeComponentRefdes(refdes));
 }
 const finite = (value) => Number.isFinite(value);
 const round = (value, digits = 4) => Number(value.toPrecision(digits));
@@ -31877,11 +31890,11 @@ net.name = canonicalNetName(raw);
 if (enforceName || !net.name) {
 const preferred = canonicalNetName(label?._text || pin.refdes);
 if (preferred && net.name !== preferred) net.name = preferred;
-} else if (normalizeComponentRefdes(net.name) !== pin.refdes
+} else if (!this._portNetName(net, pin)
 && this._adoptNetNameAsPortIdentity(net, pin)) {
 return net;
 }
-const source = normalizeComponentRefdes(net.name) === normalizeComponentRefdes(pin.refdes)
+const source = this._portNetName(net, pin)
 ? net.name
 : label?._text;
 const display = componentLabelText(pin.refdes, source);
@@ -31890,6 +31903,10 @@ label._text = display;
 label.clearRenderedTextBounds();
 }
 return net;
+}
+_portNetName(net, pin) {
+return normalizeComponentRefdes(net.name) === pin.refdes
+|| canonicalNetName(net.name) === canonicalNetName(this.labelOf(pin.refdes)?._text || '');
 }
 _adoptNetNameAsPortIdentity(net, pin) {
 const source = canonicalNetName(net.name);
@@ -48029,7 +48046,6 @@ return true;
 };
 
 __modules["src/web/analysis-state.js"] = function (__require, __exports) {
-__exports.analysisNetOptionText = analysisNetOptionText;
 __exports.sharedNetNames = sharedNetNames;
 __exports.analysisFormStorageKey = analysisFormStorageKey;
 __exports.pruneAnalysisNetValues = pruneAnalysisNetValues;
@@ -48038,15 +48054,9 @@ __exports.formatAnalysisDeviceRegions = formatAnalysisDeviceRegions;
 __exports.analysisNetOrder = analysisNetOrder;
 __exports.analysisFormDefaults = analysisFormDefaults;
 __exports.restoredAnalysisInput = restoredAnalysisInput;
-let parseLabelRuns; __bind(() => { ({ parseLabelRuns } = __require("src/core/model.js")); });
 let nameList; __bind(() => { ({ nameList } = __require("src/core/bus.js")); });
 let plainTexText; __bind(() => { ({ plainTexText } = __require("src/core/tex-markup.js")); });
 let naturalCompare; __bind(() => { ({ naturalCompare } = __require("src/web/toolbar.js")); });
-function analysisNetOptionText(net, { shared = false } = {}) {
-const name = net?.name ? parseLabelRuns(net.name).map((run) => run.text).join('') : '';
-if (!name) return `unnamed net ${net.id}`;
-return name === net.id || !shared ? name : `${name} (${net.id})`;
-}
 function sharedNetNames(nets) {
 const seen = new Map();
 for (const net of nets) if (net?.name) seen.set(net.name, (seen.get(net.name) || 0) + 1);
@@ -48174,8 +48184,9 @@ let installBodeUi, renderBode; __bind(() => { ({ installBodeUi, renderBode } = _
 let analysisOptionDefaults, normalizeAnalysisOptions, readAnalysisFormState; __bind(() => { ({ analysisOptionDefaults, normalizeAnalysisOptions, readAnalysisFormState } = __require("src/core/analysis/options.js")); });
 let smallSignalAnnotationEntries, smallSignalTable; __bind(() => { ({ smallSignalAnnotationEntries, smallSignalTable } = __require("src/core/analysis/annotation-tables.js")); });
 let deriveSmallSignal, smallSignalRequest; __bind(() => { ({ deriveSmallSignal, smallSignalRequest } = __require("src/core/analysis/derive.js")); });
-let analysisFormDefaults, analysisFormStorageKey, analysisNetOrder, restoredAnalysisInput, analysisNetOptionText, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues; __bind(() => { ({ analysisFormDefaults, analysisFormStorageKey, analysisNetOrder, restoredAnalysisInput, analysisNetOptionText, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues } = __require("src/web/analysis-state.js")); });
+let analysisFormDefaults, analysisFormStorageKey, analysisNetOrder, restoredAnalysisInput, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues; __bind(() => { ({ analysisFormDefaults, analysisFormStorageKey, analysisNetOrder, restoredAnalysisInput, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues } = __require("src/web/analysis-state.js")); });
 let installHintFolding; __bind(() => { ({ installHintFolding } = __require("src/web/hints.js")); });
+let nameInput, nameOption, nameSelect; __bind(() => { ({ nameInput, nameOption, nameSelect } = __require("src/web/name-field.js")); });
 let canvasEl, analysisButton, analysisDialog, analysisForm, analysisTarget, analysisInput, analysisAcGrounds, analysisDeviceRegions, analysisApproxRo, analysisApproxBody, analysisApproxMiller, analysisParasitics, analysisApproxGmRo, analysisApproxDominantPole, analysisTimeConstants, analysisNameSubexpressions, analysisNoiseThermal, analysisNoiseFlicker, analysisNoiseOutput, analysisNoiseSources, analysisResult, analysisEquation, analysisDetails, analysisNetlistPanel, analysisNetlist, analysisModelPanel, analysisModelEl, analysisCancel, analysisAnnotate; __bind(() => { ({ canvasEl, analysisButton, analysisDialog, analysisForm, analysisTarget, analysisInput, analysisAcGrounds, analysisDeviceRegions, analysisApproxRo, analysisApproxBody, analysisApproxMiller, analysisParasitics, analysisApproxGmRo, analysisApproxDominantPole, analysisTimeConstants, analysisNameSubexpressions, analysisNoiseThermal, analysisNoiseFlicker, analysisNoiseOutput, analysisNoiseSources, analysisResult, analysisEquation, analysisDetails, analysisNetlistPanel, analysisNetlist, analysisModelPanel, analysisModelEl, analysisCancel, analysisAnnotate } = __require("src/web/elements.js")); });
 let logLine, renderStatus; __bind(() => { ({ logLine, renderStatus } = __require("src/web/status-bar-ui.js")); });
 let fitView; __bind(() => { ({ fitView } = __require("src/web/canvas-view.js")); });
@@ -48257,7 +48268,7 @@ const shared = sharedNetNames(nets);
 const ordered = analysisNetOrder(nets);
 for (const [select, value] of [[analysisTarget, defaults.target], [analysisInput, defaults.input]]) {
 if (!select) continue;
-select.replaceChildren(...ordered.map((net) => Object.assign(document.createElement('option'), { value: net.id, textContent: analysisNetOptionText(net, { shared: shared.has(net.name) }) })));
+select.replaceChildren(...ordered.map((net) => nameOption(net.id, net.name || `unnamed net ${net.id}`, { after: net.name && net.name !== net.id && shared.has(net.name) ? ` (${net.id})` : '' })));
 if (value) select.value = value;
 }
 fillNoiseSources();
@@ -49153,6 +49164,8 @@ onDocumentShown(showDocumentAnalysis);
 installBodeUi();
 installOptionsSummary();
 installHintFolding(analysisDialog);
+for (const select of [analysisInput, analysisTarget]) if (select) nameSelect(select);
+for (const input of [analysisAcGrounds, analysisLoopElement]) if (input) nameInput(input);
 installSettingsUndo(analysisDialog);
 for (const button of analysisTabButtons) {
 button.addEventListener('click', () => setAnalysisResultTab(button.dataset.analysisTab));
@@ -56351,7 +56364,7 @@ let animateViewTo, fitView, fittedView; __bind(() => { ({ animateViewTo, fitView
 let afterMenu, closeComponentContextMenu, appendContextItem, openMenuAt; __bind(() => { ({ afterMenu, closeComponentContextMenu, appendContextItem, openMenuAt } = __require("src/web/context-menu.js")); });
 let noteFigureAction; __bind(() => { ({ noteFigureAction } = __require("src/web/notes-window.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
-let appendMarkupText; __bind(() => { ({ appendMarkupText } = __require("src/web/side-panel.js")); });
+let appendMarkupText; __bind(() => { ({ appendMarkupText } = __require("src/web/dom.js")); });
 let commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo; __bind(() => { ({ commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo } = __require("src/web/main.js")); });
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 let chooseAction; __bind(() => { ({ chooseAction } = __require("src/web/file-dialog.js")); });
@@ -60583,7 +60596,8 @@ let openSwapPicker; __bind(() => { ({ openSwapPicker } = __require("src/web/inse
 let openArrangePicker; __bind(() => { ({ openArrangePicker } = __require("src/web/arrange-ui.js")); });
 let shortPlacementLabel; __bind(() => { ({ shortPlacementLabel } = __require("src/web/toolbar.js")); });
 let swapCandidates; __bind(() => { ({ swapCandidates } = __require("src/core/swap.js")); });
-let appendMarkupText, componentDisplayName, setPanelCollapsed, showPanelTab, sidePanelVisible, startComponentRename, startNetRename; __bind(() => { ({ appendMarkupText, componentDisplayName, setPanelCollapsed, showPanelTab, sidePanelVisible, startComponentRename, startNetRename } = __require("src/web/side-panel.js")); });
+let appendMarkupText; __bind(() => { ({ appendMarkupText } = __require("src/web/dom.js")); });
+let componentDisplayName, setPanelCollapsed, showPanelTab, sidePanelVisible, startComponentRename, startNetRename; __bind(() => { ({ componentDisplayName, setPanelCollapsed, showPanelTab, sidePanelVisible, startComponentRename, startNetRename } = __require("src/web/side-panel.js")); });
 let openPlotSettings; __bind(() => { ({ openPlotSettings } = __require("src/web/data-plot-ui.js")); });
 let openPictureOptions; __bind(() => { ({ openPictureOptions } = __require("src/web/picture-options.js")); });
 let updatablePlot, updatePlot; __bind(() => { ({ updatablePlot, updatePlot } = __require("src/web/signal-flow-ui.js")); });
@@ -61593,7 +61607,7 @@ __exports.armObjectPaste = armObjectPaste;
 __exports.pasteClipboard = pasteClipboard;
 __exports.installCopyPaste = installCopyPaste;
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
-let INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, isShapeKind, normalizeComponentRefdes, segmentStyles, transformWorldPoints; __bind(() => { ({ INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, isShapeKind, normalizeComponentRefdes, segmentStyles, transformWorldPoints } = __require("src/core/model.js")); });
+let INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, isShapeKind, namesComponent, segmentStyles, transformWorldPoints; __bind(() => { ({ INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, isShapeKind, namesComponent, segmentStyles, transformWorldPoints } = __require("src/core/model.js")); });
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
 let newFigureId; __bind(() => { ({ newFigureId } = __require("src/core/figures.js")); });
 let addTable; __bind(() => { ({ addTable } = __require("src/core/math-figure.js")); });
@@ -62150,7 +62164,7 @@ const comp = editor.clipboard.comps.find((c) => c.origRef === terminal.comp);
 return comp && INTERFACE_PIN_TYPES.has(comp.type) && refMap.has(terminal.comp);
 });
 if (ports.length !== 1 || !copied.name) return copied.name;
-if (normalizeComponentRefdes(copied.name) !== normalizeComponentRefdes(ports[0].comp)) return copied.name;
+if (!namesComponent(copied.name, ports[0].comp)) return copied.name;
 const refdes = refMap.get(ports[0].comp);
 return canonicalNetName(editor.circuit.labelOf(refdes)?._text || refdes);
 }
@@ -62360,6 +62374,7 @@ __exports.openDataPlotDialog = openDataPlotDialog;
 __exports.openPlotSettings = openPlotSettings;
 __exports.installDataPlotUi = installDataPlotUi;
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
+let nameOption, nameSelect; __bind(() => { ({ nameOption, nameSelect } = __require("src/web/name-field.js")); });
 let MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces; __bind(() => { ({ MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces } = __require("src/core/csv-data.js")); });
 let DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor; __bind(() => { ({ DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor } = __require("src/core/data-plot.js")); });
 let MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot; __bind(() => { ({ MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot } = __require("src/core/model.js")); });
@@ -62766,8 +62781,8 @@ cursorList.replaceChildren(...draft.cursors.map((cursor, i) => {
 const axis = cursor.kind === 'horizontal' ? 'y' : 'x';
 const field = el('input', { type: 'text', class: 'data-plot-marker-value', value: cursorNumber(cursor[axis]), 'aria-label': `${MARKER_NAMES[cursor.kind]} marker ${axis}`, spellcheck: 'false',
 onchange: (ev) => { const v = cursorValue(ev.target.value); if (v === null) { ev.target.setAttribute('aria-invalid', 'true'); return; } ev.target.removeAttribute('aria-invalid'); setCursor(i, { ...draft.cursors[i], [axis]: v }); refreshCursors(); } });
-const trace = cursor.kind === 'point' ? el('select', { class: 'data-plot-marker-trace', 'aria-label': 'Point marker trace', onchange: (ev) => { setCursor(i, { ...draft.cursors[i], trace: Number(ev.target.value) }); refreshCursors(); } },
-curves.map((c) => el('option', { value: String(c.trace), text: plainTex(c.label) || `Trace ${c.trace + 1}`, selected: c.trace === cursor.trace }))) : null;
+const trace = cursor.kind === 'point' ? nameSelect(el('select', { class: 'data-plot-marker-trace', 'aria-label': 'Point marker trace', onchange: (ev) => { setCursor(i, { ...draft.cursors[i], trace: Number(ev.target.value) }); refreshCursors(); } },
+curves.map((c) => nameOption(String(c.trace), plainTex(c.label) || `Trace ${c.trace + 1}`, { selected: c.trace === cursor.trace })))) : null;
 const name = el('input', { type: 'text', class: 'data-plot-marker-label', value: cursor.label || '', placeholder: 'Label', maxlength: String(MAX_CURSOR_LABEL), 'aria-label': `${MARKER_NAMES[cursor.kind]} marker label`, spellcheck: 'false',
 onchange: (ev) => { const { label: _label, ...rest } = draft.cursors[i]; const text = ev.target.value.trim(); setCursor(i, text ? { ...rest, label: text } : rest); refreshCursors(); } });
 const values = el('input', { type: 'checkbox', class: 'data-plot-marker-values', 'aria-label': `${MARKER_NAMES[cursor.kind]} marker values`,
@@ -65170,12 +65185,15 @@ __modules["src/web/dom.js"] = function (__require, __exports) {
 __exports.element = element;
 __exports.replaceFieldText = replaceFieldText;
 __exports.onFieldCommit = onFieldCommit;
+__exports.appendMarkupText = appendMarkupText;
+__exports.markupElement = markupElement;
 __exports.mathSpan = mathSpan;
 __exports.setAttr = setAttr;
 __exports.setText = setText;
 __exports.setHidden = setHidden;
 __exports.setClassName = setClassName;
 __exports.controlPair = controlPair;
+let parseLabelRuns; __bind(() => { ({ parseLabelRuns } = __require("src/core/model.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 const darkTheme = () => document.documentElement.classList.contains('dark');
 function element(tag, props = {}, children = []) {
@@ -65220,6 +65238,18 @@ ev.preventDefault();
 ev.stopPropagation();
 commit();
 });
+}
+function appendMarkupText(el, text) {
+for (const run of parseLabelRuns(String(text))) {
+const node = run.sub || run.super ? document.createElement(run.sub ? 'sub' : 'sup') : document.createTextNode(run.text);
+if (run.sub || run.super) node.textContent = run.text;
+el.appendChild(node);
+}
+}
+function markupElement(tag, props, text) {
+const node = element(tag, props);
+appendMarkupText(node, text);
+return node;
 }
 function mathSpan(tex, className, display = false) {
 const span = element('span', { class: `${className}${display ? ' display' : ''}` });
@@ -66768,7 +66798,8 @@ let findInLabels, replaceInLabels; __bind(() => { ({ findInLabels, replaceInLabe
 let confirmChoice; __bind(() => { ({ confirmChoice } = __require("src/web/file-dialog.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
-let appendMarkupText, setSidePanelVisible, sidePanelVisible; __bind(() => { ({ appendMarkupText, setSidePanelVisible, sidePanelVisible } = __require("src/web/side-panel.js")); });
+let appendMarkupText; __bind(() => { ({ appendMarkupText } = __require("src/web/dom.js")); });
+let setSidePanelVisible, sidePanelVisible; __bind(() => { ({ setSidePanelVisible, sidePanelVisible } = __require("src/web/side-panel.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let commit, render, setLabelSelection, setSelection; __bind(() => { ({ commit, render, setLabelSelection, setSelection } = __require("src/web/main.js")); });
 const filterEl = document.getElementById('panel-filter');
@@ -73442,6 +73473,7 @@ let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); 
 let markSettingsChanged, onDocumentShown; __bind(() => { ({ markSettingsChanged, onDocumentShown } = __require("src/web/main.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let el, mathSpan; __bind(() => { ({ element: el, mathSpan } = __require("src/web/dom.js")); });
+let nameOption, nameSelect; __bind(() => { ({ nameOption, nameSelect } = __require("src/web/name-field.js")); });
 let annotateMathFigure; __bind(() => { ({ annotateMathFigure } = __require("src/web/figure-annotate.js")); });
 let logicColumns, logicEquations, logicTable, logicTableFits; __bind(() => { ({ logicColumns, logicEquations, logicTable, logicTableFits } = __require("src/core/analysis/annotation-tables.js")); });
 let registerAnnotations; __bind(() => { ({ registerAnnotations } = __require("src/web/annotate-menu.js")); });
@@ -73470,10 +73502,10 @@ const result = analyzed();
 const choices = result.clockChoices || [];
 const picker = choices.length > 1 || chosenClock() ? [el('div', { class: 'signal-flow-source' }, [
 el('label', { for: 'logic-clock', class: 'signal-flow-source-name', text: 'Clock' }),
-el('select', { id: 'logic-clock', onchange: (ev) => chooseClock(ev.target.value) }, [
+nameSelect(el('select', { id: 'logic-clock', onchange: (ev) => chooseClock(ev.target.value) }, [
 el('option', { value: '', text: choices.length > 1 ? 'pick the clock' : 'found in the drawing' }),
-...[...new Set([...choices, ...(chosenClock() ? [chosenClock()] : [])])].map((name) => el('option', { value: name, text: name, selected: name === chosenClock() })),
-]),
+...[...new Set([...choices, ...(chosenClock() ? [chosenClock()] : [])])].map((name) => nameOption(name, name, { selected: name === chosenClock() })),
+])),
 ])] : [];
 if (!result.ok) {
 host.replaceChildren(...picker, el('p', { class: 'field-hint', text: result.error }));
@@ -81239,6 +81271,155 @@ el._arrivingTimer = setTimeout(() => el.classList.remove('arriving'), ms);
 }
 };
 
+__modules["src/web/name-field.js"] = function (__require, __exports) {
+__exports.nameOption = nameOption;
+__exports.nameInput = nameInput;
+__exports.nameSelect = nameSelect;
+let plainNameText, texToLabelMarkup; __bind(() => { ({ plainNameText, texToLabelMarkup } = __require("src/core/tex-markup.js")); });
+let appendMarkupText, el; __bind(() => { ({ appendMarkupText, element: el } = __require("src/web/dom.js")); });
+function nameOption(value, markup, { before = '', after = '', selected = false } = {}) {
+const name = texToLabelMarkup(markup);
+return el('option', { value, selected, text: `${before}${plainNameText(markup)}${after}`, 'data-markup': `${before}${name}${after}` });
+}
+const markupOf = (option) => option?.dataset.markup ?? option?.textContent ?? '';
+function watchValue(field, sync) {
+const own = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value');
+Object.defineProperty(field, 'value', {
+configurable: true,
+get() { return own.get.call(this); },
+set(value) { own.set.call(this, value); sync(); },
+});
+}
+function wrap(field, shown) {
+const box = el('span', { class: 'name-field' });
+if (field.parentNode) field.replaceWith(box);
+box.append(field, shown);
+return box;
+}
+function nameInput(input) {
+const shown = el('span', { class: 'name-field-text', 'aria-hidden': 'true' });
+const box = wrap(input, shown);
+const sync = () => {
+const rich = /[_^]\{/.test(input.value) && document.activeElement !== input;
+box.classList.toggle('rich', rich);
+shown.replaceChildren();
+if (rich) appendMarkupText(shown, input.value);
+};
+for (const type of ['input', 'change', 'focus', 'blur']) input.addEventListener(type, sync);
+watchValue(input, sync);
+sync();
+return box;
+}
+let open = null;
+function closeList() {
+if (!open) return;
+open.list.remove();
+open.select.removeAttribute('aria-expanded');
+window.removeEventListener('pointerdown', open.outside, true);
+window.removeEventListener('scroll', open.follow, true);
+window.removeEventListener('resize', open.follow);
+open = null;
+}
+function markRow(row) {
+if (!row) return;
+open.row?.classList.remove('active');
+open.row = row;
+row.classList.add('active');
+row.scrollIntoView({ block: 'nearest' });
+}
+function choose(select, option) {
+closeList();
+if (!option || option.disabled || option.value === select.value) return;
+select.value = option.value;
+select.dispatchEvent(new Event('input', { bubbles: true }));
+select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function placeList(list, select) {
+const field = select.getBoundingClientRect();
+const below = window.innerHeight - field.bottom - 8;
+const above = field.top - 8;
+const up = below < Math.min(list.scrollHeight, 200) && above > below;
+list.style.minWidth = `${field.width}px`;
+list.style.maxHeight = `${Math.min(360, up ? above : below)}px`;
+list.style.left = `${Math.max(4, Math.min(field.left, window.innerWidth - list.offsetWidth - 4))}px`;
+list.style.top = `${up ? field.top - 4 - list.offsetHeight : field.bottom + 4}px`;
+}
+function openList(select) {
+closeList();
+if (select.disabled || !select.options.length) return;
+const list = el('div', { class: 'name-list', role: 'listbox', popover: 'manual' });
+const row = (option) => {
+const node = el('div', { class: 'name-list-row', role: 'option', 'aria-selected': String(option.selected), 'aria-disabled': option.disabled, onclick: () => choose(select, option) });
+appendMarkupText(node, markupOf(option));
+node.option = option;
+return node;
+};
+for (const child of select.children) {
+if (child.tagName === 'OPTGROUP') list.append(el('div', { class: 'name-list-group', text: child.label }), ...[...child.children].map(row));
+else list.append(row(child));
+}
+list.addEventListener('mousedown', (ev) => ev.preventDefault());
+(select.closest('dialog') || document.body).append(list);
+list.showPopover?.();
+placeList(list, select);
+const outside = (ev) => { if (!list.contains(ev.target) && !select.parentNode.contains(ev.target)) closeList(); };
+const follow = (ev) => { if (ev.target === window || !list.contains(ev.target)) placeList(list, select); };
+open = { select, list, row: null, outside, follow };
+select.setAttribute('aria-expanded', 'true');
+window.addEventListener('pointerdown', outside, true);
+window.addEventListener('scroll', follow, true);
+window.addEventListener('resize', follow);
+markRow([...list.querySelectorAll('.name-list-row')].find((node) => node.option.selected));
+}
+function onKey(ev) {
+const select = ev.currentTarget;
+if (open?.select !== select) {
+if (!['ArrowDown', 'ArrowUp', ' ', 'Enter', 'F4'].includes(ev.key) || ev.ctrlKey || ev.metaKey) return;
+ev.preventDefault();
+ev.stopPropagation();
+openList(select);
+return;
+}
+if (ev.key === 'Tab') { closeList(); return; }
+const rows = [...open.list.querySelectorAll('.name-list-row')];
+const at = rows.indexOf(open.row);
+const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[ev.key];
+if (to !== undefined) markRow(rows[Math.max(0, Math.min(rows.length - 1, to))]);
+else if (ev.key === 'Enter' || ev.key === ' ') choose(select, open.row?.option);
+else if (ev.key === 'Escape') closeList();
+else if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+const starts = (node) => node.textContent.toLowerCase().startsWith(ev.key.toLowerCase());
+markRow(rows.slice(at + 1).find(starts) || rows.find(starts));
+} else return;
+ev.preventDefault();
+ev.stopPropagation();
+}
+function nameSelect(select) {
+const shown = el('span', { class: 'name-field-text name-field-pick', 'aria-hidden': 'true' });
+const box = wrap(select, shown);
+box.classList.add('rich');
+const sync = () => {
+shown.replaceChildren();
+appendMarkupText(shown, markupOf(select.selectedOptions[0]));
+shown.title = select.title;
+};
+let finger = false;
+shown.addEventListener('pointerdown', (ev) => { finger = ev.pointerType !== 'mouse'; });
+shown.addEventListener('mousedown', (ev) => {
+ev.preventDefault();
+if (!select.disabled && !finger) select.focus({ preventScroll: true });
+});
+shown.addEventListener('click', () => (open?.select === select ? closeList() : openList(select)));
+select.addEventListener('keydown', onKey);
+select.addEventListener('blur', () => { if (open?.select === select) closeList(); });
+select.addEventListener('change', sync);
+watchValue(select, sync);
+new MutationObserver(() => { if (open?.select === select) closeList(); sync(); }).observe(select, { childList: true, subtree: true });
+sync();
+return box;
+}
+};
+
 __modules["src/web/net-beams.js"] = function (__require, __exports) {
 __exports.netBeamsShown = netBeamsShown;
 __exports.setNetBeams = setNetBeams;
@@ -81482,7 +81663,7 @@ let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")
 let worldToClient; __bind(() => { ({ worldToClient } = __require("src/web/canvas-view.js")); });
 let closeComponentContextMenu, appendContextItem; __bind(() => { ({ closeComponentContextMenu, appendContextItem } = __require("src/web/context-menu.js")); });
 let playCommitFeedback; __bind(() => { ({ playCommitFeedback } = __require("src/web/commit-flash.js")); });
-let appendMarkupText; __bind(() => { ({ appendMarkupText } = __require("src/web/side-panel.js")); });
+let appendMarkupText; __bind(() => { ({ appendMarkupText } = __require("src/web/dom.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let reloadedCircuit, applyJson, markModelChanged, render, snapshot; __bind(() => { ({ reloadedCircuit, applyJson, markModelChanged, render, snapshot } = __require("src/web/main.js")); });
 function renameLabelThroughModel(label, text) {
@@ -82908,7 +83089,7 @@ __modules["src/web/optimize-ui.js"] = function (__require, __exports) {
 __exports.optimizeSection = optimizeSection;
 __exports.refreshOptimizeNumbers = refreshOptimizeNumbers;
 __exports.resetOptimize = resetOptimize;
-let MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceText, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceText, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
+let MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceMarkup, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceMarkup, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let openRunWindow; __bind(() => { ({ openRunWindow } = __require("src/web/optimize-window.js")); });
 let arriving; __bind(() => { ({ arriving } = __require("src/web/motion.js")); });
 let createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest; __bind(() => { ({ createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest } = __require("src/core/analysis/optimize.js")); });
@@ -82920,7 +83101,9 @@ let prepareSimulation; __bind(() => { ({ prepareSimulation } = __require("src/co
 let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/present.js")); });
 let afterPress; __bind(() => { ({ afterPress } = __require("src/web/press.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
-let controlPair, el; __bind(() => { ({ controlPair, element: el } = __require("src/web/dom.js")); });
+let controlPair, el, markupElement; __bind(() => { ({ controlPair, element: el, markupElement } = __require("src/web/dom.js")); });
+let plainNameText, texToLabelMarkup; __bind(() => { ({ plainNameText, texToLabelMarkup } = __require("src/core/tex-markup.js")); });
+let nameOption, nameSelect; __bind(() => { ({ nameOption, nameSelect } = __require("src/web/name-field.js")); });
 let startWorker; __bind(() => { ({ startWorker } = __require("src/web/worker-thread.js")); });
 let numberText, rounded; __bind(() => { ({ numberText, rounded } = __require("src/core/number-text.js")); });
 let api = null;
@@ -82950,17 +83133,15 @@ function changed() {
 api.markSettingsChanged();
 }
 const MEASURE_TEXT = { sigma3: '3-sigma level', sigma4: '4-sigma level', peak: 'highest peak' };
-const plainName = (name) => name.replace(/_\{([^}]*)\}/g, '_$1');
-const sourceName = (source) => (source.quantizer ? `${plainName(source.name)} (quantization error)` : plainName(source.name));
 function specText(spec, sources) {
 const source = sources.find((s) => s.id === spec.input);
 const action = { minimize: 'Minimize', maximize: 'Maximize', below: 'Keep below', above: 'Keep above' }[spec.action];
 if (POLE_MEASURES.includes(spec.measure)) {
-return `${action} the poles' ${spec.measure === 'q' ? 'highest Q' : 'largest radius'} of H from ${source ? plainName(source.name) : spec.input}${spec.value !== undefined ? ` (${spec.value})` : ''}`;
+return `${action} the poles' ${spec.measure === 'q' ? 'highest Q' : 'largest radius'} of H from ${source ? texToLabelMarkup(source.name) : spec.input}${spec.value !== undefined ? ` (${spec.value})` : ''}`;
 }
 const measure = { average: 'average', peak: 'peak', lowest: 'lowest' }[spec.measure];
 const band = spec.band === 'signal' ? 'in the signal band' : spec.band === 'outside' ? 'outside the signal band' : spec.band === 'all' ? 'at all frequencies' : `from ${spec.f1Text ?? spec.f1} to ${spec.f2Text ?? spec.f2}`;
-return `${action} the ${measure} |H| from ${source ? plainName(source.name) : spec.input} ${band}${spec.value !== undefined ? ` (${spec.value} dB)` : ''}`;
+return `${action} the ${measure} |H| from ${source ? texToLabelMarkup(source.name) : spec.input} ${band}${spec.value !== undefined ? ` (${spec.value} dB)` : ''}`;
 }
 function optimizeSection(hooks) {
 api = hooks;
@@ -83056,13 +83237,14 @@ const hertz = readsHertz(api.circuit());
 const rows = current.specs.map((spec, index) => {
 const save = () => { current.specs[index] = normalizeOptimizeSetup({ specs: [spec] }).specs[0]; changed(); };
 const select = (key, options, label) => {
-const node = el('select', { 'aria-label': label, onchange: (ev) => { spec[key] = ev.target.value; save(); renderOptimize(); } }, options.map(([value, text]) => el('option', { value, text })));
+const node = el('select', { 'aria-label': label, onchange: (ev) => { spec[key] = ev.target.value; save(); renderOptimize(); } }, options.map((option) => (Array.isArray(option) ? el('option', { value: option[0], text: option[1] }) : option)));
 node.value = spec[key];
 return node;
 };
 const field = (key, placeholder, label) => el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder, 'aria-label': label, value: spec[`${key}Text`] ?? spec[key] ?? '', onchange: (ev) => { const text = ev.target.value.trim(); delete spec[`${key}Text`]; spec[key] = text === '' ? undefined : text; save(); } });
-const inputs = sources.map((s) => [s.id, sourceName(s)]);
-if (spec.input && !sources.some((s) => s.id === spec.input)) inputs.push([spec.input, `${spec.input} (gone)`]);
+const inputs = sources.map((s) => nameOption(s.id, s.name, { after: s.quantizer ? ' (quantization error)' : '' }));
+if (spec.input && !sources.some((s) => s.id === spec.input)) inputs.push(nameOption(spec.input, spec.input, { after: ' (gone)' }));
+if (!inputs.length) inputs.push(nameOption('', '(no source)'));
 const limit = spec.action === 'below' || spec.action === 'above';
 const poles = POLE_MEASURES.includes(spec.measure);
 const slot = (name, children) => el('div', { class: `signal-flow-optimize-slot spec-${name}` }, children);
@@ -83070,7 +83252,7 @@ return el('div', { class: 'signal-flow-optimize-spec' }, [
 slot('goal', [select('action', [['minimize', 'Minimize'], ['maximize', 'Maximize'], ['below', 'Keep below'], ['above', 'Keep above']], 'Goal or limit')]),
 slot('measure', [select('measure', [['average', 'average'], ['peak', 'peak'], ['lowest', 'lowest'], ['q', 'pole Q'], ['radius', 'pole radius']], 'Measure: |H| over a band, or the poles (highest Q, largest |z|)')]),
 slot('word', [el('span', { class: 'signal-flow-optimize-word', text: poles ? 'of H from' : '|H| from' })]),
-slot('source', [select('input', inputs.length ? inputs : [['', '(no source)']], 'Source')]),
+slot('source', [nameSelect(select('input', inputs, 'Source'))]),
 slot('band', [
 ...(poles ? [] : [select('band', [['signal', 'in the signal band'], ['outside', 'outside the band'], ['all', 'at all frequencies'], ['custom', 'from f1 to f2']], 'Band')]),
 ...(!poles && spec.band === 'custom' ? [field('f1', hertz ? 'f1 Hz' : 'f1/fs', `Band start, ${hertz ? 'Hz' : 'f/fs'}`), field('f2', hertz ? 'f2 Hz' : 'f2/fs', `Band end, ${hertz ? 'Hz' : 'f/fs'}`)] : []),
@@ -83102,7 +83284,7 @@ const toggle = el('input', { type: 'checkbox', 'aria-label': 'Run the swing test
 toggle.checked = swing.on;
 toggle.addEventListener('change', () => { swing.on = toggle.checked; changed(); renderOptimize(); });
 const real = sources.filter(isSineSource);
-const source = el('select', { 'aria-label': 'The input signal', onchange: (ev) => { swing.input = ev.target.value; changed(); renderOptimize(); } }, real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
+const source = el('select', { 'aria-label': 'The input signal', onchange: (ev) => { swing.input = ev.target.value; changed(); renderOptimize(); } }, real.map((s) => nameOption(s.id, sineSourceMarkup(s))));
 if (real.some((s) => s.id === swing.input)) source.value = swing.input;
 else if (real.length) { swing.input = (real.find((s) => !s.tone) || real[0]).id; }
 const own = !!real.find((s) => s.id === swing.input)?.tone;
@@ -83121,7 +83303,7 @@ const children = [
 el('div', { class: 'signal-flow-optimize-heading', text: 'Swing test' }),
 el('label', { class: 'signal-flow-spectrum-toggle' }, [toggle, el('span', { text: 'Run the swing test' })]),
 el('div', { class: 'signal-flow-swing-controls' }, [
-controlPair('Input', source),
+controlPair('Input', nameSelect(source)),
 controlPair('Amplitude', amplitude, 'dBFS'),
 controlPair('Frequency', frequency, frequencyUnit(circuit)),
 ...(swing.on ? [controlPair('Measure', measure)] : []),
@@ -83235,7 +83417,7 @@ const brokenText = (score) => (!score || score.broken === undefined ? '–' : sc
 function scoreRows(result, sources, [startLabel, endLabel]) {
 const specs = result.specs || [];
 const row = (label, start, best, ok) => el('div', { class: `signal-flow-optimize-metric${ok === false ? ' analysis-error' : ''}` }, [
-el('span', { text: label }),
+markupElement('span', {}, label),
 el('span', { class: 'signal-flow-optimize-number', text: start, title: 'At the start' }),
 el('span', { class: 'signal-flow-optimize-number', text: best, title: endLabel }),
 ]);
@@ -83294,7 +83476,7 @@ const what = entry.unstable ? 'unstable at 1% off' : `${entry.perPercent.toFixed
 const spec = entry.spec !== null && specs[entry.spec] ? specText(specs[entry.spec], sources) : '';
 return el('div', { class: `signal-flow-optimize-metric${isSensitive(entry) ? ' analysis-error' : ''}` }, [
 math(symbolText(entry.name)),
-el('span', { class: 'signal-flow-optimize-number', text: what, title: spec ? `The spec it moves most: ${spec}` : '' }),
+el('span', { class: 'signal-flow-optimize-number', text: what, title: spec ? `The spec it moves most: ${plainNameText(spec)}` : '' }),
 ]);
 };
 return el('div', { class: 'signal-flow-optimize-sensitivity' }, [
@@ -83433,8 +83615,8 @@ function fractionsTable(result) {
 const rows = [];
 const coarse = [];
 for (const group of result.groups) {
-const into = group.into ? `into ${plainName(api.circuit().labelOf?.(group.into)?.text || group.into)}` : 'on its own';
-if (result.shared || group.names.length > 1) rows.push(el('div', { class: 'signal-flow-optimize-subhead', text: `${into}: n = ${group.n}` }));
+const into = group.into ? `into ${texToLabelMarkup(api.circuit().labelOf?.(group.into)?.text || group.into)}` : 'on its own';
+if (result.shared || group.names.length > 1) rows.push(markupElement('div', { class: 'signal-flow-optimize-subhead' }, `${into}: n = ${group.n}`));
 for (const name of group.names) {
 const f = result.fractions[name];
 if (!f) continue;
@@ -83446,7 +83628,7 @@ el('span', { class: 'signal-flow-optimize-number', text: numberText(f.m / f.n), 
 ]));
 }
 }
-const notes = coarse.map(({ name, n }) => el('p', { class: 'field-hint', text: `${plainName(name)} is one step of m, with n = ${n}. This is much smaller than the coefficients near it. A larger n for its block gives a finer value.` }));
+const notes = coarse.map(({ name, n }) => markupElement('p', { class: 'field-hint' }, `${symbolText(name)} is one step of m, with n = ${n}. This is much smaller than the coefficients near it. A larger n for its block gives a finer value.`));
 return [gridTable(['', 'm/n', 'Value'], rows), ...notes];
 }
 const SHOW_MS = 250;
@@ -88247,7 +88429,6 @@ return 'downloaded';
 
 __modules["src/web/side-panel.js"] = function (__require, __exports) {
 __exports.componentDisplayName = componentDisplayName;
-__exports.appendMarkupText = appendMarkupText;
 __exports.renderComponents = renderComponents;
 __exports.syncPanelSelection = syncPanelSelection;
 __exports.renderNets = renderNets;
@@ -88271,7 +88452,7 @@ let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 let MOS_TYPES, formatMosSize; __bind(() => { ({ MOS_TYPES, formatMosSize } = __require("src/core/mos-size.js")); });
 let VALUE_TYPES; __bind(() => { ({ VALUE_TYPES } = __require("src/core/part-value.js")); });
 let setPartValue; __bind(() => { ({ setPartValue } = __require("src/core/part-moves.js")); });
-let el, onFieldCommit; __bind(() => { ({ element: el, onFieldCommit } = __require("src/web/dom.js")); });
+let appendMarkupText, el, onFieldCommit; __bind(() => { ({ appendMarkupText, element: el, onFieldCommit } = __require("src/web/dom.js")); });
 let componentPaletteItems, shortPlacementLabel; __bind(() => { ({ componentPaletteItems, shortPlacementLabel } = __require("src/web/toolbar.js")); });
 let canvasEl, componentsListEl, netsListEl, detailEl, panelFilterEl, sidePanelEl, sidePanelToggleEl; __bind(() => { ({ canvasEl, componentsListEl, netsListEl, detailEl, panelFilterEl, sidePanelEl, sidePanelToggleEl } = __require("src/web/elements.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
@@ -88304,13 +88485,6 @@ if (switchPhase(comp)) return componentLabelText(comp.refdes);
 const label = editor.circuit.labelOf(comp.refdes);
 if (label?.math) return texToLabelMarkup(`$${label.text}$`);
 return label?.text || componentLabelText(comp.refdes);
-}
-function appendMarkupText(el, text) {
-for (const run of parseLabelRuns(String(text))) {
-const node = run.sub || run.super ? document.createElement(run.sub ? 'sub' : 'sup') : document.createTextNode(run.text);
-if (run.sub || run.super) node.textContent = run.text;
-el.appendChild(node);
-}
 }
 function revealSelectedRow(row, key) {
 if (key === lastRevealedRow) return;
@@ -88970,7 +89144,7 @@ __exports.updatePlot = updatePlot;
 __exports.installSignalFlowUi = installSignalFlowUi;
 let dbfs, powerDb; __bind(() => { ({ dbfs, powerDb } = __require("src/core/analysis/frequency.js")); });
 let poleGrows; __bind(() => { ({ poleGrows } = __require("src/core/analysis/tolerance.js")); });
-let MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, noiseGain, rootPairs, sampledEquation, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, noiseGain, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
+let MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceMarkup, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, noiseGain, rootPairs, sampledEquation, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceMarkup, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, noiseGain, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/present.js")); });
 let linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients; __bind(() => { ({ linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
 let PER_DECADE, indexE24; __bind(() => { ({ PER_DECADE, indexE24 } = __require("src/web/e-series.js")); });
@@ -89003,6 +89177,7 @@ let refreshFrequencyFields; __bind(() => { ({ refreshFrequencyFields } = __requi
 let fractionText; __bind(() => { ({ fractionText } = __require("src/core/analysis/rounding.js")); });
 let normalizeBand; __bind(() => { ({ normalizeBand } = __require("src/core/analysis/optimize-setup.js")); });
 let controlPair, el, mathSpan, onFieldCommit; __bind(() => { ({ controlPair, element: el, mathSpan, onFieldCommit } = __require("src/web/dom.js")); });
+let nameOption, nameSelect; __bind(() => { ({ nameOption, nameSelect } = __require("src/web/name-field.js")); });
 let afterPress; __bind(() => { ({ afterPress } = __require("src/web/press.js")); });
 let netPicker; __bind(() => { ({ netPicker } = __require("src/web/net-picker.js")); });
 let analyzeInThread, deriving, readDrawing, readingCurrent, stopDerive; __bind(() => { ({ analyzeInThread, deriving, readDrawing, readingCurrent, stopDerive } = __require("src/web/analysis-busy.js")); });
@@ -89171,7 +89346,7 @@ function fillForm() {
 const { sources, issues } = signalFlowGraph(editor.circuit);
 const output = section.querySelector('#signal-flow-output');
 const names = outputChoices(editor.circuit);
-output.replaceChildren(...names.map(({ key, label }) => el('option', { value: key, text: label })));
+output.replaceChildren(...names.map(({ key, label }) => nameOption(key, label)));
 if (names.some(({ key }) => key === flow().output)) output.value = flow().output;
 if (flow().output !== output.value) {
 const had = flow().output;
@@ -89252,8 +89427,8 @@ function locusSection() {
 return el('div', { class: 'signal-flow-locus', hidden: true }, [
 el('p', { class: 'field-hint signal-flow-locus-empty', text: 'Derive first. The locus shows the poles of a result as one coefficient changes.' }),
 el('div', { class: 'signal-flow-swing-controls' }, [
-controlPair('Poles of', el('select', { class: 'signal-flow-locus-entry', 'aria-label': 'Result' })),
-controlPair('Coefficient', el('select', { class: 'signal-flow-locus-name', 'aria-label': 'Coefficient to sweep', onchange: () => fillLocusRange() })),
+controlPair('Poles of', nameSelect(el('select', { class: 'signal-flow-locus-entry', 'aria-label': 'Result' }))),
+controlPair('Coefficient', nameSelect(el('select', { class: 'signal-flow-locus-name', 'aria-label': 'Coefficient to sweep', onchange: () => fillLocusRange() }))),
 controlPair('From', el('input', { type: 'text', class: 'signal-flow-locus-range signal-flow-locus-from', 'aria-label': 'Sweep from' })),
 controlPair('To', el('input', { type: 'text', class: 'signal-flow-locus-range signal-flow-locus-to', 'aria-label': 'Sweep to' })),
 controlPair('', el('button', { type: 'button', text: 'Sweep', onclick: () => runLocus() })),
@@ -89270,11 +89445,11 @@ for (const part of host.querySelectorAll('.signal-flow-swing-controls, .signal-f
 if (!ready) return;
 const entrySelect = host.querySelector('.signal-flow-locus-entry');
 const previous = entrySelect.value;
-entrySelect.replaceChildren(...latest.entries.map((entry, i) => el('option', { value: String(i), text: `from ${String(entry.inputName).replace(/[{}]/g, '')}` })));
+entrySelect.replaceChildren(...latest.entries.map((entry, i) => nameOption(String(i), entry.inputName, { before: 'from ' })));
 if ([...entrySelect.options].some((o) => o.value === previous)) entrySelect.value = previous;
 const nameSelect = host.querySelector('.signal-flow-locus-name');
 const name = nameSelect.value;
-nameSelect.replaceChildren(...currentSymbols().map((symbol) => el('option', { value: symbol, text: symbol })));
+nameSelect.replaceChildren(...currentSymbols().map((symbol) => nameOption(symbol, symbolText(symbol))));
 if (currentSymbols().includes(name)) nameSelect.value = name;
 else fillLocusRange();
 }
@@ -89360,7 +89535,7 @@ let loop = null;
 function loopSection() {
 return el('div', { class: 'signal-flow-loop', hidden: true }, [
 el('div', { class: 'signal-flow-swing-controls' }, [
-controlPair('Break at', el('select', { class: 'signal-flow-loop-signal', 'aria-label': 'Signal to break the loop at', onchange: (ev) => { flow().loopAt = ev.target.value; markSettingsChanged(); loop = null; renderLoop(); } })),
+controlPair('Break at', nameSelect(el('select', { class: 'signal-flow-loop-signal', 'aria-label': 'Signal to break the loop at', onchange: (ev) => { flow().loopAt = ev.target.value; markSettingsChanged(); loop = null; renderLoop(); } }))),
 ]),
 el('p', { class: 'field-hint', text: 'Put 1 into the break, with all sources at zero. T is minus the signal that comes back. The NTF of a quantizer is then 1/(1 + T).' }),
 el('div', { class: 'signal-flow-loop-body' }),
@@ -89372,7 +89547,7 @@ const host = plots.querySelector('.signal-flow-loop');
 const select = host.querySelector('.signal-flow-loop-signal');
 const body = host.querySelector('.signal-flow-loop-body');
 const candidates = loopSignals();
-select.replaceChildren(...candidates.map((s) => el('option', { value: s.key, text: String(s.display).replace(/[{}]/g, '') })));
+select.replaceChildren(...candidates.map((s) => nameOption(s.key, s.display)));
 if (candidates.some((s) => s.key === flow().loopAt)) select.value = flow().loopAt;
 body.replaceChildren();
 if (!candidates.length) { body.append(el('p', { class: 'field-hint', text: 'There is no loop to break. No signal comes from a part.' })); return; }
@@ -89445,7 +89620,7 @@ onFieldCommit(frequency, (text) => { flow().swingFrequency = text.trim(); markSe
 return el('div', { class: 'signal-flow-swing', hidden: true }, [
 el('p', { class: 'field-hint', text: 'This simulates a sine wave into one source, with the coefficients above. It rounds at each quantizer (Schreier levels, full scale N - 1). It plots the peak of each net as the amplitude increases to overload.' }),
 el('div', { class: 'signal-flow-swing-controls' }, [
-controlPair('Input', source),
+controlPair('Input', nameSelect(source)),
 controlPair('Frequency', frequency, 'f/fs'),
 controlPair('', el('button', { type: 'button', class: 'signal-flow-swing-run', text: 'Simulate', onclick: () => runSwing() })),
 ]),
@@ -89457,7 +89632,7 @@ function fillSwingSources(sources) {
 const select = plots.querySelector('.signal-flow-swing-source');
 if (!select) return;
 const real = sources.filter(isSineSource);
-select.replaceChildren(...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
+select.replaceChildren(...real.map((s) => nameOption(s.id, sineSourceMarkup(s))));
 select.value = (real.find((s) => s.id === flow().swingInput) || real.find((s) => !s.tone) || real[0])?.id || '';
 const own = !!real.find((s) => s.id === select.value)?.tone;
 plots.querySelector('.signal-flow-swing-frequency').value = flow().swingFrequency || '';
@@ -90538,7 +90713,7 @@ el('p', { class: 'analysis-intro', text: 'Select the output. Set each source to 
 domainsGuide(),
 el('fieldset', { class: 'analysis-approximations' }, [
 el('legend', { text: 'Signals' }),
-el('div', { class: 'signal-flow-source signal-flow-output-row' }, [el('label', { for: 'signal-flow-output', class: 'signal-flow-source-name', text: 'Output' }), output]),
+el('div', { class: 'signal-flow-source signal-flow-output-row' }, [el('label', { for: 'signal-flow-output', class: 'signal-flow-source-name', text: 'Output' }), nameSelect(output)]),
 el('div', { class: 'signal-flow-sources' }),
 el('p', { class: 'field-hint', text: 'These settings are for the transfer functions that Derive finds. The simulations in the Plots window have their own Input. A source is an input port, a tone source, or a named wire that nothing drives. A constant has an effect only where it multiplies a signal. In other positions, it is zero.' }),
 ]),
@@ -92523,7 +92698,7 @@ __exports.sweepPlotUpdate = sweepPlotUpdate;
 __exports.sweepPlotEditor = sweepPlotEditor;
 __exports.installSweepPlot = installSweepPlot;
 let SINE_INPUT_TITLE, fillSineFields; __bind(() => { ({ SINE_INPUT_TITLE, fillSineFields } = __require("src/web/time-plot.js")); });
-let TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText; __bind(() => { ({ TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } = __require("src/core/analysis/signal-flow.js")); });
+let TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceMarkup; __bind(() => { ({ TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceMarkup } = __require("src/core/analysis/signal-flow.js")); });
 let SPECTRUM_AVERAGES, SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, SWEEP_METRICS, measureKey, measureParts, simulatedMeasures, simulationSignals, sweepLabels, sweepValues, testSine; __bind(() => { ({ SPECTRUM_AVERAGES, SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, SWEEP_METRICS, measureKey, measureParts, simulatedMeasures, simulationSignals, sweepLabels, sweepValues, testSine } = __require("src/core/analysis/spectrum-run.js")); });
 let blankFrequency, clockedSine, readsHertz; __bind(() => { ({ blankFrequency, clockedSine, readsHertz } = __require("src/core/analysis/test-frequency.js")); });
 let refreshFrequencyFields; __bind(() => { ({ refreshFrequencyFields } = __require("src/web/frequency-fields.js")); });
@@ -92536,6 +92711,8 @@ let plotsBusy; __bind(() => { ({ plotsBusy } = __require("src/web/plots-window.j
 let afterPaint; __bind(() => { ({ afterPaint } = __require("src/web/busy-indicator.js")); });
 let startWorker; __bind(() => { ({ startWorker } = __require("src/web/worker-thread.js")); });
 let controlPair, el, onFieldCommit; __bind(() => { ({ controlPair, element: el, onFieldCommit } = __require("src/web/dom.js")); });
+let nameOption, nameSelect; __bind(() => { ({ nameOption, nameSelect } = __require("src/web/name-field.js")); });
+let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/present.js")); });
 let differingNames; __bind(() => { ({ differingNames } = __require("src/web/trace-hold.js")); });
 let netPicker; __bind(() => { ({ netPicker } = __require("src/web/net-picker.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
@@ -92772,12 +92949,12 @@ const status = el('p', { class: 'field-hint sweep-status', 'aria-live': 'polite'
 const measures = el('div', { class: 'time-nets sweep-measures' });
 const node = el('div', { class: 'sweep-editor' }, [
 el('div', { class: 'signal-flow-swing-controls time-controls' }, [
-controlPair('Sweep', name),
+controlPair('Sweep', nameSelect(name)),
 controlPair('Scale', scale),
 controlPair('From', from),
 controlPair('To', to),
 controlPair('Points', points),
-controlPair('Input', input),
+controlPair('Input', nameSelect(input)),
 controlPair('Amplitude', amplitude, 'dBFS'),
 controlPair('Frequency', frequency, 'f/fs'),
 controlPair('Samples', samples),
@@ -92797,7 +92974,7 @@ status.classList.toggle('analysis-error', error);
 function fill() {
 const now = settings();
 const names = sweepable();
-name.replaceChildren(...names.map((n) => el('option', { value: n, text: n })));
+name.replaceChildren(...names.map((n) => nameOption(n, symbolText(n))));
 const chosen = names.includes(now.name) ? now.name : names[0];
 if (chosen) name.value = chosen;
 const value = chosen ? api.resolvedWith({})[chosen] ?? 1 : 1;
@@ -92808,7 +92985,7 @@ to.placeholder = numberText(value ? value * 2 : 1);
 points.value = now.points ? String(now.points) : '';
 scale.value = now.scale === 'log' ? 'log' : 'linear';
 const real = realSources();
-input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
+input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => nameOption(s.id, sineSourceMarkup(s))));
 input.value = inputOf(now);
 fillSineFields({ amplitude, frequency }, now, input.value);
 refreshFrequencyFields(node, api.resolvedWith({}));
@@ -93109,6 +93286,7 @@ let analysisDialog; __bind(() => { ({ analysisDialog } = __require("src/web/elem
 let commit, markSettingsChanged, onDocumentShown; __bind(() => { ({ commit, markSettingsChanged, onDocumentShown } = __require("src/web/main.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let el, mathSpan, onFieldCommit; __bind(() => { ({ element: el, mathSpan, onFieldCommit } = __require("src/web/dom.js")); });
+let nameOption, nameSelect; __bind(() => { ({ nameOption, nameSelect } = __require("src/web/name-field.js")); });
 let annotateMathFigure; __bind(() => { ({ annotateMathFigure } = __require("src/web/figure-annotate.js")); });
 let switchedCapTable; __bind(() => { ({ switchedCapTable } = __require("src/core/analysis/annotation-tables.js")); });
 let registerAnnotations; __bind(() => { ({ registerAnnotations } = __require("src/web/annotate-menu.js")); });
@@ -93165,20 +93343,20 @@ for (const net of circuit.nets.values()) {
 const value = valueOf(net);
 if (seen.has(value)) continue;
 seen.add(value);
-nets.push({ value, text: net.name ? plainTexText(value) : `${net.id} (unnamed)` });
+nets.push({ value, text: plainTexText(value), after: net.name ? '' : ' (unnamed)' });
 }
 nets.sort((a, b) => compareNames(a.text, b.text));
 return { ports, nets };
 }
 function fillPortSelect(select, role, chosen) {
 const { ports, nets } = netChoices(role);
-const option = ({ value, text }) => el('option', { value, text });
+const option = ({ value, name = value, after }) => nameOption(value, name, { after });
 select.replaceChildren(
 el('option', { value: '', text: `the ${role} port` }),
 ...(ports.length ? [el('optgroup', { label: 'Ports' }, ports.map(option))] : []),
 ...(nets.length ? [el('optgroup', { label: 'Nets' }, nets.map(option))] : []),
 );
-if (chosen && ![...ports, ...nets].some((choice) => choice.value === chosen)) select.append(option({ value: chosen, text: plainTexText(chosen) }));
+if (chosen && ![...ports, ...nets].some((choice) => choice.value === chosen)) select.append(option({ value: chosen }));
 select.value = chosen || '';
 }
 function fillForm() {
@@ -93191,9 +93369,9 @@ const readout = section.querySelector('#sc-readout');
 const states = phases.ok ? phases.states : [];
 readout.replaceChildren(
 el('option', { value: '', text: 'end of the last phase' }),
-...states.map((state) => el('option', { value: state.name, text: `end of ${plainTexText(state.name)}` })),
+...states.map((state) => nameOption(state.name, state.name, { before: 'end of ' })),
 );
-if (s.readout && !states.some((state) => state.name === s.readout)) readout.append(el('option', { value: s.readout, text: `end of ${plainTexText(s.readout)}` }));
+if (s.readout && !states.some((state) => state.name === s.readout)) readout.append(nameOption(s.readout, s.readout, { before: 'end of ' }));
 readout.value = s.readout || '';
 section.querySelector('#sc-sampling').value = s.sampling === 'slot' ? 'slot' : '';
 const card = section.querySelector('.sc-phases');
@@ -93579,7 +93757,7 @@ runCalculator();
 renderPlots();
 }
 function installSwitchedCapUi() {
-const select = (id, key) => el('select', { id, onchange: (ev) => { settings()[key] = ev.target.value; changed(); } });
+const select = (id, key) => nameSelect(el('select', { id, onchange: (ev) => { settings()[key] = ev.target.value; changed(); } }));
 const row = (label, id, control) => el('div', { class: 'signal-flow-source' }, [el('label', { for: id, class: 'signal-flow-source-name', text: label }), control]);
 section = el('div', { id: 'analysis-switched-cap', class: 'signal-flow-section sc-section', hidden: true }, [
 el('p', { class: 'analysis-intro', text: 'Derive gives the exact H(z) from the phases of the timing diagram. It also gives the kT/C noise if you tick it.' }),
@@ -94044,7 +94222,7 @@ __exports.spectraPlotUpdate = spectraPlotUpdate;
 __exports.timeChanged = timeChanged;
 __exports.installTimePlot = installTimePlot;
 let prepareSimulation; __bind(() => { ({ prepareSimulation } = __require("src/core/analysis/simulate.js")); });
-let TRACE_COLORS, bandEdges, defaultSineSource, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText; __bind(() => { ({ TRACE_COLORS, bandEdges, defaultSineSource, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } = __require("src/core/analysis/signal-flow.js")); });
+let TRACE_COLORS, bandEdges, defaultSineSource, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceMarkup, sineSourceText; __bind(() => { ({ TRACE_COLORS, bandEdges, defaultSineSource, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceMarkup, sineSourceText } = __require("src/core/analysis/signal-flow.js")); });
 let SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, simulatedSpectra, spectraPlot, spectrumScale, testSine; __bind(() => { ({ SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, simulatedSpectra, spectraPlot, spectrumScale, testSine } = __require("src/core/analysis/spectrum-run.js")); });
 let responseSpec; __bind(() => { ({ responseSpec } = __require("src/core/plot-spec.js")); });
 let latestRunner; __bind(() => { ({ latestRunner } = __require("src/web/worker-thread.js")); });
@@ -94054,6 +94232,7 @@ let plotsBusy; __bind(() => { ({ plotsBusy } = __require("src/web/plots-window.j
 let thinSeries; __bind(() => { ({ thinSeries } = __require("src/core/plot-scale.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 let controlPair, el; __bind(() => { ({ controlPair, element: el } = __require("src/web/dom.js")); });
+let nameOption, nameSelect; __bind(() => { ({ nameOption, nameSelect } = __require("src/web/name-field.js")); });
 let netPicker; __bind(() => { ({ netPicker } = __require("src/web/net-picker.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let markSettingsChanged, onDocumentShown; __bind(() => { ({ markSettingsChanged, onDocumentShown } = __require("src/web/main.js")); });
@@ -94103,7 +94282,7 @@ const measures = el('div', { class: 'time-measures', 'aria-live': 'polite', hidd
 const annotateButton = el('button', { type: 'button', class: 'time-annotate', text: 'Annotate', title: 'Put the plot on the drawing', disabled: true, onclick: () => annotate() });
 const node = el('div', { class: 'signal-flow-time', hidden: true }, [
 el('div', { class: 'signal-flow-swing-controls time-controls' }, [
-controlPair('Input', input),
+controlPair('Input', nameSelect(input)),
 controlPair('Amplitude', amplitude, 'dBFS'),
 controlPair('Frequency', frequency, 'f/fs'),
 controlPair('Samples', samples),
@@ -94121,7 +94300,7 @@ function fill(sim, clock = 1) {
 const settings = state();
 const { sources } = signalFlowGraph(editor.circuit);
 const real = sources.filter(isSineSource);
-parts.input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
+parts.input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => nameOption(s.id, sineSourceMarkup(s))));
 parts.input.value = sineInput(settings, real);
 fillSineFields(parts, settings, parts.input.value, sim?.toneInput ? { amplitude: sim.toneInput.amplitudeDb, frequency: sim.frequency / clock } : null);
 refreshFrequencyFields(parts.el, api.diagramValues());

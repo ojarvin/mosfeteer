@@ -14,7 +14,7 @@ import { GRID } from '../core/grid.js';
 import { MOS_TYPES, formatMosSize } from '../core/mos-size.js';
 import { VALUE_TYPES } from '../core/part-value.js';
 import { setPartValue } from '../core/part-moves.js';
-import { element as el, onFieldCommit } from './dom.js';
+import { appendMarkupText, element as el, onFieldCommit } from './dom.js';
 import { componentPaletteItems, shortPlacementLabel } from './toolbar.js';
 import { canvasEl, componentsListEl, netsListEl, detailEl, panelFilterEl, sidePanelEl, sidePanelToggleEl } from './elements.js';
 import { logLine } from './status-bar-ui.js';
@@ -55,15 +55,6 @@ export function componentDisplayName(comp) {
   // as its markup: g_{m1} VIN.
   if (label?.math) return texToLabelMarkup(`$${label.text}$`);
   return label?.text || componentLabelText(comp.refdes);
-}
-
-/** Render `_{…}`/`^{…}` label markup as sub/superscript DOM text. */
-export function appendMarkupText(el, text) {
-  for (const run of parseLabelRuns(String(text))) {
-    const node = run.sub || run.super ? document.createElement(run.sub ? 'sub' : 'sup') : document.createTextNode(run.text);
-    if (run.sub || run.super) node.textContent = run.text;
-    el.appendChild(node);
-  }
 }
 
 /** Keep a newly selected row visible without jumping on unrelated re-renders. */

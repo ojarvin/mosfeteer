@@ -14,6 +14,7 @@
  */
 
 import { element as el } from './dom.js';
+import { nameOption, nameSelect } from './name-field.js';
 import { MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces } from '../core/csv-data.js';
 import { DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor } from '../core/data-plot.js';
 import { MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot } from '../core/model.js';
@@ -499,8 +500,8 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
       const axis = cursor.kind === 'horizontal' ? 'y' : 'x';
       const field = el('input', { type: 'text', class: 'data-plot-marker-value', value: cursorNumber(cursor[axis]), 'aria-label': `${MARKER_NAMES[cursor.kind]} marker ${axis}`, spellcheck: 'false',
         onchange: (ev) => { const v = cursorValue(ev.target.value); if (v === null) { ev.target.setAttribute('aria-invalid', 'true'); return; } ev.target.removeAttribute('aria-invalid'); setCursor(i, { ...draft.cursors[i], [axis]: v }); refreshCursors(); } });
-      const trace = cursor.kind === 'point' ? el('select', { class: 'data-plot-marker-trace', 'aria-label': 'Point marker trace', onchange: (ev) => { setCursor(i, { ...draft.cursors[i], trace: Number(ev.target.value) }); refreshCursors(); } },
-        curves.map((c) => el('option', { value: String(c.trace), text: plainTex(c.label) || `Trace ${c.trace + 1}`, selected: c.trace === cursor.trace }))) : null;
+      const trace = cursor.kind === 'point' ? nameSelect(el('select', { class: 'data-plot-marker-trace', 'aria-label': 'Point marker trace', onchange: (ev) => { setCursor(i, { ...draft.cursors[i], trace: Number(ev.target.value) }); refreshCursors(); } },
+        curves.map((c) => nameOption(String(c.trace), plainTex(c.label) || `Trace ${c.trace + 1}`, { selected: c.trace === cursor.trace })))) : null;
       const name = el('input', { type: 'text', class: 'data-plot-marker-label', value: cursor.label || '', placeholder: 'Label', maxlength: String(MAX_CURSOR_LABEL), 'aria-label': `${MARKER_NAMES[cursor.kind]} marker label`, spellcheck: 'false',
         onchange: (ev) => { const { label: _label, ...rest } = draft.cursors[i]; const text = ev.target.value.trim(); setCursor(i, text ? { ...rest, label: text } : rest); refreshCursors(); } });
       const values = el('input', { type: 'checkbox', class: 'data-plot-marker-values', 'aria-label': `${MARKER_NAMES[cursor.kind]} marker values`,

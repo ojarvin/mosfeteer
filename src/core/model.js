@@ -971,7 +971,7 @@ function normalizeMathSource(value) {
 /** Interface pins: an owned name label that also names the pin's net. */
 export const INTERFACE_PIN_TYPES = new Set(['input', 'output', 'inputoutput', 'port']);
 
-export function normalizeComponentRefdes(value) {
+export function normalizeComponentRefdes(value, { signs = true } = {}) {
   const raw = String(value ?? '').trim();
   if (!raw) return '';
   // Component identity is stored without TeX punctuation. Flattening the
@@ -980,13 +980,19 @@ export function normalizeComponentRefdes(value) {
   // presentation source for the canonical id `RD`.
   const runs = parseLabelRuns(raw);
   // Superscript is presentation-only and must not silently become part of a
-  // component identity. Explicit subscript markup is the supported textbook
+  // component identity. A raised sign (`V_{IN}^{+}`) reads as a plain one. Explicit subscript markup is the supported textbook
   // spelling for names.
-  if (runs.some((run) => run.super)) return raw;
+  if (runs.some((run) => run.super && !(signs && /^[+\-\u2212\u2013]$/.test(run.text.trim())))) return raw;
+  const text = runs.map((run) => run.text).join('');
   // A bus pin's bit range (`D[3:0]`, `D<3:0>`) folds into the identity as
   // `D_3_0`; the label and the net it names keep the range as written.
-  return runs.map((run) => run.text).join('').replace(BUS_RANGE_SUFFIX, '_$1_$2');
+  return (signs ? signWords(text) : text).replace(BUS_RANGE_SUFFIX, '_$1_$2');
 }
+
+/** The sign that ends a name or a word of it, as letters: the ports of a
+ *  differential pair, `VIN+` and `VIN-`, are the parts `VIN_p` and `VIN_n`.
+ *  A hyphen between two words is no sign. */
+const signWords = (text) => text.replace(/([A-Za-z0-9])([+\-\u2212\u2013])(?![A-Za-z0-9])/g, (_, before, sign) => `${before}_${sign === '+' ? 'p' : 'n'}`);
 
 const BUS_RANGE_SUFFIX = /\s*[[<]\s*(\d+)\s*:\s*(\d+)\s*[\]>]$/;
 
@@ -999,10 +1005,21 @@ const IDENTITY = /^[A-Za-z][A-Za-z0-9_]*$/;
  *  (normalizeComponentRefdes): only a name typed for a part is loosened. */
 export function componentNameIdentity(value) {
   const strict = normalizeComponentRefdes(value);
+  return joinedIdentity(strict);
+}
+
+function joinedIdentity(strict) {
   if (!strict || IDENTITY.test(strict) || parseLabelRuns(strict).some((run) => run.super)) return strict;
   const joined = strict.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
   if (!joined) return strict;
   return /^[A-Za-z]/.test(joined) ? joined : `X${joined}`;
+}
+
+/** Whether the name `text` is the name of the part `refdes`. A design from
+ *  before the signs counted can hold `VIN+` as the part `VIN`: it keeps it. */
+export function namesComponent(text, refdes) {
+  const id = String(refdes);
+  return componentNameIdentity(text) === id || joinedIdentity(normalizeComponentRefdes(text, { signs: false })) === id;
 }
 
 /** Return the persisted display source for a component name. Numeric default
@@ -1014,7 +1031,7 @@ export function componentLabelText(refdes, source = null) {
   const supplied = source === null || source === undefined ? '' : String(source).trim();
   if (supplied && normalizeComponentRefdes(supplied) === canonical && (/[_^]\{/.test(supplied) || BUS_RANGE_SUFFIX.test(supplied))) return supplied;
   // A descriptive name is its own display source.
-  if (supplied && supplied !== canonical && componentNameIdentity(supplied) === canonical) return supplied;
+  if (supplied && supplied !== canonical && namesComponent(supplied, canonical)) return supplied;
   // Interface voltage ports use a two-part textbook name: the voltage
   // marker stays on the baseline when the direction/index is subscripted
   // (VI1 -> V_{I1}, VO2 -> V_{O2}, VIO3 -> V_{IO3}).
@@ -1028,7 +1045,7 @@ export function componentLabelText(refdes, source = null) {
  * `M1` and `M_{1}` as the same instance label, but does not mistake a
  * superscript or a custom marker label for the refdes. */
 function labelMatchesRefdes(text, refdes) {
-  return componentNameIdentity(text) === normalizeComponentRefdes(refdes);
+  return namesComponent(text, normalizeComponentRefdes(refdes));
 }
 
 /**
@@ -4663,7 +4680,7 @@ export class Circuit {
       // sources and can carry the same textbook markup as their pin label.
       const preferred = canonicalNetName(label?._text || pin.refdes);
       if (preferred && net.name !== preferred) net.name = preferred;
-    } else if (normalizeComponentRefdes(net.name) !== pin.refdes
+    } else if (!this._portNetName(net, pin)
         && this._adoptNetNameAsPortIdentity(net, pin)) {
       // The net was renamed from the net side; that renames its sole port so
       // one identity remains.  When the name cannot be an identity the label
@@ -4671,7 +4688,7 @@ export class Circuit {
       // component's name.
       return net;
     }
-    const source = normalizeComponentRefdes(net.name) === normalizeComponentRefdes(pin.refdes)
+    const source = this._portNetName(net, pin)
       ? net.name
       : label?._text;
     const display = componentLabelText(pin.refdes, source);
@@ -4680,6 +4697,13 @@ export class Circuit {
       label.clearRenderedTextBounds();
     }
     return net;
+  }
+
+  /** Whether the name of `net` is that of its port `pin`: the same identity,
+   *  or the text of the port's own label. */
+  _portNetName(net, pin) {
+    return normalizeComponentRefdes(net.name) === pin.refdes
+      || canonicalNetName(net.name) === canonicalNetName(this.labelOf(pin.refdes)?._text || '');
   }
 
   /** Renaming a net renames the port that names it.  A name that cannot be a

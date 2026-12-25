@@ -510,10 +510,48 @@ test('renaming a net renames the port that names it', () => {
 
   // A name that cannot be a component identity stays on the net alone: the
   // port simply does not name this net, and its label stays its own.
-  c.renameNet(net, 'N+');
-  assert.equal(net.name, 'N+');
+  c.renameNet(net, 'N 1');
+  assert.equal(net.name, 'N 1');
   assert.equal(pin.refdes, 'VREF');
   assert.equal(c.labelOf('VREF').text, 'V_{REF}');
+});
+
+test('the ports of a differential pair, VIN+ and VIN-, are two parts that keep their names', () => {
+  for (const [plus, minus] of [['VIN+', 'VIN-'], ['V_{IN+}', 'V_{IN-}'], ['V_{IN}^{+}', 'V_{IN}^{-}']]) {
+    const c = new Circuit();
+    const pins = [c.addComponent('input', { x: 0, y: 0 }), c.addComponent('input', { x: 0, y: 200 })];
+    pins.forEach((pin, i) => { c.addComponent('resistor', { refdes: `R${i + 1}`, x: 240, y: 200 * i }); c.connect(`${pin.refdes}.p`, `R${i + 1}.a`); });
+    c.labelOf(pins[0].refdes).text = plus;
+    // The other one from the net's side.
+    c.renameNet(c.netOfTerminal({ comp: pins[1].refdes, term: 'p' }), minus);
+    const check = (circuit) => {
+      assert.deepEqual([...circuit.components.keys()].filter((name) => name.startsWith('VIN')).sort(), ['VIN_n', 'VIN_p']);
+      assert.equal(circuit.labelOf('VIN_p').text, plus);
+      assert.equal(circuit.labelOf('VIN_n').text, minus);
+      assert.equal(circuit.netOfTerminal({ comp: 'VIN_p', term: 'p' }).name, plus);
+      assert.equal(circuit.netOfTerminal({ comp: 'VIN_n', term: 'p' }).name, minus);
+    };
+    check(c);
+    check(Circuit.fromJSON(JSON.parse(JSON.stringify(c.toJSON()))));
+  }
+  assert.equal(componentNameIdentity('2-stage opamp'), 'X2_stage_opamp', 'a hyphen in a name is no sign');
+});
+
+test('a port VIN+ saved as the part VIN keeps its part and its name, and VIN- goes beside it', () => {
+  const c = new Circuit();
+  c.addComponent('input', { refdes: 'VIN', x: 0, y: 0 });
+  c.addComponent('resistor', { refdes: 'R1', x: 240, y: 0 });
+  c.connect('VIN.p', 'R1.a');
+  const saved = c.toJSON();
+  for (const label of saved.labels) if (label.owner === 'VIN') label.text = 'VIN+';
+  for (const net of saved.nets) net.name = 'VIN+';
+  const old = Circuit.fromJSON(saved);
+  assert.equal(old.labelOf('VIN').text, 'VIN+');
+  assert.equal(old.netOfTerminal({ comp: 'VIN', term: 'p' }).name, 'VIN+');
+  const other = old.addComponent('input', { x: 0, y: 400 });
+  old.labelOf(other.refdes).text = 'VIN-';
+  assert.equal(other.refdes, 'VIN_n');
+  assert.equal(old.labelOf('VIN').text, 'VIN+');
 });
 
 test('all interface pin directions participate in net naming', () => {

@@ -14,7 +14,7 @@ import { logLine } from './status-bar-ui.js';
 import { worldToClient } from './canvas-view.js';
 import { closeComponentContextMenu, appendContextItem } from './context-menu.js';
 import { playCommitFeedback } from './commit-flash.js';
-import { appendMarkupText } from './side-panel.js';
+import { appendMarkupText } from './dom.js';
 import { editor } from './editor-state.js';
 import { reloadedCircuit, applyJson, markModelChanged, render, snapshot } from './main.js';
 

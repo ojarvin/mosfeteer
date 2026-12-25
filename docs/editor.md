@@ -196,6 +196,11 @@ A placed part or a clicked copy is refused where its body is on another part
 (`refuseStacked`, `Circuit#partUnder`, the Design Check's rule: bodies that
 only touch are apart). A move and a dragged copy land where they are let go.
 
+A field that offers or lists names of the drawing shows them with their
+subscripts: `nameSelect` with `nameOption`s for a select, `nameInput` for a
+text field (`src/web/name-field.js`). The native field stays the one with the
+value, the events, and the focus. Never put a name in a plain `<option>`.
+
 Every placing tool stays armed until Esc: insert, wire, move, copy,
 delete, net labels and ports (asking for the next names once the typed
 ones are placed), free text (asking for the next text), equations,

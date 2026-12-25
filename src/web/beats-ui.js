@@ -17,7 +17,7 @@ import { animateViewTo, fitView, fittedView } from './canvas-view.js';
 import { afterMenu, closeComponentContextMenu, appendContextItem, openMenuAt } from './context-menu.js';
 import { noteFigureAction } from './notes-window.js';
 import { editor } from './editor-state.js';
-import { appendMarkupText } from './side-panel.js';
+import { appendMarkupText } from './dom.js';
 import { commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo } from './main.js';
 import { noteTip } from './onboarding.js';
 import { chooseAction } from './file-dialog.js';

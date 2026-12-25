@@ -25,6 +25,7 @@ import { renderExpression } from './present.js';
 import { bodeSketch, evaluateExpression, expressionSymbols, polynomialRoots } from './bode.js';
 import { TRANSFER_FUNCTION_TYPES, isBlockIn, isRateChanger, parseGain, parseRate, readTransferFunction, sourceNames } from '../transfer-function.js';
 import { analyzedCircuit, canonicalNetName } from '../model.js';
+import { plainNameText, texToLabelMarkup } from '../tex-markup.js';
 import { COLOR_PALETTE } from '../style.js';
 import { samplePath } from './sampling.js';
 import { c, cadd, cdiv, cexpi, cmul, cpow, polyAt } from './complex.js';
@@ -51,7 +52,10 @@ export const isSineSource = (source) => isSignalInput(source) || !!source.tone;
 /** How a picker names a sine source: a signal input gets the window's test
  *  sine, a tone source is a sine set on its part. A wire that nothing drives
  *  is an input too (`wire`). */
-export const sineSourceText = (source) => (source.tone ? `Tone source ${source.id}` : `Test sine into ${source.wire ? 'open wire ' : ''}${source.name.replace(/[{}$]/g, '')}`);
+export const sineSourceText = (source) => plainNameText(sineSourceMarkup(source));
+
+/** The same with the name's subscripts, as label markup. */
+export const sineSourceMarkup = (source) => (source.tone ? `Tone source ${source.id}` : `Test sine into ${source.wire ? 'open wire ' : ''}${texToLabelMarkup(source.name)}`);
 
 /** The sine source of `sources` a simulation starts with: the first signal
  *  input, else the diagram's one tone source, else null (several tone

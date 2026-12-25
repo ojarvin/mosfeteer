@@ -287,6 +287,101 @@ border: 1px solid var(--border);
 border-radius: var(--radius-sm);
 padding: var(--space-3) var(--space-4);
 }
+.name-field {
+position: relative;
+display: grid;
+width: 100%;
+min-width: 0;
+}
+.name-field > :is(select, input) {
+grid-area: 1 / 1;
+width: 100% !important;
+min-width: 0;
+}
+.name-field.rich > :is(select, input) {
+color: transparent !important;
+appearance: none;
+}
+.name-field-text {
+position: absolute;
+inset: 0;
+overflow: hidden;
+padding: 0 calc(var(--field-pad-x) + 1px);
+color: var(--text);
+font-size: var(--field-font);
+line-height: var(--field-h);
+white-space: pre;
+text-overflow: ellipsis;
+pointer-events: none;
+}
+.name-field:not(.rich) > .name-field-text {
+display: none;
+}
+:is(.name-field-text, .name-list) :is(sub, sup) {
+font-size: 0.78em;
+line-height: 0;
+}
+.name-field-pick {
+padding-right: calc(3 * var(--space-4));
+cursor: pointer;
+pointer-events: auto;
+}
+.name-field-pick::after {
+content: '';
+position: absolute;
+top: calc(50% - 5px);
+right: 9px;
+width: 5px;
+height: 5px;
+border: solid var(--text-dim);
+border-width: 0 1.5px 1.5px 0;
+transform: rotate(45deg);
+}
+.name-field > select:disabled + .name-field-text {
+opacity: 0.5;
+cursor: default;
+}
+.name-list {
+position: fixed;
+inset: auto;
+z-index: 1000;
+box-sizing: border-box;
+max-width: calc(100vw - 8px);
+margin: 0;
+padding: var(--space-2);
+overflow-y: auto;
+overscroll-behavior: contain;
+color: var(--text);
+border: 1px solid var(--border);
+border-radius: var(--radius-surface);
+background: var(--bg-panel);
+box-shadow: var(--glass-shadow);
+font-size: var(--text-md);
+}
+.name-list-row {
+padding: var(--space-2) var(--space-4);
+border-radius: var(--radius-sm);
+line-height: 1.6;
+white-space: nowrap;
+cursor: pointer;
+}
+.name-list-row[aria-selected="true"] {
+color: var(--accent);
+font-weight: 600;
+}
+.name-list-row.active,
+:where(:root:not([data-touch])) .name-list-row:hover {
+background: var(--accent-tint);
+}
+.name-list-group {
+padding: var(--space-2) var(--space-4) 0;
+color: var(--text-dim);
+font-size: var(--text-xs);
+}
+:root[data-touch] .name-list-row {
+padding-block: 0;
+line-height: var(--touch-h);
+}
 input,
 textarea {
 font-variant-ligatures: none !important;
@@ -368,9 +463,11 @@ height: 17px;
 .panel-cluster .icon-button,
 .settings-cluster .icon-button,
 .segmented .icon-button {
-color: var(--text-dim);
 background: transparent;
 border-color: transparent;
+}
+.segmented .icon-button {
+color: var(--text-dim);
 }
 :where(:root:not([data-touch])) .undo-cluster .icon-button:hover:not(:disabled),
 :where(:root:not([data-touch])) .window-cluster .icon-button:hover,
@@ -602,7 +699,7 @@ transition: border-color 140ms var(--ease-out), background-color 140ms var(--eas
 height: 28px;
 min-width: 28px;
 padding: 0 var(--space-4);
-color: var(--text-dim);
+color: var(--text);
 background: transparent;
 border-color: transparent;
 font: 600 var(--text-md)/1 var(--font-mono);
@@ -6099,7 +6196,6 @@ height: 28px;
 font-size: var(--text-sm);
 }
 .panel-filter-row .icon-button {
-color: var(--text-dim);
 background: transparent;
 border-color: transparent;
 }
@@ -6200,7 +6296,6 @@ min-width: 0;
 display: none;
 }
 .toolbar .hierarchy-button {
-color: var(--text-dim);
 background: transparent;
 border-color: transparent;
 }
@@ -7899,6 +7994,9 @@ min-width: 0;
 .control-unit {
 color: var(--text-dim);
 white-space: nowrap;
+}
+.control-field > .name-field {
+flex: 1 1 0;
 }
 :is(.analysis-dock, .plots-window, .sweep-figure) .control-value :is(input[type="text"], select) {
 flex: 1 1 0;

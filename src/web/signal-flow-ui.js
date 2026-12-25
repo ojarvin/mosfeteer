@@ -19,7 +19,7 @@
 
 import { dbfs, powerDb } from '../core/analysis/frequency.js';
 import { poleGrows } from '../core/analysis/tolerance.js';
-import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, noiseGain, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
+import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceMarkup, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, noiseGain, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
 import { symbolText } from '../core/analysis/present.js';
 import { linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } from '../core/analysis/coefficient-links.js';
 import { PER_DECADE, indexE24 } from './e-series.js';
@@ -52,6 +52,7 @@ import { refreshFrequencyFields } from './frequency-fields.js';
 import { fractionText } from '../core/analysis/rounding.js';
 import { normalizeBand } from '../core/analysis/optimize-setup.js';
 import { controlPair, element as el, mathSpan, onFieldCommit } from './dom.js';
+import { nameOption, nameSelect } from './name-field.js';
 import { afterPress } from './press.js';
 import { netPicker } from './net-picker.js';
 import { analyzeInThread, deriving, readDrawing, readingCurrent, stopDerive } from './analysis-busy.js';
@@ -293,7 +294,7 @@ function fillForm() {
   // The likeliest output first (a port's, a sampled one with a sampler), an
   // unnamed wire shown with the pin driving it.
   const names = outputChoices(editor.circuit);
-  output.replaceChildren(...names.map(({ key, label }) => el('option', { value: key, text: label })));
+  output.replaceChildren(...names.map(({ key, label }) => nameOption(key, label)));
   if (names.some(({ key }) => key === flow().output)) output.value = flow().output;
   // A first default is no edit; replacing a saved output (its signal gone) is.
   if (flow().output !== output.value) {
@@ -396,8 +397,8 @@ function locusSection() {
   return el('div', { class: 'signal-flow-locus', hidden: true }, [
     el('p', { class: 'field-hint signal-flow-locus-empty', text: 'Derive first. The locus shows the poles of a result as one coefficient changes.' }),
     el('div', { class: 'signal-flow-swing-controls' }, [
-      controlPair('Poles of', el('select', { class: 'signal-flow-locus-entry', 'aria-label': 'Result' })),
-      controlPair('Coefficient', el('select', { class: 'signal-flow-locus-name', 'aria-label': 'Coefficient to sweep', onchange: () => fillLocusRange() })),
+      controlPair('Poles of', nameSelect(el('select', { class: 'signal-flow-locus-entry', 'aria-label': 'Result' }))),
+      controlPair('Coefficient', nameSelect(el('select', { class: 'signal-flow-locus-name', 'aria-label': 'Coefficient to sweep', onchange: () => fillLocusRange() }))),
       controlPair('From', el('input', { type: 'text', class: 'signal-flow-locus-range signal-flow-locus-from', 'aria-label': 'Sweep from' })),
       controlPair('To', el('input', { type: 'text', class: 'signal-flow-locus-range signal-flow-locus-to', 'aria-label': 'Sweep to' })),
       controlPair('', el('button', { type: 'button', text: 'Sweep', onclick: () => runLocus() })),
@@ -416,11 +417,11 @@ function fillLocus() {
   if (!ready) return;
   const entrySelect = host.querySelector('.signal-flow-locus-entry');
   const previous = entrySelect.value;
-  entrySelect.replaceChildren(...latest.entries.map((entry, i) => el('option', { value: String(i), text: `from ${String(entry.inputName).replace(/[{}]/g, '')}` })));
+  entrySelect.replaceChildren(...latest.entries.map((entry, i) => nameOption(String(i), entry.inputName, { before: 'from ' })));
   if ([...entrySelect.options].some((o) => o.value === previous)) entrySelect.value = previous;
   const nameSelect = host.querySelector('.signal-flow-locus-name');
   const name = nameSelect.value;
-  nameSelect.replaceChildren(...currentSymbols().map((symbol) => el('option', { value: symbol, text: symbol })));
+  nameSelect.replaceChildren(...currentSymbols().map((symbol) => nameOption(symbol, symbolText(symbol))));
   if (currentSymbols().includes(name)) nameSelect.value = name;
   else fillLocusRange();
 }
@@ -521,7 +522,7 @@ let loop = null; // { key, result }
 function loopSection() {
   return el('div', { class: 'signal-flow-loop', hidden: true }, [
     el('div', { class: 'signal-flow-swing-controls' }, [
-      controlPair('Break at', el('select', { class: 'signal-flow-loop-signal', 'aria-label': 'Signal to break the loop at', onchange: (ev) => { flow().loopAt = ev.target.value; markSettingsChanged(); loop = null; renderLoop(); } })),
+      controlPair('Break at', nameSelect(el('select', { class: 'signal-flow-loop-signal', 'aria-label': 'Signal to break the loop at', onchange: (ev) => { flow().loopAt = ev.target.value; markSettingsChanged(); loop = null; renderLoop(); } }))),
     ]),
     el('p', { class: 'field-hint', text: 'Put 1 into the break, with all sources at zero. T is minus the signal that comes back. The NTF of a quantizer is then 1/(1 + T).' }),
     el('div', { class: 'signal-flow-loop-body' }),
@@ -536,7 +537,7 @@ function renderLoop() {
   const select = host.querySelector('.signal-flow-loop-signal');
   const body = host.querySelector('.signal-flow-loop-body');
   const candidates = loopSignals();
-  select.replaceChildren(...candidates.map((s) => el('option', { value: s.key, text: String(s.display).replace(/[{}]/g, '') })));
+  select.replaceChildren(...candidates.map((s) => nameOption(s.key, s.display)));
   if (candidates.some((s) => s.key === flow().loopAt)) select.value = flow().loopAt;
   body.replaceChildren();
   if (!candidates.length) { body.append(el('p', { class: 'field-hint', text: 'There is no loop to break. No signal comes from a part.' })); return; }
@@ -620,7 +621,7 @@ function swingSection() {
   return el('div', { class: 'signal-flow-swing', hidden: true }, [
     el('p', { class: 'field-hint', text: 'This simulates a sine wave into one source, with the coefficients above. It rounds at each quantizer (Schreier levels, full scale N - 1). It plots the peak of each net as the amplitude increases to overload.' }),
     el('div', { class: 'signal-flow-swing-controls' }, [
-      controlPair('Input', source),
+      controlPair('Input', nameSelect(source)),
       controlPair('Frequency', frequency, 'f/fs'),
       controlPair('', el('button', { type: 'button', class: 'signal-flow-swing-run', text: 'Simulate', onclick: () => runSwing() })),
     ]),
@@ -633,7 +634,7 @@ function fillSwingSources(sources) {
   const select = plots.querySelector('.signal-flow-swing-source');
   if (!select) return;
   const real = sources.filter(isSineSource);
-  select.replaceChildren(...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
+  select.replaceChildren(...real.map((s) => nameOption(s.id, sineSourceMarkup(s))));
   // A tone source is the input only when it is set.
   select.value = (real.find((s) => s.id === flow().swingInput) || real.find((s) => !s.tone) || real[0])?.id || '';
   // The document's frequency; blank, the band's own (shown as the placeholder).
@@ -2044,7 +2045,7 @@ export function installSignalFlowUi() {
     // One card for the signals: the output, then each source, row by row.
     el('fieldset', { class: 'analysis-approximations' }, [
       el('legend', { text: 'Signals' }),
-      el('div', { class: 'signal-flow-source signal-flow-output-row' }, [el('label', { for: 'signal-flow-output', class: 'signal-flow-source-name', text: 'Output' }), output]),
+      el('div', { class: 'signal-flow-source signal-flow-output-row' }, [el('label', { for: 'signal-flow-output', class: 'signal-flow-source-name', text: 'Output' }), nameSelect(output)]),
       el('div', { class: 'signal-flow-sources' }),
       el('p', { class: 'field-hint', text: 'These settings are for the transfer functions that Derive finds. The simulations in the Plots window have their own Input. A source is an input port, a tone source, or a named wire that nothing drives. A constant has an effect only where it multiplies a signal. In other positions, it is zero.' }),
     ]),

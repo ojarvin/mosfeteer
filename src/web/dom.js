@@ -1,3 +1,4 @@
+import { parseLabelRuns } from '../core/model.js';
 import { texToMathML } from '../core/render.js';
 
 /** Whether the page shows the dark theme. */
@@ -69,6 +70,22 @@ export function onFieldCommit(input, apply) {
     ev.stopPropagation();
     commit();
   });
+}
+
+/** Render `_{…}`/`^{…}` label markup as sub/superscript DOM text. */
+export function appendMarkupText(el, text) {
+  for (const run of parseLabelRuns(String(text))) {
+    const node = run.sub || run.super ? document.createElement(run.sub ? 'sub' : 'sup') : document.createTextNode(run.text);
+    if (run.sub || run.super) node.textContent = run.text;
+    el.appendChild(node);
+  }
+}
+
+/** An element whose text is label markup. */
+export function markupElement(tag, props, text) {
+  const node = element(tag, props);
+  appendMarkupText(node, text);
+  return node;
 }
 
 /** TeX as MathML in a span of `className`, inline or (`display`) on a line of its own. */

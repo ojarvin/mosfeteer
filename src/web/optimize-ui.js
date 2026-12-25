@@ -14,7 +14,7 @@
  * (`analysisValues.flow.optimize`).
  */
 
-import { MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceText, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
+import { MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceMarkup, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
 import { openRunWindow } from './optimize-window.js';
 import { arriving } from './motion.js';
 import { createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest } from '../core/analysis/optimize.js';
@@ -26,7 +26,9 @@ import { prepareSimulation } from '../core/analysis/simulate.js';
 import { symbolText } from '../core/analysis/present.js';
 import { afterPress } from './press.js';
 import { texToMathML } from '../core/render.js';
-import { controlPair, element as el } from './dom.js';
+import { controlPair, element as el, markupElement } from './dom.js';
+import { plainNameText, texToLabelMarkup } from '../core/tex-markup.js';
+import { nameOption, nameSelect } from './name-field.js';
 import { startWorker } from './worker-thread.js';
 import { numberText, rounded } from '../core/number-text.js';
 
@@ -64,19 +66,17 @@ function changed() {
 }
 
 const MEASURE_TEXT = { sigma3: '3-sigma level', sigma4: '4-sigma level', peak: 'highest peak' };
-const plainName = (name) => name.replace(/_\{([^}]*)\}/g, '_$1');
-const sourceName = (source) => (source.quantizer ? `${plainName(source.name)} (quantization error)` : plainName(source.name));
 
-/** A spec in words, its transfer function as TeX. */
+/** A spec in words, the name of its source as label markup. */
 function specText(spec, sources) {
   const source = sources.find((s) => s.id === spec.input);
   const action = { minimize: 'Minimize', maximize: 'Maximize', below: 'Keep below', above: 'Keep above' }[spec.action];
   if (POLE_MEASURES.includes(spec.measure)) {
-    return `${action} the poles' ${spec.measure === 'q' ? 'highest Q' : 'largest radius'} of H from ${source ? plainName(source.name) : spec.input}${spec.value !== undefined ? ` (${spec.value})` : ''}`;
+    return `${action} the poles' ${spec.measure === 'q' ? 'highest Q' : 'largest radius'} of H from ${source ? texToLabelMarkup(source.name) : spec.input}${spec.value !== undefined ? ` (${spec.value})` : ''}`;
   }
   const measure = { average: 'average', peak: 'peak', lowest: 'lowest' }[spec.measure];
   const band = spec.band === 'signal' ? 'in the signal band' : spec.band === 'outside' ? 'outside the signal band' : spec.band === 'all' ? 'at all frequencies' : `from ${spec.f1Text ?? spec.f1} to ${spec.f2Text ?? spec.f2}`;
-  return `${action} the ${measure} |H| from ${source ? plainName(source.name) : spec.input} ${band}${spec.value !== undefined ? ` (${spec.value} dB)` : ''}`;
+  return `${action} the ${measure} |H| from ${source ? texToLabelMarkup(source.name) : spec.input} ${band}${spec.value !== undefined ? ` (${spec.value} dB)` : ''}`;
 }
 
 // ----- the section ----------------------------------------------------------------------
@@ -189,14 +189,15 @@ function specList(current, sources) {
   const rows = current.specs.map((spec, index) => {
     const save = () => { current.specs[index] = normalizeOptimizeSetup({ specs: [spec] }).specs[0]; changed(); };
     const select = (key, options, label) => {
-      const node = el('select', { 'aria-label': label, onchange: (ev) => { spec[key] = ev.target.value; save(); renderOptimize(); } }, options.map(([value, text]) => el('option', { value, text })));
+      const node = el('select', { 'aria-label': label, onchange: (ev) => { spec[key] = ev.target.value; save(); renderOptimize(); } }, options.map((option) => (Array.isArray(option) ? el('option', { value: option[0], text: option[1] }) : option)));
       node.value = spec[key];
       return node;
     };
     // f1 and f2 take a fraction (1/256) and show it again as typed.
     const field = (key, placeholder, label) => el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder, 'aria-label': label, value: spec[`${key}Text`] ?? spec[key] ?? '', onchange: (ev) => { const text = ev.target.value.trim(); delete spec[`${key}Text`]; spec[key] = text === '' ? undefined : text; save(); } });
-    const inputs = sources.map((s) => [s.id, sourceName(s)]);
-    if (spec.input && !sources.some((s) => s.id === spec.input)) inputs.push([spec.input, `${spec.input} (gone)`]);
+    const inputs = sources.map((s) => nameOption(s.id, s.name, { after: s.quantizer ? ' (quantization error)' : '' }));
+    if (spec.input && !sources.some((s) => s.id === spec.input)) inputs.push(nameOption(spec.input, spec.input, { after: ' (gone)' }));
+    if (!inputs.length) inputs.push(nameOption('', '(no source)'));
     const limit = spec.action === 'below' || spec.action === 'above';
     const poles = POLE_MEASURES.includes(spec.measure);
     // Each part in a slot of its own, so the specs line up in columns; a
@@ -206,7 +207,7 @@ function specList(current, sources) {
       slot('goal', [select('action', [['minimize', 'Minimize'], ['maximize', 'Maximize'], ['below', 'Keep below'], ['above', 'Keep above']], 'Goal or limit')]),
       slot('measure', [select('measure', [['average', 'average'], ['peak', 'peak'], ['lowest', 'lowest'], ['q', 'pole Q'], ['radius', 'pole radius']], 'Measure: |H| over a band, or the poles (highest Q, largest |z|)')]),
       slot('word', [el('span', { class: 'signal-flow-optimize-word', text: poles ? 'of H from' : '|H| from' })]),
-      slot('source', [select('input', inputs.length ? inputs : [['', '(no source)']], 'Source')]),
+      slot('source', [nameSelect(select('input', inputs, 'Source'))]),
       slot('band', [
         ...(poles ? [] : [select('band', [['signal', 'in the signal band'], ['outside', 'outside the band'], ['all', 'at all frequencies'], ['custom', 'from f1 to f2']], 'Band')]),
         ...(!poles && spec.band === 'custom' ? [field('f1', hertz ? 'f1 Hz' : 'f1/fs', `Band start, ${hertz ? 'Hz' : 'f/fs'}`), field('f2', hertz ? 'f2 Hz' : 'f2/fs', `Band end, ${hertz ? 'Hz' : 'f/fs'}`)] : []),
@@ -240,7 +241,7 @@ function swingBlock(circuit, current, sources) {
   toggle.checked = swing.on;
   toggle.addEventListener('change', () => { swing.on = toggle.checked; changed(); renderOptimize(); });
   const real = sources.filter(isSineSource);
-  const source = el('select', { 'aria-label': 'The input signal', onchange: (ev) => { swing.input = ev.target.value; changed(); renderOptimize(); } }, real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
+  const source = el('select', { 'aria-label': 'The input signal', onchange: (ev) => { swing.input = ev.target.value; changed(); renderOptimize(); } }, real.map((s) => nameOption(s.id, sineSourceMarkup(s))));
   if (real.some((s) => s.id === swing.input)) source.value = swing.input;
   else if (real.length) { swing.input = (real.find((s) => !s.tone) || real[0]).id; }
   // A tone source's own sine sets the amplitude and the frequency.
@@ -261,7 +262,7 @@ function swingBlock(circuit, current, sources) {
     el('div', { class: 'signal-flow-optimize-heading', text: 'Swing test' }),
     el('label', { class: 'signal-flow-spectrum-toggle' }, [toggle, el('span', { text: 'Run the swing test' })]),
     el('div', { class: 'signal-flow-swing-controls' }, [
-      controlPair('Input', source),
+      controlPair('Input', nameSelect(source)),
       controlPair('Amplitude', amplitude, 'dBFS'),
       controlPair('Frequency', frequency, frequencyUnit(circuit)),
       ...(swing.on ? [controlPair('Measure', measure)] : []),
@@ -392,7 +393,7 @@ const brokenText = (score) => (!score || score.broken === undefined ? '–' : sc
 function scoreRows(result, sources, [startLabel, endLabel]) {
   const specs = result.specs || [];
   const row = (label, start, best, ok) => el('div', { class: `signal-flow-optimize-metric${ok === false ? ' analysis-error' : ''}` }, [
-    el('span', { text: label }),
+    markupElement('span', {}, label),
     el('span', { class: 'signal-flow-optimize-number', text: start, title: 'At the start' }),
     el('span', { class: 'signal-flow-optimize-number', text: best, title: endLabel }),
   ]);
@@ -454,7 +455,7 @@ function sensitivityBlock(entries, specs, sources) {
     const spec = entry.spec !== null && specs[entry.spec] ? specText(specs[entry.spec], sources) : '';
     return el('div', { class: `signal-flow-optimize-metric${isSensitive(entry) ? ' analysis-error' : ''}` }, [
       math(symbolText(entry.name)),
-      el('span', { class: 'signal-flow-optimize-number', text: what, title: spec ? `The spec it moves most: ${spec}` : '' }),
+      el('span', { class: 'signal-flow-optimize-number', text: what, title: spec ? `The spec it moves most: ${plainNameText(spec)}` : '' }),
     ]);
   };
   return el('div', { class: 'signal-flow-optimize-sensitivity' }, [
@@ -612,8 +613,8 @@ function fractionsTable(result) {
   const rows = [];
   const coarse = [];
   for (const group of result.groups) {
-    const into = group.into ? `into ${plainName(api.circuit().labelOf?.(group.into)?.text || group.into)}` : 'on its own';
-    if (result.shared || group.names.length > 1) rows.push(el('div', { class: 'signal-flow-optimize-subhead', text: `${into}: n = ${group.n}` }));
+    const into = group.into ? `into ${texToLabelMarkup(api.circuit().labelOf?.(group.into)?.text || group.into)}` : 'on its own';
+    if (result.shared || group.names.length > 1) rows.push(markupElement('div', { class: 'signal-flow-optimize-subhead' }, `${into}: n = ${group.n}`));
     for (const name of group.names) {
       const f = result.fractions[name];
       if (!f) continue;
@@ -626,7 +627,7 @@ function fractionsTable(result) {
       ]));
     }
   }
-  const notes = coarse.map(({ name, n }) => el('p', { class: 'field-hint', text: `${plainName(name)} is one step of m, with n = ${n}. This is much smaller than the coefficients near it. A larger n for its block gives a finer value.` }));
+  const notes = coarse.map(({ name, n }) => markupElement('p', { class: 'field-hint' }, `${symbolText(name)} is one step of m, with n = ${n}. This is much smaller than the coefficients near it. A larger n for its block gives a finer value.`));
   return [gridTable(['', 'm/n', 'Value'], rows), ...notes];
 }
 

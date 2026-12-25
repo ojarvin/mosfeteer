@@ -6,7 +6,7 @@
  */
 
 import { noteTip } from './onboarding.js';
-import { INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, isShapeKind, normalizeComponentRefdes, segmentStyles, transformWorldPoints } from '../core/model.js';
+import { INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, isShapeKind, namesComponent, segmentStyles, transformWorldPoints } from '../core/model.js';
 import { GRID, snap } from '../core/grid.js';
 import { newFigureId } from '../core/figures.js';
 import { addTable } from '../core/math-figure.js';
@@ -680,7 +680,7 @@ function pastedNetName(copied, refMap) {
     return comp && INTERFACE_PIN_TYPES.has(comp.type) && refMap.has(terminal.comp);
   });
   if (ports.length !== 1 || !copied.name) return copied.name;
-  if (normalizeComponentRefdes(copied.name) !== normalizeComponentRefdes(ports[0].comp)) return copied.name;
+  if (!namesComponent(copied.name, ports[0].comp)) return copied.name;
   const refdes = refMap.get(ports[0].comp);
   return canonicalNetName(editor.circuit.labelOf(refdes)?._text || refdes);
 }

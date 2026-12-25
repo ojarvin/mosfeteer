@@ -6,23 +6,11 @@
  * conservative when a schematic has been edited after the last analysis.
  */
 
-import { parseLabelRuns } from '../core/model.js';
 import { nameList } from '../core/bus.js';
 import { plainTexText } from '../core/tex-markup.js';
 import { naturalCompare } from './toolbar.js';
 
-/** A net as the analysis menus list it: its name as read (V_{IN} as VIN: an
- *  <option> has no subscripts);
- *  its id only where the name does not tell it apart -- no name, or a name
- *  `shared` with another net listed. */
-export function analysisNetOptionText(net, { shared = false } = {}) {
-  const name = net?.name ? parseLabelRuns(net.name).map((run) => run.text).join('') : '';
-  if (!name) return `unnamed net ${net.id}`;
-  return name === net.id || !shared ? name : `${name} (${net.id})`;
-}
-
-/** The names more than one of `nets` has, as analysisNetOptionText's
- *  `shared` reads them. */
+/** The names more than one of `nets` has: a menu shows their ids too. */
 export function sharedNetNames(nets) {
   const seen = new Map();
   for (const net of nets) if (net?.name) seen.set(net.name, (seen.get(net.name) || 0) + 1);
