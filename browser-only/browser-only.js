@@ -32906,6 +32906,12 @@ if (side) return { comp: c.refdes, term: side };
 c.localTerminal(term);
 return { comp: c.refdes, term };
 }
+partUnder(rect, except = new Set()) {
+for (const c of this.components.values()) {
+if (c.type !== 'solder' && !except.has(c.refdes) && rectsOverlap(c.bboxWorld(), rect)) return c;
+}
+return null;
+}
 netOfTerminal(ref) {
 const { comp, term } = typeof ref === 'string' ? parseTermRef(ref) : ref;
 for (const net of this.nets.values()) {
@@ -61595,7 +61601,7 @@ let keepTableCorner; __bind(() => { ({ keepTableCorner } = __require("src/web/ta
 let resolveCopySelection; __bind(() => { ({ resolveCopySelection } = __require("src/core/selection.js")); });
 let encodeObjectClipboard, decodeObjectClipboard; __bind(() => { ({ encodeObjectClipboard, decodeObjectClipboard } = __require("src/core/object-clipboard.js")); });
 let copyableLabelPayload, wireKeyOf; __bind(() => { ({ copyableLabelPayload, wireKeyOf } = __require("src/web/selection.js")); });
-let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
+let logLine, noteActionPrevented; __bind(() => { ({ logLine, noteActionPrevented } = __require("src/web/status-bar-ui.js")); });
 let selectedStyleSource, pasteStyle; __bind(() => { ({ selectedStyleSource, pasteStyle } = __require("src/web/style-controls.js")); });
 let beginNetLabelPaste; __bind(() => { ({ beginNetLabelPaste } = __require("src/web/annotation-tools.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
@@ -61980,6 +61986,17 @@ function commitCopyGhost({ again = true } = {}) {
 if (!editor.drag?.ghost) return false;
 const ghost = editor.drag.ghost;
 const refs = [...ghost.refs, ...(ghost.mirror?.refs || [])];
+if (again) {
+const own = new Set(refs);
+for (const ref of refs) {
+const comp = editor.circuit.components.get(ref);
+const under = comp && comp.type !== 'solder' && editor.circuit.partUnder(comp.bboxWorld(), own);
+if (under) {
+noteActionPrevented(`the copy is on ${under.refdes}. Move it to a free place`);
+return false;
+}
+}
+}
 if (refs.length === 1) spliceIfOnWire(editor.circuit.components.get(refs[0]));
 editor.circuit.connectCoincident(refs);
 editor.circuit.reconnectCoincidentNets();
@@ -66717,7 +66734,7 @@ const dialog = element('dialog', { class: 'confirm-dialog', 'aria-label': title 
 element('form', { method: 'dialog' }, [
 element('h2', { text: title }),
 element('p', { text: message }),
-element('div', { class: 'dialog-actions' }, [
+element('div', { class: 'dialog-actions ask-actions' }, [
 element('button', { value: 'cancel', text: cancelLabel }),
 ...choices.map((choice, index) => element('button', {
 value: `choice:${index}`,
@@ -71257,7 +71274,7 @@ let worldToClient; __bind(() => { ({ worldToClient } = __require("src/web/canvas
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let onVisibleSpan, visibleSpan; __bind(() => { ({ onVisibleSpan, visibleSpan } = __require("src/web/screen-keyboard.js")); });
 let placeNetLabelAt; __bind(() => { ({ placeNetLabelAt } = __require("src/web/annotation-tools.js")); });
-let activatePlace, activateSelect, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo; __bind(() => { ({ activatePlace, activateSelect, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo } = __require("src/web/main.js")); });
+let refuseStacked, activatePlace, activateSelect, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo; __bind(() => { ({ refuseStacked, activatePlace, activateSelect, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo } = __require("src/web/main.js")); });
 let cyclePortKind, endPortSequence; __bind(() => { ({ cyclePortKind, endPortSequence } = __require("src/web/port-tool.js")); });
 let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js")); });
 const INSERT_COMPONENT_TYPES = [...symbolTypeNames];
@@ -71764,6 +71781,7 @@ const source = sourceComp ? { ...sourceComp.transform, defaultMirrorX: !!sourceC
 const placement = quickAddPlacement(def, point, direction, source);
 const before = snapshot();
 try {
+if (!fromWire) refuseStacked(type, [placement]);
 const comp = editor.circuit.addComponent(type, {
 x: placement.x, y: placement.y, rotation: placement.rotation,
 mirrorX: placement.mirrorX, mirrorY: placement.mirrorY, noLabel: false,
@@ -73675,6 +73693,7 @@ __exports.setSymmetry = setSymmetry;
 __exports.spliceIfOnWire = spliceIfOnWire;
 __exports.splicePreviewTarget = splicePreviewTarget;
 __exports.onPartsPlaced = onPartsPlaced;
+__exports.refuseStacked = refuseStacked;
 __exports.placePending = placePending;
 __exports.onDocumentShown = onDocumentShown;
 __exports.afterRender = afterRender;
@@ -73752,7 +73771,7 @@ let MATH_FONT_NAME, themeInkSvg; __bind(() => { ({ MATH_FONT_NAME, themeInkSvg }
 let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
 let snapshotCircuit; __bind(() => { ({ snapshotCircuit } = __require("src/web/snapshot-circuit.js")); });
 let snap, GRID; __bind(() => { ({ snap, GRID } = __require("src/core/grid.js")); });
-let applyTransform, distanceToSegment; __bind(() => { ({ applyTransform, distanceToSegment } = __require("src/core/geometry.js")); });
+let applyTransform, distanceToSegment, rectsOverlap, transformRect; __bind(() => { ({ applyTransform, distanceToSegment, rectsOverlap, transformRect } = __require("src/core/geometry.js")); });
 let TRANSFER_FUNCTION_TYPES; __bind(() => { ({ TRANSFER_FUNCTION_TYPES } = __require("src/core/transfer-function.js")); });
 let smartRoute; __bind(() => { ({ smartRoute } = __require("src/core/router.js")); });
 let wireRunAt; __bind(() => { ({ wireRunAt } = __require("src/core/wireedit.js")); });
@@ -75695,6 +75714,16 @@ const placedHandlers = [];
 function onPartsPlaced(handler) {
 placedHandlers.push(handler);
 }
+function refuseStacked(type, placements) {
+if (type === 'solder') return;
+const { bbox } = placementDef(type);
+const bodies = placements.map((t) => transformRect(t, bbox));
+for (const body of bodies) {
+const under = circuit.partUnder(body);
+if (under) throw new Error(`the part is on ${under.refdes}. Move it to a free place`);
+}
+if (bodies.length === 2 && rectsOverlap(...bodies)) throw new Error('the part is on its mirrored twin. Move it from the axis');
+}
 function placePending() {
 if (!pendingPlace) return;
 if (pendingPlace.kind === 'label') {
@@ -75706,6 +75735,7 @@ rememberInsertType('label');
 } else {
 const twin = symmetryTwin();
 const placements = [pendingTransform(), ...(twin ? [twin] : [])].filter(Boolean);
+refuseStacked(pendingPlace.type, placements);
 const repeatType = !twin && [...circuit.components.values()].some((c) => c.type === pendingPlace.type);
 const placed = placements.map((t) => circuit.addComponent(pendingPlace.type, {
 x: t.x,

@@ -21,7 +21,7 @@ import { worldToClient } from './canvas-view.js';
 import { editor } from './editor-state.js';
 import { onVisibleSpan, visibleSpan } from './screen-keyboard.js';
 import { placeNetLabelAt } from './annotation-tools.js';
-import { activatePlace, activateSelect, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo } from './main.js';
+import { refuseStacked, activatePlace, activateSelect, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo } from './main.js';
 import { cyclePortKind, endPortSequence } from './port-tool.js';
 import { usingTouch } from './touch-bar.js';
 
@@ -630,6 +630,7 @@ export function placeAtWireEnd(type, point, { fromWire = true } = {}) {
   const placement = quickAddPlacement(def, point, direction, source);
   const before = snapshot();
   try {
+    if (!fromWire) refuseStacked(type, [placement]);
     const comp = editor.circuit.addComponent(type, {
       x: placement.x, y: placement.y, rotation: placement.rotation,
       mirrorX: placement.mirrorX, mirrorY: placement.mirrorY, noLabel: false,

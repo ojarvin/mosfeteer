@@ -5999,6 +5999,16 @@ export class Circuit {
     return { comp: c.refdes, term };
   }
 
+  /** The first part that a body `rect` lies on, or null. Bodies that only
+   *  touch are apart, and a solder dot has no body, as in the Design Check.
+   *  The parts in `except` do not count. */
+  partUnder(rect, except = new Set()) {
+    for (const c of this.components.values()) {
+      if (c.type !== 'solder' && !except.has(c.refdes) && rectsOverlap(c.bboxWorld(), rect)) return c;
+    }
+    return null;
+  }
+
   /** Net whose terminal list contains the given terminal, if any. */
   netOfTerminal(ref) {
     const { comp, term } = typeof ref === 'string' ? parseTermRef(ref) : ref;

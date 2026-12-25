@@ -34,7 +34,7 @@ import { MATH_FONT_NAME, themeInkSvg } from '../core/style.js';
 import { loadDocument } from '../core/document.js';
 import { snapshotCircuit } from './snapshot-circuit.js';
 import { snap, GRID } from '../core/grid.js';
-import { applyTransform, distanceToSegment } from '../core/geometry.js';
+import { applyTransform, distanceToSegment, rectsOverlap, transformRect } from '../core/geometry.js';
 import { TRANSFER_FUNCTION_TYPES } from '../core/transfer-function.js';
 import { smartRoute } from '../core/router.js';
 import { wireRunAt } from '../core/wireedit.js';
@@ -2557,6 +2557,19 @@ export function onPartsPlaced(handler) {
   placedHandlers.push(handler);
 }
 
+/** Refuse parts of `type` at `placements` whose body is on another part: a
+ *  second click at one place put a hidden copy on the first. */
+export function refuseStacked(type, placements) {
+  if (type === 'solder') return;
+  const { bbox } = placementDef(type);
+  const bodies = placements.map((t) => transformRect(t, bbox));
+  for (const body of bodies) {
+    const under = circuit.partUnder(body);
+    if (under) throw new Error(`the part is on ${under.refdes}. Move it to a free place`);
+  }
+  if (bodies.length === 2 && rectsOverlap(...bodies)) throw new Error('the part is on its mirrored twin. Move it from the axis');
+}
+
 export function placePending() {
   if (!pendingPlace) return;
   if (pendingPlace.kind === 'label') {
@@ -2570,6 +2583,7 @@ export function placePending() {
     // land in the same commit, so the pair is one undo.
     const twin = symmetryTwin();
     const placements = [pendingTransform(), ...(twin ? [twin] : [])].filter(Boolean);
+    refuseStacked(pendingPlace.type, placements);
     const repeatType = !twin && [...circuit.components.values()].some((c) => c.type === pendingPlace.type);
     const placed = placements.map((t) => circuit.addComponent(pendingPlace.type, {
       x: t.x,

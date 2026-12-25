@@ -12085,6 +12085,12 @@ html.dark[data-accent] {
   flex-wrap: wrap;
 }
 
+/* The answers to a question fill the row, and so does one that wraps. */
+:root[data-layout] .ask-actions button {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
 :root[data-layout] .dialog-actions-gap:not(:first-child) {
   flex: 1 0 100%;
   height: 0;

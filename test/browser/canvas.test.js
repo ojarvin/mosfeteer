@@ -141,6 +141,42 @@ describe('canvas editing', { skip: browserSkip() }, () => {
     await h.key('Escape');
   });
 
+  test('a second click at one place does not put a part, or a copy of it, on the first', async () => {
+    const said = () => h.evaluate(`document.body.innerText.match(/Cannot do this: the \\w+ is on \\w+/)?.[0] || ''`);
+    const count = () => circuit('c.components.size');
+    const first = await count();
+    const p = await viewPoint(0.75, 0.75);
+    await arm('resistor');
+    await clickAt(p.x, p.y);
+    const history = (await state()).history;
+    await clickAt(p.x, p.y);
+    await clickAt(p.x + 40, p.y);
+    assert.equal(await count(), first + 1, 'one part, not three');
+    assert.equal((await state()).history, history, 'a refused click is no undo step');
+    assert.match(await said(), /the part is on R/);
+    assert.equal((await state()).pending, 'resistor', 'the tool stays armed');
+    // Pins that meet are no overlap: a ground goes on the pin.
+    await h.key('Escape'); await h.key('Escape');
+    const pin = await circuit(`(() => { const r = [...c.components.values()].at(-1); return r.terminalWorld(r.terminalDefs[1].name); })()`);
+    await arm('gnd');
+    await clickAt(pin.x, pin.y);
+    assert.equal(await count(), first + 2, 'a ground on a free pin');
+    await h.key('Escape'); await h.key('Escape');
+    // The copy tool, clicked again where its copy is.
+    const ref = await circuit(`[...c.components.values()].at(-2).refdes`);
+    await h.evaluate(`${h.module('main.js')}.then((m) => m.setSelection([${JSON.stringify(ref)}]))`);
+    await hover(await at(p.x, p.y));
+    await h.key('c');
+    await clickAt(p.x, p.y);
+    const before = await count();
+    await clickAt(p.x, p.y - 200);
+    assert.equal(await count(), before + 1 , 'the copy lands in a free place');
+    await clickAt(p.x, p.y - 200);
+    assert.equal(await count(), before + 1, 'and not again on it');
+    assert.match(await said(), /the copy is on R/);
+    await h.key('Escape'); await h.key('Escape');
+  });
+
   test('the insert search keeps every letter it is typed, tool keys included', async () => {
     await h.key('i');
     await type('wm');

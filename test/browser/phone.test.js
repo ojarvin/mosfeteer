@@ -1432,3 +1432,18 @@ test('the phone top bar has one icon for the designs that link to this one, and 
     await h.stop();
   }
 });
+
+test('on a phone the answers of the save question are in one row', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE, width: 360 });
+  try {
+    await phone(h);
+    await h.open('amp');
+    await h.evaluate(`window.__run('add resistor R9 --at 400 400')`);
+    await h.evaluate(`document.getElementById('btn-new-document').click()`);
+    await h.until(`document.getElementById('switch-dialog').open`);
+    const rows = await h.evaluate(`[...document.querySelectorAll('#switch-dialog button')].map((b) => Math.round(b.getBoundingClientRect().top))`);
+    assert.equal(new Set(rows).size, 1, JSON.stringify(rows));
+  } finally {
+    await h.stop();
+  }
+});

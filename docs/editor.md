@@ -192,6 +192,10 @@ drawn smooth, its heads along the curve; dropped on the straight line
 between its ends, it is straight again. One undo step per drag. A bent
 shape's ends still drag; a press on its bow moves it whole.
 
+A placed part or a clicked copy is refused where its body is on another part
+(`refuseStacked`, `Circuit#partUnder`, the Design Check's rule: bodies that
+only touch are apart). A move and a dragged copy land where they are let go.
+
 Every placing tool stays armed until Esc: insert, wire, move, copy,
 delete, net labels and ports (asking for the next names once the typed
 ones are placed), free text (asking for the next text), equations,

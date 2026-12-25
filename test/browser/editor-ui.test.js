@@ -225,7 +225,7 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     await h.evaluate(`void ${h.module('document-session.js')}.then((m) => m.openDocumentPath(${JSON.stringify(`${h.workspace}/modulator.json`)}))`);
     await h.until(`document.getElementById('switch-dialog').open`);
     const choices = await h.evaluate(`[...document.querySelectorAll('#switch-dialog button[value]')].map((b) => b.value + ':' + b.textContent.trim())`);
-    assert.deepEqual(choices.sort(), ['cancel:Keep editing', 'discard:Discard and load', 'save:Save and load']);
+    assert.deepEqual(choices.sort(), ['cancel:Keep editing', 'discard:Discard', 'save:Save']);
     await h.click('#switch-dialog button[value="cancel"]');
     assert.equal(await unsaved(), true, 'kept editing');
     await h.key('u');

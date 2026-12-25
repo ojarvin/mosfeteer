@@ -229,7 +229,7 @@ export function chooseAction({ title, message, choices, cancelLabel = 'Cancel' }
     element('form', { method: 'dialog' }, [
       element('h2', { text: title }),
       element('p', { text: message }),
-      element('div', { class: 'dialog-actions' }, [
+      element('div', { class: 'dialog-actions ask-actions' }, [
         element('button', { value: 'cancel', text: cancelLabel }),
         ...choices.map((choice, index) => element('button', {
           value: `choice:${index}`,

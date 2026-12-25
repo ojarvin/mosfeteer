@@ -16,7 +16,7 @@ import { keepTableCorner } from './table-editing.js';
 import { resolveCopySelection } from '../core/selection.js';
 import { encodeObjectClipboard, decodeObjectClipboard } from '../core/object-clipboard.js';
 import { copyableLabelPayload, wireKeyOf } from './selection.js';
-import { logLine } from './status-bar-ui.js';
+import { logLine, noteActionPrevented } from './status-bar-ui.js';
 import { selectedStyleSource, pasteStyle } from './style-controls.js';
 import { beginNetLabelPaste } from './annotation-tools.js';
 import { editor } from './editor-state.js';
@@ -467,6 +467,19 @@ export function commitCopyGhost({ again = true } = {}) {
   // The mirror was pasted after `beforeSnapshot`, so both halves already sit
   // inside the one history entry recorded below.
   const refs = [...ghost.refs, ...(ghost.mirror?.refs || [])];
+  // A second click at one place does not stack a copy on the first. A copy
+  // that is dragged and let go lands as a move does.
+  if (again) {
+    const own = new Set(refs);
+    for (const ref of refs) {
+      const comp = editor.circuit.components.get(ref);
+      const under = comp && comp.type !== 'solder' && editor.circuit.partUnder(comp.bboxWorld(), own);
+      if (under) {
+        noteActionPrevented(`the copy is on ${under.refdes}. Move it to a free place`);
+        return false;
+      }
+    }
+  }
   // A lone part copied onto a wire is spliced into it, as a placed or moved one is.
   if (refs.length === 1) spliceIfOnWire(editor.circuit.components.get(refs[0]));
   editor.circuit.connectCoincident(refs);

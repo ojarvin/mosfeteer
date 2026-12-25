@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="icon-180.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Mosfeteer" />
-  <link rel="stylesheet" href="style.css?v=b4473e151b99" />
+  <link rel="stylesheet" href="style.css?v=0e23161adc7e" />
 </head>
 <body>
   <div class="screen-top-band" aria-hidden="true"></div>
@@ -190,7 +190,7 @@
     <form method="dialog">
       <h2 id="delete-dialog-title">Delete design file?</h2>
       <p id="delete-dialog-message"></p>
-      <div class="dialog-actions">
+      <div class="dialog-actions ask-actions">
         <button value="cancel" data-icon="x-circle">Cancel</button>
         <button id="confirm-delete" value="confirm" data-icon="trash" class="danger-action">Delete file</button>
       </div>
@@ -200,10 +200,10 @@
     <form method="dialog">
       <h2 id="switch-dialog-title">Save your changes?</h2>
       <p id="switch-dialog-message"></p>
-      <div class="dialog-actions">
+      <div class="dialog-actions ask-actions">
         <button value="cancel" data-icon="x-circle">Keep editing</button>
-        <button id="discard-switch" value="discard" data-icon="trash">Discard and load</button>
-        <button id="confirm-switch" value="save" data-icon="save" class="confirm-action">Save and load</button>
+        <button id="discard-switch" value="discard" data-icon="trash">Discard</button>
+        <button id="confirm-switch" value="save" data-icon="save" class="confirm-action">Save</button>
       </div>
     </form>
   </dialog>
@@ -810,6 +810,6 @@
   <!-- Modules split out of main.js import it as ./main.js, so the page must
        load it by that exact URL (a query string loads a second copy). -->
   <script src="fonts.js?v=22434f9f5153"></script>
-  <script src="browser-only.js?v=2d89e17899c0"></script>
+  <script src="browser-only.js?v=7a54e62225ba"></script>
 </body>
 </html>
