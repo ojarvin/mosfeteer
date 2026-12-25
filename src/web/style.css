@@ -11190,6 +11190,14 @@ html.dark[data-accent] {
   display: none;
 }
 
+/* A list of designs keeps the width of the menu: a long name goes on a second line. */
+:root[data-touch] .component-context-menu .context-submenu-scroll > button {
+  height: auto;
+  min-height: var(--touch-h);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 :root[data-touch] .component-context-menu .context-submenu::before {
   content: none !important;
 }

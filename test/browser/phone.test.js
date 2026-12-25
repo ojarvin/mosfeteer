@@ -106,7 +106,7 @@ test('a phone gets the top bar, the dock at the bottom, and the tools strip', as
 });
 
 test('on a phone the selection bar shows for a selection, and More opens its menu', async () => {
-  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  const h = await start({ docs: { amp: amplifier(), 'A folded cascode amplifier with a long name, revision 3': amplifier() }, ...PHONE });
   try {
     await phone(h);
     await h.open('amp');
@@ -119,6 +119,13 @@ test('on a phone the selection bar shows for a selection, and More opens its men
     assert.deepEqual(await h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.multi])`), ['M1']);
     assert.equal(await shown('#touch-bar'), true);
     for (const sel of ['#touch-rotate', '#touch-mirror', '#touch-copy', '#touch-delete', '#touch-menu']) assert.ok(await shown(sel), sel);
+    // A long design name in the list of links does not make the menu scroll sideways.
+    await tap('#touch-menu');
+    await h.evaluate(`[...document.querySelectorAll('.component-context-menu button')].find((b) => b.textContent.startsWith('Link to')).click()`);
+    await h.settle();
+    const over = await h.evaluate(`(() => { const list = document.querySelector('.context-submenu-scroll.open'); return list.scrollWidth - list.clientWidth; })()`);
+    assert.ok(over <= 0, `the list of designs is ${over} px too wide`);
+    await tapAt({ x: 40, y: 90 });
     // A tap on the dimmed drawing closes the menu, and keeps the selection.
     for (const [button, menu] of [['#touch-menu', 'component-context-menu'], ['#btn-document-menu', 'document-menu']]) {
       const open = () => h.evaluate(`!document.getElementById('${menu}').hidden`);
