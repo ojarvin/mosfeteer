@@ -666,6 +666,20 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     await inserts('Learn from the card');
   });
 
+  test('a part picked with the mouse in the side panel takes the next tool key', async () => {
+    await h.open('amplifier');
+    await h.until(`!!document.querySelector('#side-panel [id^="component-option-"]')`);
+    const row = await h.evaluate(`(() => { const row = document.querySelector('#side-panel [id^="component-option-"]'); const r = row.getBoundingClientRect(); return { refdes: row.id.slice('component-option-'.length), x: r.x + 30, y: r.y + r.height / 2 }; })()`);
+    const rotation = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.get('${row.refdes}').transform.rotation)`);
+    const before = await rotation();
+    await h.tap(row.x, row.y);
+    await h.settle();
+    await h.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'r', windowsVirtualKeyCode: 82 });
+    await h.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'r', windowsVirtualKeyCode: 82 });
+    await h.settle();
+    assert.equal(await rotation(), (before + 90) % 360);
+  });
+
   test('the tutorial is offered, never pushed: the empty drawing points to Learn, and starting it asks about unsaved changes', async () => {
     await h.open('amplifier');
     await h.click('#btn-new-document');
