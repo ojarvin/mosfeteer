@@ -7244,6 +7244,11 @@ const touchInput = touchSurface(canvasEl, {
     edgePan.stop();
     hideLoupe();
     canvasMouseUp(touchPress(ev));
+    // The drag that picks up a copy also puts it down, as the drag of a move does.
+    if (drag?.mode === 'copyghost' && drag.moved) {
+      commitCopyGhost();
+      render();
+    }
   },
   ghost: turnableGhost,
   turn: (direction) => {
