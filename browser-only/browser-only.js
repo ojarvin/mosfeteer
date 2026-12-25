@@ -53477,6 +53477,9 @@ restStatus(`Drawing ${index + 1} of ${documents.length}…`);
 await new Promise((resolve) => setTimeout(resolve));
 }
 }
+const open = state.flight && entries.find((entry) => entry.current);
+if (open) await Promise.race([bakeOpenDesign(open), hurried()]);
+if (!state || state.generation !== generation) return false;
 const provisional = state.tiles[0];
 state.entries = new Map(entries.map((entry) => [entry.id, entry]));
 state.unreadable = unreadable;
@@ -55685,7 +55688,8 @@ if (tile) focusTile(tile, { zoom: true });
 async function openDesk(generation, source, animate, startup) {
 if (source === 'workspace' && animate && !startup) {
 showOpenDesign();
-await Promise.race([bakeOpenDesign(120), hurried()]);
+const shown = state.tiles.map((tile) => state.entries.get(tile.id)).find((entry) => entry?.current);
+await Promise.race([bakeOpenDesign(shown), new Promise((resolve) => setTimeout(resolve, 120)), hurried()]);
 if (!state || state.generation !== generation) return;
 rootEl.classList.remove('preparing');
 rootEl.style.animation = '';
@@ -55751,16 +55755,14 @@ landFlight();
 setView(fitAllView());
 }
 }
-async function bakeOpenDesign(budget) {
-const entry = state.tiles.map((tile) => state.entries.get(tile.id)).find((candidate) => candidate?.current);
+async function bakeOpenDesign(entry) {
 if (!entry || !hasImages(entry)) return;
-const jobs = IMAGE_LEVELS.map(async (level) => {
+await Promise.allSettled(IMAGE_LEVELS.map(async (level) => {
 const key = bitmapKey(entry, level);
 if (state.bitmaps.has(key)) return;
 const bitmap = await bake(entry, level).catch(() => null);
 if (bitmap && state && !state.bitmaps.has(key)) state.bitmaps.set(key, bitmap);
-});
-await Promise.race([Promise.allSettled(jobs), new Promise((resolve) => setTimeout(resolve, budget))]);
+}));
 }
 function showOpenDesign() {
 const path = editor.currentDocumentPath;
@@ -73647,6 +73649,7 @@ __exports.LOUPE_ZOOM = LOUPE_ZOOM;
 };
 
 __modules["src/web/main.js"] = function (__require, __exports) {
+__exports.onSettingsChange = onSettingsChange;
 __exports.markSettingsChanged = markSettingsChanged;
 __exports.beginSettingsEdit = beginSettingsEdit;
 __exports.endSettingsEdit = endSettingsEdit;
@@ -73998,6 +74001,7 @@ let equationEmphasis = [];
 let latestSmallSignalModel = null;
 let analysisPick = null;
 const documentShownHandlers = [];
+const settingsJoins = [];
 let documentGeneration = 0;
 let shownGeneration = -1;
 installAnalysisUi();
@@ -74156,7 +74160,11 @@ installStatusBar();
 installKeyText();
 const settingsRevisions = new Set();
 let drawingRevision = 0;
+function onSettingsChange(join) {
+settingsJoins.push(join);
+}
 function markSettingsChanged() {
+for (const join of settingsJoins) join();
 markModelChanged(false);
 if (settingsRevisions.size > 5000) settingsRevisions.clear();
 settingsRevisions.add(modelRevision);
@@ -74185,6 +74193,7 @@ const after = snapshot();
 if (!settingsStep(after, before)) return;
 rememberHistory(before);
 future.length = 0;
+syncUndoButtons();
 }
 function revisionCurrent(revision) {
 if (revision === null || revision === undefined) return false;
@@ -88984,7 +88993,7 @@ let registerAnnotations, setAnnotationMode; __bind(() => { ({ registerAnnotation
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let analysisDialog; __bind(() => { ({ analysisDialog } = __require("src/web/elements.js")); });
 let labelsCorner; __bind(() => { ({ labelsCorner } = __require("src/core/label-column.js")); });
-let alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, revisionCurrent, selectedLabels, setLabelSelection, setSelection; __bind(() => { ({ alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, revisionCurrent, selectedLabels, setLabelSelection, setSelection } = __require("src/web/main.js")); });
+let alignLabelColumn, commit, markSettingsChanged, onDocumentShown, onSettingsChange, render, revisionCurrent, selectedLabels, setLabelSelection, setSelection; __bind(() => { ({ alignLabelColumn, commit, markSettingsChanged, onDocumentShown, onSettingsChange, render, revisionCurrent, selectedLabels, setLabelSelection, setSelection } = __require("src/web/main.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let buttonIcon; __bind(() => { ({ buttonIcon } = __require("src/web/icons.js")); });
 let optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize; __bind(() => { ({ optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize } = __require("src/web/optimize-ui.js")); });
@@ -89009,7 +89018,15 @@ let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare
 const CIRCUIT_TYPES = /^(nmos|pmos|nmosb|pmosb|npn|pnp|resistor|capacitor|inductor|current_source|voltage_source|vccs|vcvs|impedance|opamp|opamp_diff|opamp_diff_cmfb|gm|gm_cmfb|diode)$/;
 let mode = null;
 let chosenThisSession = false;
-const flow = () => (editor.circuit.analysisValues.flow ||= { output: '', sources: {}, swingInput: '', swingFrequency: '' });
+const noFlow = () => ({ output: '', sources: {}, swingInput: '', swingFrequency: '' });
+let heldFlow = noFlow();
+let formDefaults = JSON.stringify(heldFlow);
+const flow = () => editor.circuit.analysisValues.flow || heldFlow;
+function joinDesign() {
+if (editor.circuit.analysisValues.flow || JSON.stringify(heldFlow) === formDefaults) return;
+editor.circuit.analysisValues.flow = heldFlow;
+heldFlow = JSON.parse(formDefaults);
+}
 let latest = null;
 let traces = [];
 const { holds, holdsChanged: saveHeld, label: traceLabel, shown: shownTraces, restore: restoreHolds } = heldTraces('signal-flow', {
@@ -89159,7 +89176,7 @@ if (names.some(({ key }) => key === flow().output)) output.value = flow().output
 if (flow().output !== output.value) {
 const had = flow().output;
 flow().output = output.value;
-if (had) markSettingsChanged();
+if (had && editor.circuit.analysisValues.flow) markSettingsChanged();
 }
 const table = section.querySelector('.signal-flow-sources');
 table.replaceChildren();
@@ -89187,6 +89204,7 @@ if (source.quantizer) { name.innerHTML = texToMathML(source.name); name.title = 
 if (source.dither) { name.innerHTML = texToMathML(source.name); name.title = source.tone ? `${source.id}'s tone: as an input here; the simulations draw its sine` : `${source.id}'s dither: as an input here; the simulations draw its numbers`; }
 table.append(el('div', { class: 'signal-flow-source' }, [name, select, constant]));
 }
+if (!editor.circuit.analysisValues.flow) formDefaults = JSON.stringify(heldFlow);
 const problems = section.querySelector('.signal-flow-issues');
 problems.replaceChildren(...issues.map((issue) => el('p', { class: 'analysis-error', text: issue.message })));
 problems.hidden = !issues.length;
@@ -90460,6 +90478,7 @@ const bad = !!text && !limitText(text);
 input.classList.toggle('invalid', bad);
 if (bad) return;
 flow().limits = normalizeLimits(set(text)) || undefined;
+joinDesign();
 renderCoefficients({ force: true });
 renderOptimize();
 coefficientsChanged();
@@ -90597,8 +90616,11 @@ sweepSection(),
 installPlotsWindow({ mode: 'signal-flow', view: plots, shown: refreshPlots });
 installTimePlot({ flow, resolved, diagramValues, placePlot: (plot, shown, options) => placePlot(plot, shown, options), visible: () => plotsShown() && TIME_VIEWS.has(graphView()), spectral: () => graphView() === 'spectrum' });
 installSweepPlot({ flow, links, resolvedWith: (values) => resolveCoefficients({ ...defaultCoefficients(), ...coefficients(), ...values }, links()), visible: () => plotsShown() && graphView() === 'sweep' });
+onSettingsChange(joinDesign);
 onDocumentShown(() => {
 chosenThisSession = false;
+heldFlow = noFlow();
+formDefaults = JSON.stringify(heldFlow);
 clearResults();
 if (!analysisDialog.hidden) setMode(suggestedMode());
 else setPlotsMode(suggestedMode());
