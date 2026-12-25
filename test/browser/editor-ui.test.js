@@ -680,6 +680,21 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     assert.equal(await rotation(), (before + 90) % 360);
   });
 
+  test('a net picked in the side panel lets go of the part picked before', async () => {
+    await h.open('amplifier');
+    await h.until(`!!document.querySelector('#nets-list [role="option"]')`);
+    const tap = async (selector) => {
+      const at = await h.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + 20, y: r.y + r.height / 2 }; })()`);
+      await h.tap(at.x, at.y);
+      await h.settle();
+    };
+    const picked = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => ({ parts: m.editor.multi.size, nets: m.editor.selectedNets.size }))`);
+    await tap('#side-panel [id^="component-option-"]');
+    assert.deepEqual(await picked(), { parts: 1, nets: 0 });
+    await tap('#nets-list [role="option"]');
+    assert.deepEqual(await picked(), { parts: 0, nets: 1 });
+  });
+
   test('the tutorial is offered, never pushed: the empty drawing points to Learn, and starting it asks about unsaved changes', async () => {
     await h.open('amplifier');
     await h.click('#btn-new-document');

@@ -342,6 +342,8 @@ export function renderNets() {
         else for (const id of groupedIds) next.add(id);
         editor.selectedNets = next;
       } else {
+        // As a click on the wire does: the net alone, no part picked before.
+        setSelection([]);
         editor.selectedNets = new Set(groupedIds);
       }
       editor.componentRangeAnchor = null;
