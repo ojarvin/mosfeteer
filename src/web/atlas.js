@@ -489,6 +489,12 @@ async function loadWorkspace(generation) {
       await new Promise((resolve) => setTimeout(resolve));
     }
   }
+  // The desk shows the editor's copy of the open design at the glass. The one
+  // read from its file takes its place with its images ready: without them the
+  // design is off the screen for some frames.
+  const open = state.flight && entries.find((entry) => entry.current);
+  if (open) await Promise.race([bakeOpenDesign(open), hurried()]);
+  if (!state || state.generation !== generation) return false;
   // An on-going search shows only what it finds from the start.
   const provisional = state.tiles[0];
   state.entries = new Map(entries.map((entry) => [entry.id, entry]));
@@ -3381,7 +3387,9 @@ function focusNamed(generation, name) {
 async function openDesk(generation, source, animate, startup) {
   if (source === 'workspace' && animate && !startup) {
     showOpenDesign();
-    await Promise.race([bakeOpenDesign(120), hurried()]);
+    // For at most 120 ms: the desk fades in with the design already on it.
+    const shown = state.tiles.map((tile) => state.entries.get(tile.id)).find((entry) => entry?.current);
+    await Promise.race([bakeOpenDesign(shown), new Promise((resolve) => setTimeout(resolve, 120)), hurried()]);
     if (!state || state.generation !== generation) return;
     // Now the desk can fade in over the editor: the same design, in place.
     rootEl.classList.remove('preparing');
@@ -3463,18 +3471,16 @@ async function openDesk(generation, source, animate, startup) {
   }
 }
 
-/** Draw the open design's images (it is drawn live, never cached), for at
- *  most `budget` ms: the desk fades in with the design already on it. */
-async function bakeOpenDesign(budget) {
-  const entry = state.tiles.map((tile) => state.entries.get(tile.id)).find((candidate) => candidate?.current);
+/** Draw the images of the open design, `entry` (it is drawn live, never
+ *  cached). */
+async function bakeOpenDesign(entry) {
   if (!entry || !hasImages(entry)) return;
-  const jobs = IMAGE_LEVELS.map(async (level) => {
+  await Promise.allSettled(IMAGE_LEVELS.map(async (level) => {
     const key = bitmapKey(entry, level);
     if (state.bitmaps.has(key)) return;
     const bitmap = await bake(entry, level).catch(() => null);
     if (bitmap && state && !state.bitmaps.has(key)) state.bitmaps.set(key, bitmap);
-  });
-  await Promise.race([Promise.allSettled(jobs), new Promise((resolve) => setTimeout(resolve, budget))]);
+  }));
 }
 
 /** Put the open design on the desk immediately, exactly where the editor shows

@@ -42,7 +42,7 @@ import { registerAnnotations, setAnnotationMode } from './annotate-menu.js';
 import { editor } from './editor-state.js';
 import { analysisDialog } from './elements.js';
 import { labelsCorner } from '../core/label-column.js';
-import { alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, revisionCurrent, selectedLabels, setLabelSelection, setSelection } from './main.js';
+import { alignLabelColumn, commit, markSettingsChanged, onDocumentShown, onSettingsChange, render, revisionCurrent, selectedLabels, setLabelSelection, setSelection } from './main.js';
 import { logLine } from './status-bar-ui.js';
 import { buttonIcon } from './icons.js';
 import { optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize } from './optimize-ui.js';
@@ -73,7 +73,19 @@ let chosenThisSession = false;
 // The mode's settings. The document keeps them so it reopens as it was left:
 // the output, each source's mode (source id -> 'input' | 'zero' |
 // { constant }), and the swing's source and frequency.
-const flow = () => (editor.circuit.analysisValues.flow ||= { output: '', sources: {}, swingInput: '', swingFrequency: '' });
+// A design with none of its own keeps none until one of them is changed
+// (joinDesign): the form's defaults are held aside, so a look at a design
+// never makes it unsaved.
+const noFlow = () => ({ output: '', sources: {}, swingInput: '', swingFrequency: '' });
+let heldFlow = noFlow(); // the open design's settings, not yet its own
+let formDefaults = JSON.stringify(heldFlow); // those, as the form filled them (fillForm)
+const flow = () => editor.circuit.analysisValues.flow || heldFlow;
+/** The settings held aside go into the design when one is not the default. */
+function joinDesign() {
+  if (editor.circuit.analysisValues.flow || JSON.stringify(heldFlow) === formDefaults) return;
+  editor.circuit.analysisValues.flow = heldFlow;
+  heldFlow = JSON.parse(formDefaults);
+}
 let latest = null;
 // The graph's traces. They stay across derives: { id, label (TeX), color, value, variable, on }.
 // A held one (`held: { values, base, key }`) is a copy worked out at the
@@ -287,7 +299,7 @@ function fillForm() {
   if (flow().output !== output.value) {
     const had = flow().output;
     flow().output = output.value;
-    if (had) markSettingsChanged();
+    if (had && editor.circuit.analysisValues.flow) markSettingsChanged();
   }
 
   const table = section.querySelector('.signal-flow-sources');
@@ -323,6 +335,7 @@ function fillForm() {
     if (source.dither) { name.innerHTML = texToMathML(source.name); name.title = source.tone ? `${source.id}'s tone: as an input here; the simulations draw its sine` : `${source.id}'s dither: as an input here; the simulations draw its numbers`; }
     table.append(el('div', { class: 'signal-flow-source' }, [name, select, constant]));
   }
+  if (!editor.circuit.analysisValues.flow) formDefaults = JSON.stringify(heldFlow);
   const problems = section.querySelector('.signal-flow-issues');
   problems.replaceChildren(...issues.map((issue) => el('p', { class: 'analysis-error', text: issue.message })));
   problems.hidden = !issues.length;
@@ -1955,6 +1968,7 @@ function renderLimits() {
       input.classList.toggle('invalid', bad);
       if (bad) return;
       flow().limits = normalizeLimits(set(text)) || undefined;
+      joinDesign();
       renderCoefficients({ force: true });
       renderOptimize();
       coefficientsChanged();
@@ -2121,9 +2135,12 @@ export function installSignalFlowUi() {
   installTimePlot({ flow, resolved, diagramValues, placePlot: (plot, shown, options) => placePlot(plot, shown, options), visible: () => plotsShown() && TIME_VIEWS.has(graphView()), spectral: () => graphView() === 'spectrum' });
   // A sweep's values: the sliders', one of them (or more) set apart.
   installSweepPlot({ flow, links, resolvedWith: (values) => resolveCoefficients({ ...defaultCoefficients(), ...coefficients(), ...values }, links()), visible: () => plotsShown() && graphView() === 'sweep' });
+  onSettingsChange(joinDesign);
   // Another document starts clean: its own mode, none of the last one's results.
   onDocumentShown(() => {
     chosenThisSession = false;
+    heldFlow = noFlow();
+    formDefaults = JSON.stringify(heldFlow);
     clearResults();
     if (!analysisDialog.hidden) setMode(suggestedMode());
     // The Plots window shows what this drawing is, the analysis window shut.

@@ -86,6 +86,39 @@ describe('motion that never waits', { skip: browserSkip() }, () => {
     assert.notEqual(await h.evaluate(`getComputedStyle(document.querySelector('.mode-toolbar')).backdropFilter`), 'none');
   });
 
+  test('on the way to the Atlas the open design is on the desk in each frame before it flies', async () => {
+    await h.open('amp');
+    // Each frame that shows the desk with the design still at the glass:
+    // how many dark points a small copy of the desk has.
+    await h.evaluate(`${h.module('atlas.js')}.then((m) => {
+      const atlas = document.getElementById('atlas');
+      const small = Object.assign(document.createElement('canvas'), { width: 140, height: 90 });
+      const paint = small.getContext('2d', { willReadFrequently: true });
+      const frames = window.__inkFrames = [];
+      const step = () => {
+        const flight = m.atlasSnapshot()?.flight;
+        if (flight && flight.depth < 1) { window.__flew = true; return; }
+        if (flight && Number(getComputedStyle(atlas).opacity) > 0) {
+          paint.clearRect(0, 0, 140, 90);
+          paint.drawImage(atlas.querySelector('canvas'), 0, 0, 140, 90);
+          const { data } = paint.getImageData(0, 0, 140, 90);
+          let ink = 0;
+          for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 100 && data[i] < 150) ink += 1;
+          frames.push(ink);
+        }
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+      document.getElementById('app-mark').click();
+    })`);
+    await h.until('window.__flew === true', 15000);
+    const frames = await h.evaluate('window.__inkFrames');
+    assert.ok(frames.length > 0 && frames.every((ink) => ink > 0), `ink in each frame: ${frames.join(' ')}`);
+    await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot()?.busy)`, 10000);
+    await h.click('#atlas-close');
+    await h.until(`document.getElementById('atlas').hidden`, 10000);
+  });
+
   test('the busy dots move during the work, stop after it, and stay still with reduced motion', async () => {
     const counts = () => h.evaluate(`${h.module('busy-indicator.js')}.then((m) => {
       const busy = m.busyIndicator();
