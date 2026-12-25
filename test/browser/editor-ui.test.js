@@ -603,6 +603,25 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`!!document.querySelector('#help-dialog #btn-tutorial')`), true, 'the tutorial is in Learn');
   });
 
+  test('in a low window the toolbar menus scroll to their last item', async () => {
+    await h.open('amplifier');
+    const size = (height) => h.send('Emulation.setDeviceMetricsOverride', { width: 1100, height, deviceScaleFactor: 1, mobile: false });
+    await size(700);
+    try {
+      for (const [button, menu] of [['#btn-settings', '#settings-menu'], ['#btn-document-menu', '#document-menu']]) {
+        await h.click(button);
+        await h.until(`!document.querySelector('${menu}').hidden`);
+        await h.settle();
+        const at = await h.evaluate(`(() => { const r = document.querySelector('${menu}').getBoundingClientRect(); return { x: r.x + 60, y: r.y + 60 }; })()`);
+        await h.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...at, deltaX: 0, deltaY: 3000 });
+        await h.until(`(() => { const r = [...document.querySelectorAll('${menu} [role="menuitem"]')].filter((item) => item.getClientRects().length).at(-1).getBoundingClientRect(); return r.bottom <= innerHeight; })()`);
+        await h.click(button);
+      }
+    } finally {
+      await size(900);
+    }
+  });
+
   test('the tutorial is offered, never pushed: the empty drawing points to Learn, and starting it asks about unsaved changes', async () => {
     await h.open('amplifier');
     await h.click('#btn-new-document');

@@ -644,7 +644,13 @@ button:focus-visible {
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-surface);
   box-shadow: var(--glass-shadow);
+  /* In a low window a long menu scrolls: its last items stay in reach. */
+  max-height: calc(100vh - 56px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
+
+.toolbar-menu > * { flex-shrink: 0; }
 
 #document-menu {
   left: auto;
