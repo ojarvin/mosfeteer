@@ -1278,6 +1278,25 @@ test('on a phone the button of a window behind another brings it to the front, a
   }
 });
 
+test('on a phone with many open windows, the tab of the front window shows in full', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    await helpers(h).tapAt({ x: 200, y: 100 });
+    const windows = ['btn-window-calculator', 'btn-analysis', 'btn-window-plots', 'btn-window-sizing', 'btn-window-notes', 'btn-window-timing'];
+    for (const id of [...windows, ...windows]) {
+      await h.click(`#${id}`);
+      await h.settle();
+      const cut = await h.evaluate(`(() => { const row = document.getElementById('sheet-tabs')?.getBoundingClientRect(); const tab = document.querySelector('#sheet-tabs [aria-selected="true"]')?.getBoundingClientRect(); return tab ? Math.max(row.left - tab.left, tab.right - row.right) : 0; })()`);
+      assert.ok(cut <= 1, `${cut} px of the tab of ${id} are out of view`);
+    }
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
 test('on a phone Plots in the analysis window brings the open Plots window to the front', async () => {
   const h = await start({ docs: { modulator: modulator() }, ...PHONE });
   try {
