@@ -68821,7 +68821,7 @@ intro: 'Safari cannot write to a folder of the iPad. The web version keeps your 
 steps: [
 'Open the web version in Safari. Tap Share, then Add to Home Screen. Open Mosfeteer from the Home Screen.',
 'The app has a storage of its own. It does not see designs that you saved in Safari.',
-'Give a design a name. To save it, open **More** and tap **Save**. An orange dot shows that there are unsaved changes. The Atlas shows all the designs in the app.',
+'Give a design a name. To save it, tap the save icon at the top. An orange dot on the icon shows that there are unsaved changes. The Atlas shows all the designs in the app.',
 'When you open a different design, the app asks if you want to save or discard your changes.',
 'The app also opens without a network. When a new version is ready, a message shows. Tap **Update** to use it.',
 'A PDF from the app has a picture for each page. For a PDF with text that you can select, use Safari or a computer.',
@@ -69031,6 +69031,7 @@ steps: [
 'Right-click the part and choose **Link to design**. Then select the design in the list.',
 'To show the linked design next to the drawing, select the part and press `o`.',
 'Press `Alt+↓` to open the linked design. Press `Alt+↑` to go back.',
+'If other designs link to the open design, the toolbar shows an icon before its name. Click the icon to see these designs and to open one.',
 ],
 keywords: 'link hierarchy subcircuit linked design open dive',
 doc: 'hierarchy.md',
@@ -69968,6 +69969,7 @@ let commit, render, selectedComps, setSelection; __bind(() => { ({ commit, rende
 let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
 let openAtlas; __bind(() => { ({ openAtlas } = __require("src/web/atlas.js")); });
 let darkTheme; __bind(() => { ({ darkTheme } = __require("src/web/dom.js")); });
+let buttonIcon; __bind(() => { ({ buttonIcon } = __require("src/web/icons.js")); });
 let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const OPEN_KEY = 'mosfeteer.linkBubbles:';
@@ -70363,6 +70365,18 @@ logLine(`${doc.name} uses ${child}${linking.length ? ` in ${linking.join(', ')}`
 render();
 return true;
 }
+function openUpMenu(heading, items) {
+const button = document.querySelector('.hierarchy-button')?.getBoundingClientRect();
+const menu = openMenuAt(button ? button.left : window.innerWidth / 2, button ? button.bottom + 4 : 80, heading);
+if (!menu) return;
+const group = document.createElement('div');
+group.className = 'context-menu-group';
+for (const { name, open } of items) appendContextItem(group, name, () => void open());
+menu.appendChild(group);
+menu.querySelector('button:not(:disabled)')?.focus();
+}
+const openParentsMenu = () => openUpMenu(`${editor.currentCircuitName} is used in`,
+usedIn.parents.map((doc) => ({ name: doc.name, open: () => openParentDesign(doc) })));
 function goUpToParent() {
 const parents = usedIn.parents;
 if (parents.length === 1) return openParentDesign(parents[0]);
@@ -70370,14 +70384,7 @@ if (!parents.length) {
 hintLine('LINK: no design links to this one');
 return false;
 }
-const chip = document.querySelector('#hierarchy-trail .hierarchy-used-in')?.getBoundingClientRect();
-const menu = openMenuAt(chip ? chip.left : window.innerWidth / 2, chip ? chip.bottom + 4 : 80, `${editor.currentCircuitName} is used in`);
-if (!menu) return false;
-const group = document.createElement('div');
-group.className = 'context-menu-group';
-for (const doc of parents) appendContextItem(group, doc.name, () => void openParentDesign(doc));
-menu.appendChild(group);
-menu.querySelector('button:not(:disabled)')?.focus();
+openParentsMenu();
 return false;
 }
 const paneRect = () => document.querySelector('.canvas-pane')?.getBoundingClientRect();
@@ -70472,37 +70479,20 @@ if (!nav || nav.dataset.key === key) return;
 nav.dataset.key = key;
 nav.hidden = !trail.length && !parents.length;
 nav.replaceChildren();
-if (parents.length) {
+if (nav.hidden) return;
 const button = document.createElement('button');
 button.type = 'button';
-button.className = 'hierarchy-step hierarchy-used-in';
-button.textContent = parents.length === 1 ? `Used in ${parents[0].name}` : `Used in ${parents.length}`;
-button.title = parents.length === 1
-? `${parents[0].name} links to this design: open it, its linking parts picked (Alt+↑)`
-: `Designs that link to this one: ${parents.map((doc) => doc.name).join(', ')} — pick one to open (Alt+↑)`;
-button.addEventListener('click', () => void goUpToParent());
-const separator = document.createElement('span');
-separator.className = 'hierarchy-separator';
-separator.textContent = '›';
-separator.setAttribute('aria-hidden', 'true');
-nav.setAttribute('aria-label', 'Designs that link to this one');
-nav.append(button, separator);
-return;
-}
-nav.setAttribute('aria-label', 'Designs this one was opened from');
-trail.forEach((entry, index) => {
-const button = document.createElement('button');
-button.type = 'button';
-button.className = 'hierarchy-step';
-button.textContent = entry.name;
-button.title = `Back up to ${entry.name} (${trail.length - index} level${trail.length - index === 1 ? '' : 's'} up${index === trail.length - 1 ? ', Alt+↑' : ''})`;
-button.addEventListener('click', () => void leaveLinkedDesign(trail.length - index));
-const separator = document.createElement('span');
-separator.className = 'hierarchy-separator';
-separator.textContent = '›';
-separator.setAttribute('aria-hidden', 'true');
-nav.append(button, separator);
+button.className = 'icon-button hierarchy-button';
+const label = trail.length ? 'Go back to a design' : 'Designs that link to this one';
+button.title = `${label}: ${(trail.length ? [...trail].reverse() : parents).map((each) => each.name).join(', ')} (Alt+↑)`;
+button.setAttribute('aria-label', label);
+button.setAttribute('aria-haspopup', 'menu');
+button.append(buttonIcon('hierarchy'));
+button.addEventListener('click', () => {
+if (!trail.length) openParentsMenu();
+else openUpMenu('Go back to', trail.map((entry, index) => ({ name: entry.name, open: () => leaveLinkedDesign(trail.length - index) })).reverse());
 });
+nav.append(button);
 }
 function linkDot(component) {
 if (!component?.link) return null;

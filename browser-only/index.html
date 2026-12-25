@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="icon-180.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Mosfeteer" />
-  <link rel="stylesheet" href="style.css?v=e8cc462a07be" />
+  <link rel="stylesheet" href="style.css?v=7f9e1ce48ae4" />
 </head>
 <body>
   <div class="screen-top-band" aria-hidden="true"></div>
@@ -26,7 +26,7 @@
       <!-- The Atlas's own (atlas-only) take the editor's places when it is open. -->
       <span id="atlas-title" class="atlas-only atlas-title">Workspace</span>
       <div class="circuit-picker editor-only" title="">
-        <nav id="hierarchy-trail" class="hierarchy-trail" aria-label="Designs this one was opened from" hidden></nav>
+        <nav id="hierarchy-trail" class="hierarchy-trail" aria-label="Linked designs" hidden></nav>
         <input id="circuit-name" type="text" placeholder="Untitled" autocomplete="off" spellcheck="false" aria-label="Design name" title="Design name" />
         <span id="dirty-dot" class="dirty-dot" role="img" aria-label="Unsaved changes" title="Unsaved changes" hidden></span>
         <select id="circuit-select" aria-label="Open a design" title="Open a design">
@@ -65,7 +65,6 @@
         <button id="btn-document-menu" class="icon-button" data-icon="more" aria-haspopup="menu" aria-expanded="false" aria-controls="document-menu" aria-label="More design actions" title="More">More</button>
         <div id="document-menu" class="toolbar-menu" role="menu" aria-label="More design actions" hidden>
           <button type="button" role="menuitem" class="compact-only" data-icon="file-plus" data-proxy-for="btn-new-document">New design</button>
-          <button type="button" role="menuitem" class="compact-only" data-icon="save" data-proxy-for="btn-save">Save</button>
           <button type="button" role="menuitemcheckbox" aria-checked="false" class="compact-only" data-icon="sidebar" data-proxy-for="btn-side-panel">Parts and nets</button>
           <button type="button" role="menuitem" class="compact-only" data-icon="check" data-proxy-for="status-check">Check the design</button>
           <button type="button" role="menuitem" class="compact-only" data-icon="list" data-proxy-for="status-message">Log and commands</button>
@@ -811,6 +810,6 @@
   <!-- Modules split out of main.js import it as ./main.js, so the page must
        load it by that exact URL (a query string loads a second copy). -->
   <script src="fonts.js?v=22434f9f5153"></script>
-  <script src="browser-only.js?v=7093a558b2e2"></script>
+  <script src="browser-only.js?v=bb9fe68e3ef8"></script>
 </body>
 </html>

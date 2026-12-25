@@ -121,7 +121,7 @@ export const GUIDES = Object.freeze([
     steps: [
       'Open the web version in Safari. Tap Share, then Add to Home Screen. Open Mosfeteer from the Home Screen.',
       'The app has a storage of its own. It does not see designs that you saved in Safari.',
-      'Give a design a name. To save it, open **More** and tap **Save**. An orange dot shows that there are unsaved changes. The Atlas shows all the designs in the app.',
+      'Give a design a name. To save it, tap the save icon at the top. An orange dot on the icon shows that there are unsaved changes. The Atlas shows all the designs in the app.',
       'When you open a different design, the app asks if you want to save or discard your changes.',
       'The app also opens without a network. When a new version is ready, a message shows. Tap **Update** to use it.',
       'A PDF from the app has a picture for each page. For a PDF with text that you can select, use Safari or a computer.',
@@ -331,6 +331,7 @@ export const GUIDES = Object.freeze([
       'Right-click the part and choose **Link to design**. Then select the design in the list.',
       'To show the linked design next to the drawing, select the part and press `o`.',
       'Press `Alt+↓` to open the linked design. Press `Alt+↑` to go back.',
+      'If other designs link to the open design, the toolbar shows an icon before its name. Click the icon to see these designs and to open one.',
     ],
     keywords: 'link hierarchy subcircuit linked design open dive',
     doc: 'hierarchy.md',

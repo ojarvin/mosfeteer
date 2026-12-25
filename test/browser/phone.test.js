@@ -1368,3 +1368,65 @@ test('Fit is at the bottom right, clear of the dock, the selection bar, and a wi
     await h.stop();
   }
 });
+
+test('the phone top bar has one icon for the designs that link to this one, and Save shows and saves the changes', async () => {
+  const parent = amplifier();
+  parent.components.find((part) => part.refdes === 'M1').link = 'child';
+  const h = await start({ docs: { child: amplifier(), 'a-parent-with-a-long-name': parent, second: parent }, ...PHONE });
+  try {
+    await phone(h);
+    const { tap, shown } = helpers(h);
+    const openName = () => h.evaluate(`document.getElementById('circuit-name').value`);
+    const items = () => h.evaluate(`[...document.querySelectorAll('.component-context-menu button')].filter((b) => b.offsetWidth).map((b) => b.textContent)`);
+    const choose = async (name) => {
+      await h.evaluate(`[...document.querySelectorAll('.component-context-menu button')].find((b) => b.textContent === ${JSON.stringify(name)}).click()`);
+      await h.until(`document.getElementById('circuit-name').value === ${JSON.stringify(name)}`);
+      await h.settle();
+    };
+    await h.open('child');
+    await h.until(`!!document.querySelector('.hierarchy-button')`);
+    await h.settle();
+    assert.equal(await h.evaluate(`document.getElementById('hierarchy-trail').textContent`), '', 'an icon, no text');
+    const fits = await h.evaluate(`(() => { const bar = document.querySelector('.toolbar'); const name = document.getElementById('circuit-name').getBoundingClientRect(); const undo = document.getElementById('btn-undo').getBoundingClientRect(); const more = document.getElementById('btn-document-menu').getBoundingClientRect(); return { over: bar.scrollWidth - bar.clientWidth, clear: undo.left - name.right, right: more.right }; })()`);
+    assert.ok(fits.over <= 0 && fits.clear >= 0 && fits.right <= PHONE.width, JSON.stringify(fits));
+
+    // Save is dim with nothing to save, and has the orange dot with a change.
+    const save = () => h.evaluate(`(() => { const b = document.getElementById('btn-save'); return { on: !b.disabled, dot: getComputedStyle(b, '::after').content !== 'none' }; })()`);
+    assert.equal(await shown('#btn-save'), true);
+    assert.deepEqual(await save(), { on: false, dot: false });
+    await h.evaluate(`window.__run('add resistor R9 --at 400 400')`);
+    await h.settle();
+    assert.deepEqual(await save(), { on: true, dot: true });
+    assert.equal(await shown('#dirty-dot'), false, 'one dot, not two');
+    await tap('#btn-save');
+    await h.until(`document.getElementById('btn-save').disabled && document.getElementById('dirty-dot').hidden`);
+    assert.deepEqual(await save(), { on: false, dot: false });
+
+    // The icon opens the names; one opens that design, and the way back too.
+    await tap('.hierarchy-button');
+    assert.deepEqual(await items(), ['a-parent-with-a-long-name', 'second']);
+    await choose('second');
+    assert.equal(await shown('#hierarchy-trail'), false, 'no design links to this one');
+    await h.evaluate(`Promise.all([${h.module('hierarchy.js')}, ${h.module('editor-state.js')}]).then(([m, { editor }]) => m.enterLinkedDesign(editor.circuit.components.get('M1')))`);
+    await h.until(`document.getElementById('circuit-name').value === 'child'`);
+    await h.settle();
+    await tap('.hierarchy-button');
+    assert.deepEqual(await items(), ['second']);
+    await choose('second');
+    assert.equal(await openName(), 'second');
+
+    // A computer has the same icon, its names in the tooltip and the menu.
+    await computer(h);
+    await h.open('child');
+    await h.until(`!!document.querySelector('.hierarchy-button')`);
+    assert.equal(await h.evaluate(`document.getElementById('hierarchy-trail').textContent`), '');
+    assert.match(await h.evaluate(`document.querySelector('.hierarchy-button').title`), /a-parent-with-a-long-name, second/);
+    await h.evaluate(`document.querySelector('.hierarchy-button').click()`);
+    assert.deepEqual(await items(), ['a-parent-with-a-long-name', 'second']);
+    const below = await h.evaluate(`document.querySelector('.component-context-menu').getBoundingClientRect().top - document.querySelector('.hierarchy-button').getBoundingClientRect().bottom`);
+    assert.ok(below >= 0 && below < 12, `the menu is ${below} px below the icon`);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});

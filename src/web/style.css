@@ -4907,6 +4907,13 @@ button.app-mark-button:active {
   border-bottom: 1px solid var(--glass-rule);
 }
 
+/* No line under the last group: nothing comes after it. */
+.context-menu-group:last-child {
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+
 /* The last group (Delete) is set off above, not below. */
 .context-menu-group.context-menu-end {
   padding: var(--space-2) 0 0;
@@ -7771,7 +7778,7 @@ details.analysis-options > * + * {
 
 /* ----- linked designs (hierarchy.js) ----------------------------------- */
 
-/* The designs a linked one was opened from, before its name. */
+/* The icon for the designs above this one, before its name. */
 .hierarchy-trail {
   display: inline-flex;
   align-items: center;
@@ -7784,27 +7791,15 @@ details.analysis-options > * + * {
   display: none;
 }
 
-.hierarchy-step {
-  max-width: 10rem;
-  padding: var(--space-1) var(--space-3);
-  overflow: hidden;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
+.toolbar .hierarchy-button {
   color: var(--text-dim);
-  font: inherit;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  cursor: pointer;
+  background: transparent;
+  border-color: transparent;
 }
 
-:where(:root:not([data-touch])) .hierarchy-step:hover {
-  background: var(--accent-dim);
+:where(:root:not([data-touch])) .toolbar .hierarchy-button:hover {
+  background: var(--bg-hover);
   color: var(--text);
-}
-
-.hierarchy-separator {
-  color: var(--text-dim);
 }
 
 /* Inside a linked design, the canvas wears an accent frame and a way up. */
@@ -11285,15 +11280,37 @@ html.dark[data-accent] {
   display: none !important;
 }
 
-/* The top bar: the Atlas, the design's name, Undo, Redo, and More. */
+/* The top bar: the Atlas, the links to this design, its name, Undo, Redo,
+   Save, and More. */
 :root[data-layout] .toolbar {
   flex-wrap: nowrap;
   gap: var(--space-1);
   padding: calc(var(--space-2) + var(--safe-top)) max(var(--space-3), var(--corner-room), var(--safe-right)) var(--space-2) max(var(--space-3), var(--corner-room), var(--safe-left));
 }
 
-:root[data-layout] .toolbar :is(.tags-popover, #btn-atlas, #btn-new-document, #btn-save, .toolbar-spacer, .window-cluster, .panel-cluster, #btn-settings) {
+:root[data-layout] .toolbar :is(.tags-popover, #btn-atlas, #btn-new-document, .dirty-dot, .toolbar-spacer, .window-cluster, .panel-cluster, #btn-settings) {
   display: none;
+}
+
+/* Save shows the state of the design: with unsaved changes it has the accent
+   and the orange dot that a wide toolbar has next to the name. */
+:root[data-layout] .toolbar .save-action {
+  position: relative;
+  background: transparent;
+  border-color: transparent;
+}
+
+:root[data-layout] .toolbar .save-action:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 11px);
+  right: calc(50% - 11px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  box-shadow: 0 0 0 2px var(--bg-panel);
+  animation: dirty-dot-in 180ms var(--ease-spring);
 }
 
 /* The Settings menu opens from the More menu: its cluster has no box. */

@@ -91,9 +91,9 @@ nests designs). A broken link's bubble is not exported.
 `Alt+↓` (the menu's **Open …**, or a double-click on the bubble) opens the
 linked design in the editor (**Show … in the Atlas** instead finds it among the
 others there, picked and zoomed to), zooming into its bubble first when one is open.
-The toolbar then shows the trail of designs it was opened from before its
-name, and the canvas wears an accent frame. `Alt+↑` or a step of the trail
-goes back up, to the view the
+The toolbar then shows one icon before its name, with the trail of designs it
+was opened from in a menu, and the canvas wears an accent frame. `Alt+↑` or an
+item of the menu goes back up, to the view the
 parent was left in, its linked part selected: the design just left shrinks
 into its bubble there as the view pulls back. Opening another design any
 other way leaves the trail. The usual unsaved-changes check applies, and the
@@ -101,10 +101,9 @@ parent must be saved so there is a way back.
 
 ## Where used
 
-A design opened any other way shows, where the trail would be, the designs
-that link to it: **Used in system** (one) or **Used in 2** (several). It, or
-`Alt+↑` with no trail, opens the design it is used in -- or, for several,
-offers them in a menu -- with its linking parts picked. Finding them reads
+A design opened any other way has the same icon for the designs that link to
+it. Its menu names them, and opens one with its linking parts picked. `Alt+↑`
+with no trail opens the design it is used in, or shows that menu for several. Finding them reads
 each workspace design's links through the Atlas's cache of its index, so
 only designs changed since they were last seen are read again
 (`src/web/hierarchy.js`; the graph is `src/core/design-links.js`).

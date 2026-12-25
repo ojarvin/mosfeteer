@@ -3924,6 +3924,11 @@ padding-bottom: var(--space-2);
 margin-bottom: var(--space-1);
 border-bottom: 1px solid var(--glass-rule);
 }
+.context-menu-group:last-child {
+padding-bottom: 0;
+margin-bottom: 0;
+border-bottom: 0;
+}
 .context-menu-group.context-menu-end {
 padding: var(--space-2) 0 0;
 margin: var(--space-1) 0 0;
@@ -6190,25 +6195,14 @@ min-width: 0;
 .hierarchy-trail[hidden] {
 display: none;
 }
-.hierarchy-step {
-max-width: 10rem;
-padding: var(--space-1) var(--space-3);
-overflow: hidden;
-border: 0;
-border-radius: var(--radius-sm);
-background: none;
+.toolbar .hierarchy-button {
 color: var(--text-dim);
-font: inherit;
-white-space: nowrap;
-text-overflow: ellipsis;
-cursor: pointer;
+background: transparent;
+border-color: transparent;
 }
-:where(:root:not([data-touch])) .hierarchy-step:hover {
-background: var(--accent-dim);
+:where(:root:not([data-touch])) .toolbar .hierarchy-button:hover {
+background: var(--bg-hover);
 color: var(--text);
-}
-.hierarchy-separator {
-color: var(--text-dim);
 }
 .canvas-pane.inside-link::after {
 content: "";
@@ -8948,8 +8942,25 @@ flex-wrap: nowrap;
 gap: var(--space-1);
 padding: calc(var(--space-2) + var(--safe-top)) max(var(--space-3), var(--corner-room), var(--safe-right)) var(--space-2) max(var(--space-3), var(--corner-room), var(--safe-left));
 }
-:root[data-layout] .toolbar :is(.tags-popover, #btn-atlas, #btn-new-document, #btn-save, .toolbar-spacer, .window-cluster, .panel-cluster, #btn-settings) {
+:root[data-layout] .toolbar :is(.tags-popover, #btn-atlas, #btn-new-document, .dirty-dot, .toolbar-spacer, .window-cluster, .panel-cluster, #btn-settings) {
 display: none;
+}
+:root[data-layout] .toolbar .save-action {
+position: relative;
+background: transparent;
+border-color: transparent;
+}
+:root[data-layout] .toolbar .save-action:not(:disabled)::after {
+content: "";
+position: absolute;
+top: calc(50% - 11px);
+right: calc(50% - 11px);
+width: 7px;
+height: 7px;
+border-radius: 50%;
+background: var(--warn);
+box-shadow: 0 0 0 2px var(--bg-panel);
+animation: dirty-dot-in 180ms var(--ease-spring);
 }
 :root[data-layout] .toolbar .settings-cluster,
 :root[data-layout] .toolbar .settings-cluster > .toolbar-popover {

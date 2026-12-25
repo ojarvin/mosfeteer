@@ -354,7 +354,7 @@ strip, or the top bar, keeps its listeners, and goes back to its own place
 when the window grows. The touch bar is the selection bar above the dock: it
 shows only its enabled actions and hides when it has none (`data-idle`); its
 More opens the selection's context menu. The top bar keeps the design's
-name, Undo, Redo, and More; More's `compact-only` proxies stand for
+name, Undo, Redo, Save (its orange dot is the unsaved state), and More; More's `compact-only` proxies stand for
 the hidden buttons, and each toolbar menu opens as a floating card that a
 toggle also closes. The dock floats as a glass capsule clear of the screen's edges, low over the home indicator, and `--compact-dock` holds the room from its top edge to the pane's bottom (`--compact-rail`, on its side, from the pane's left edge to its right edge). `--compact-top` and `--compact-dock` hold the bars'
 heights for what sits next to them. Each dock tool shows its name

@@ -7,7 +7,7 @@
  *   peeked   `o`: drawn beside the drawing in a bubble, a picture framed by a
  *            box with its name and joined to its part by a connector;
  *   entered  Alt+Down (or double-click the bubble): opened in the editor,
- *            with a trail back up (Alt+Up, or the trail in the toolbar).
+ *            with a trail back up (Alt+Up, or the menu of the icon in the toolbar).
  *
  * A link to a design that is not in the workspace is simply broken: the side
  * panel marks the part with a red dot, and its bubble and menu say so. Which
@@ -35,6 +35,7 @@ import { commit, render, selectedComps, setSelection } from './main.js';
 import { reducedMotion } from './motion.js';
 import { openAtlas } from './atlas.js';
 import { darkTheme } from './dom.js';
+import { buttonIcon } from './icons.js';
 import { compareNames } from '../core/compare-names.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -554,8 +555,24 @@ async function openParentDesign(doc) {
   return true;
 }
 
+/** A menu of designs to go up to, below the button of the toolbar: `items`
+ *  are `{ name, open }`. */
+function openUpMenu(heading, items) {
+  const button = document.querySelector('.hierarchy-button')?.getBoundingClientRect();
+  const menu = openMenuAt(button ? button.left : window.innerWidth / 2, button ? button.bottom + 4 : 80, heading);
+  if (!menu) return;
+  const group = document.createElement('div');
+  group.className = 'context-menu-group';
+  for (const { name, open } of items) appendContextItem(group, name, () => void open());
+  menu.appendChild(group);
+  menu.querySelector('button:not(:disabled)')?.focus();
+}
+
+const openParentsMenu = () => openUpMenu(`${editor.currentCircuitName} is used in`,
+  usedIn.parents.map((doc) => ({ name: doc.name, open: () => openParentDesign(doc) })));
+
 /** Up without a trail: the one design this one is used in, or a choice of
- *  them by the toolbar's Used in. */
+ *  them by the menu of the toolbar's icon. */
 function goUpToParent() {
   const parents = usedIn.parents;
   if (parents.length === 1) return openParentDesign(parents[0]);
@@ -563,14 +580,7 @@ function goUpToParent() {
     hintLine('LINK: no design links to this one');
     return false;
   }
-  const chip = document.querySelector('#hierarchy-trail .hierarchy-used-in')?.getBoundingClientRect();
-  const menu = openMenuAt(chip ? chip.left : window.innerWidth / 2, chip ? chip.bottom + 4 : 80, `${editor.currentCircuitName} is used in`);
-  if (!menu) return false;
-  const group = document.createElement('div');
-  group.className = 'context-menu-group';
-  for (const doc of parents) appendContextItem(group, doc.name, () => void openParentDesign(doc));
-  menu.appendChild(group);
-  menu.querySelector('button:not(:disabled)')?.focus();
+  openParentsMenu();
   return false;
 }
 
@@ -670,7 +680,8 @@ export async function leaveLinkedDesign(levels = 1) {
   return true;
 }
 
-/** The toolbar trail and the canvas frame say that a linked design is open. */
+/** The icon in the toolbar for the designs above this one, and the canvas
+ *  frame that says that a linked design is open. */
 function renderTrail() {
   const nav = document.getElementById('hierarchy-trail');
   const pane = document.querySelector('.canvas-pane');
@@ -684,37 +695,21 @@ function renderTrail() {
   nav.dataset.key = key;
   nav.hidden = !trail.length && !parents.length;
   nav.replaceChildren();
-  if (parents.length) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'hierarchy-step hierarchy-used-in';
-    button.textContent = parents.length === 1 ? `Used in ${parents[0].name}` : `Used in ${parents.length}`;
-    button.title = parents.length === 1
-      ? `${parents[0].name} links to this design: open it, its linking parts picked (Alt+↑)`
-      : `Designs that link to this one: ${parents.map((doc) => doc.name).join(', ')} — pick one to open (Alt+↑)`;
-    button.addEventListener('click', () => void goUpToParent());
-    const separator = document.createElement('span');
-    separator.className = 'hierarchy-separator';
-    separator.textContent = '›';
-    separator.setAttribute('aria-hidden', 'true');
-    nav.setAttribute('aria-label', 'Designs that link to this one');
-    nav.append(button, separator);
-    return;
-  }
-  nav.setAttribute('aria-label', 'Designs this one was opened from');
-  trail.forEach((entry, index) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'hierarchy-step';
-    button.textContent = entry.name;
-    button.title = `Back up to ${entry.name} (${trail.length - index} level${trail.length - index === 1 ? '' : 's'} up${index === trail.length - 1 ? ', Alt+↑' : ''})`;
-    button.addEventListener('click', () => void leaveLinkedDesign(trail.length - index));
-    const separator = document.createElement('span');
-    separator.className = 'hierarchy-separator';
-    separator.textContent = '›';
-    separator.setAttribute('aria-hidden', 'true');
-    nav.append(button, separator);
+  if (nav.hidden) return;
+  // One icon: the names are in its tooltip and in its menu.
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'icon-button hierarchy-button';
+  const label = trail.length ? 'Go back to a design' : 'Designs that link to this one';
+  button.title = `${label}: ${(trail.length ? [...trail].reverse() : parents).map((each) => each.name).join(', ')} (Alt+↑)`;
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-haspopup', 'menu');
+  button.append(buttonIcon('hierarchy'));
+  button.addEventListener('click', () => {
+    if (!trail.length) openParentsMenu();
+    else openUpMenu('Go back to', trail.map((entry, index) => ({ name: entry.name, open: () => leaveLinkedDesign(trail.length - index) })).reverse());
   });
+  nav.append(button);
 }
 
 // ----- the side panel and menus ------------------------------------------------------
