@@ -11196,6 +11196,14 @@ html.dark[data-accent] {
   display: none;
 }
 
+/* A list of designs keeps the width of the menu: a long name goes on a second line. */
+:root[data-touch] .component-context-menu .context-submenu-scroll > button {
+  height: auto;
+  min-height: var(--touch-h);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 :root[data-touch] .component-context-menu .context-submenu::before {
   content: none !important;
 }
@@ -11327,6 +11335,15 @@ html.dark[data-accent] {
 
 :root[data-layout] .toolbar .document-cluster {
   flex: 1 1 auto;
+}
+
+/* On a small phone the name gives way: its picker never goes under Undo. */
+:root[data-layout] .toolbar .circuit-picker #circuit-name {
+  min-width: 2rem;
+}
+
+:root[data-layout] .toolbar .circuit-picker #circuit-select {
+  width: 32px;
 }
 
 :root[data-layout] .toolbar .file-cluster {

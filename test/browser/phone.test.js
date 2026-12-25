@@ -106,7 +106,7 @@ test('a phone gets the top bar, the dock at the bottom, and the tools strip', as
 });
 
 test('on a phone the selection bar shows for a selection, and More opens its menu', async () => {
-  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  const h = await start({ docs: { amp: amplifier(), 'A folded cascode amplifier with a long name, revision 3': amplifier() }, ...PHONE });
   try {
     await phone(h);
     await h.open('amp');
@@ -119,8 +119,22 @@ test('on a phone the selection bar shows for a selection, and More opens its men
     assert.deepEqual(await h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.multi])`), ['M1']);
     assert.equal(await shown('#touch-bar'), true);
     for (const sel of ['#touch-rotate', '#touch-mirror', '#touch-copy', '#touch-delete', '#touch-menu']) assert.ok(await shown(sel), sel);
+    // A long design name in the list of links does not make the menu scroll sideways.
     await tap('#touch-menu');
-    assert.equal(await h.evaluate(`!document.getElementById('component-context-menu').hidden`), true);
+    await h.evaluate(`[...document.querySelectorAll('.component-context-menu button')].find((b) => b.textContent.startsWith('Link to')).click()`);
+    await h.settle();
+    const over = await h.evaluate(`(() => { const list = document.querySelector('.context-submenu-scroll.open'); return list.scrollWidth - list.clientWidth; })()`);
+    assert.ok(over <= 0, `the list of designs is ${over} px too wide`);
+    await tapAt({ x: 40, y: 90 });
+    // A tap on the dimmed drawing closes the menu, and keeps the selection.
+    for (const [button, menu] of [['#touch-menu', 'component-context-menu'], ['#btn-document-menu', 'document-menu']]) {
+      const open = () => h.evaluate(`!document.getElementById('${menu}').hidden`);
+      await tap(button);
+      assert.equal(await open(), true);
+      await tapAt({ x: 40, y: 90 });
+      assert.equal(await open(), false);
+      assert.deepEqual(await h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.multi])`), ['M1'], menu);
+    }
     assert.deepEqual(h.exceptions(), []);
   } finally {
     await h.stop();
@@ -1271,6 +1285,25 @@ test('on a phone the button of a window behind another brings it to the front, a
   }
 });
 
+test('on a phone with many open windows, the tab of the front window shows in full', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    await helpers(h).tapAt({ x: 200, y: 100 });
+    const windows = ['btn-window-calculator', 'btn-analysis', 'btn-window-plots', 'btn-window-sizing', 'btn-window-notes', 'btn-window-timing'];
+    for (const id of [...windows, ...windows]) {
+      await h.click(`#${id}`);
+      await h.settle();
+      const cut = await h.evaluate(`(() => { const row = document.getElementById('sheet-tabs')?.getBoundingClientRect(); const tab = document.querySelector('#sheet-tabs [aria-selected="true"]')?.getBoundingClientRect(); return tab ? Math.max(row.left - tab.left, tab.right - row.right) : 0; })()`);
+      assert.ok(cut <= 1, `${cut} px of the tab of ${id} are out of view`);
+    }
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
 test('on a phone Plots in the analysis window brings the open Plots window to the front', async () => {
   const h = await start({ docs: { modulator: modulator() }, ...PHONE });
   try {
@@ -1389,6 +1422,15 @@ test('the phone top bar has one icon for the designs that link to this one, and 
     assert.equal(await h.evaluate(`document.getElementById('hierarchy-trail').textContent`), '', 'an icon, no text');
     const fits = await h.evaluate(`(() => { const bar = document.querySelector('.toolbar'); const name = document.getElementById('circuit-name').getBoundingClientRect(); const undo = document.getElementById('btn-undo').getBoundingClientRect(); const more = document.getElementById('btn-document-menu').getBoundingClientRect(); return { over: bar.scrollWidth - bar.clientWidth, clear: undo.left - name.right, right: more.right }; })()`);
     assert.ok(fits.over <= 0 && fits.clear >= 0 && fits.right <= PHONE.width, JSON.stringify(fits));
+
+    // On the smallest phones too, the picker of the designs does not go under Undo.
+    await helpers(h).tapAt({ x: 200, y: 700 });
+    for (const width of [390, 375, 360]) {
+      await phone(h, { width, height: 740 });
+      const under = await h.evaluate(`document.getElementById('circuit-select').getBoundingClientRect().right - document.getElementById('btn-undo').getBoundingClientRect().left`);
+      assert.ok(under <= 0, `at ${width} px, ${under} px of the picker are under Undo`);
+    }
+    await phone(h);
 
     // Save is dim with nothing to save, and has the orange dot with a change.
     const save = () => h.evaluate(`(() => { const b = document.getElementById('btn-save'); return { on: !b.disabled, dot: getComputedStyle(b, '::after').content !== 'none' }; })()`);

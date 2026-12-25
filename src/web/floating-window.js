@@ -139,6 +139,13 @@ export function broughtFromBehind(el) {
 /** A window's name for its tab: its title, else its label. */
 const windowName = (el) => el.querySelector('.floating-window-title')?.textContent.trim() || el.getAttribute('aria-label') || 'Window';
 
+/** Scroll the row sideways as far as `tab` needs to show in full. */
+function showTab(row, tab) {
+  const view = row.getBoundingClientRect();
+  const box = tab.getBoundingClientRect();
+  row.scrollLeft += Math.min(0, box.left - view.left) + Math.max(0, box.right - view.right);
+}
+
 /** With more than one sheet open, a row of tabs above the sheet names each
  *  one: a tap on a tab brings its window to the front. Returns the row when
  *  it shows. */
@@ -179,6 +186,12 @@ function syncSheetTabs(open, front) {
     return tab;
   });
   if (wanted.some((tab, i) => row.children[i] !== tab) || row.children.length !== wanted.length) row.replaceChildren(...wanted);
+  // Only for a new front window or width: the user can scroll the row too.
+  const shown = `${front.id} ${row.clientWidth}`;
+  if (row.dataset.shown !== shown) {
+    row.dataset.shown = shown;
+    showTab(row, wanted[open.indexOf(front)]);
+  }
   return row;
 }
 

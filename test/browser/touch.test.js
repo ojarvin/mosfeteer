@@ -818,4 +818,20 @@ describe('touch', { skip: browserSkip() }, () => {
     await touch('touchEnd');
     await still('no finger');
   });
+
+  test('Copy on the touch bar, then one drag: the copy stays where the finger lets go', async () => {
+    const count = await ed('c.components.size');
+    const was = await origin('RD');
+    const from = await center('RD');
+    await slowTap(from);
+    await slowTap(await middle('#touch-copy'));
+    await finger(from, { x: from.x + 160, y: from.y });
+    await h.settle();
+    await h.click('#btn-mode-select');
+    assert.equal(await ed('c.components.size'), count + 1);
+    const copy = await ed(`(() => { const t = [...c.components.values()].at(-1).transform; return { x: t.x, y: t.y }; })()`);
+    assert.ok(copy.x > was.x && copy.y === was.y, JSON.stringify({ was, copy }));
+    await h.click('#btn-undo');
+    assert.equal(await ed('c.components.size'), count, 'one undo entry');
+  });
 });
