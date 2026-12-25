@@ -281,6 +281,8 @@ let analysisPick = null;
 // A load counts (applyJson with `document: true`); undo, redo, and the
 // working copies a drag makes do not.
 const documentShownHandlers = [];
+// What runs before a settings change counts (onSettingsChange).
+const settingsJoins = [];
 let documentGeneration = 0;
 let shownGeneration = -1;
 
@@ -510,11 +512,18 @@ const settingsRevisions = new Set();
 // The last model revision that changed more than the settings (render).
 let drawingRevision = 0;
 
+/** Call `join()` before a settings change counts: a window then puts the
+ *  settings that it held aside into the design (signal-flow-ui.js). */
+export function onSettingsChange(join) {
+  settingsJoins.push(join);
+}
+
 /** A setting saved with the document changed (a coefficient, a Bode ratio):
  *  the document is edited -- saved, and marked unsaved until then -- but
  *  nothing derived from the drawing goes stale. The undo entry is the
  *  gesture's, not the tick's (beginSettingsEdit / endSettingsEdit). */
 export function markSettingsChanged() {
+  for (const join of settingsJoins) join();
   markModelChanged(false);
   if (settingsRevisions.size > 5000) settingsRevisions.clear();
   settingsRevisions.add(modelRevision);

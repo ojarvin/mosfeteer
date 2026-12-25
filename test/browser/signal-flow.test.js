@@ -34,6 +34,21 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await h.settle();
   };
 
+  test('a look at a diagram in the analysis window is no edit: it stays saved, and a changed source is one', async () => {
+    const unsaved = () => h.evaluate(`${h.module('document-session.js')}.then((m) => m.hasUnsavedChanges())`);
+    await openAnalysis('chain');
+    await h.settle();
+    assert.equal(await h.evaluate(`document.getElementById('signal-flow-output').value`), 'name:V', 'the form has its defaults');
+    assert.equal(await unsaved(), false, 'opened with the window shut');
+    await h.open('modulator');
+    await h.settle();
+    assert.equal(await unsaved(), false, 'opened with the window open');
+    await h.evaluate(`(() => { const s = document.querySelector('.signal-flow-sources select'); s.value = 'zero'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    assert.equal(await unsaved(), true, 'a source set to zero');
+    assert.equal(await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.analysisValues.flow.sources.QZ1)`), 'zero', 'kept with the design');
+    await h.click('#analysis-dialog .floating-window-close');
+  });
+
   test('the window reads setup, results, the plots card, then coefficients and the optimizer; Annotate and Derive close its footer, Annotate offering the equations, the graph, the coefficients, and an update of all plots', async () => {
     await openAnalysis('modulator');
     assert.equal(await h.evaluate(`document.getElementById('analysis-dialog-title').textContent`), 'Signal-flow analysis');
@@ -539,7 +554,7 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
 
   test('a zoomed graph annotates at its zoom, and the plot keeps those limits when updated', async () => {
     await openAnalysis('modulator');
-    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const v = m.editor.circuit.analysisValues; v.coefficients = { ...v.coefficients, k_1: 1, k_2: 2 }; v.flow = { ...v.flow, spectrum: { on: false } }; })`);
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const v = m.editor.circuit.analysisValues; v.coefficients = { ...v.coefficients, k_1: 1, k_2: 2 }; v.flow = { output: 'name:V', sources: { U: 'input', QZ1: 'input' }, ...v.flow, spectrum: { on: false } }; })`);
     await derive();
     await tab('Magnitude');
     await h.until(`!!document.querySelector('.plots-window .signal-flow-graph .plot-view-svg')`);
