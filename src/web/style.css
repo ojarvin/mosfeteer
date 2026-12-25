@@ -11323,6 +11323,15 @@ html.dark[data-accent] {
   flex: 1 1 auto;
 }
 
+/* On a small phone the name gives way: its picker never goes under Undo. */
+:root[data-layout] .toolbar .circuit-picker #circuit-name {
+  min-width: 2rem;
+}
+
+:root[data-layout] .toolbar .circuit-picker #circuit-select {
+  width: 32px;
+}
+
 :root[data-layout] .toolbar .file-cluster {
   order: 10;
 }

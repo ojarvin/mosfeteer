@@ -1416,6 +1416,15 @@ test('the phone top bar has one icon for the designs that link to this one, and 
     const fits = await h.evaluate(`(() => { const bar = document.querySelector('.toolbar'); const name = document.getElementById('circuit-name').getBoundingClientRect(); const undo = document.getElementById('btn-undo').getBoundingClientRect(); const more = document.getElementById('btn-document-menu').getBoundingClientRect(); return { over: bar.scrollWidth - bar.clientWidth, clear: undo.left - name.right, right: more.right }; })()`);
     assert.ok(fits.over <= 0 && fits.clear >= 0 && fits.right <= PHONE.width, JSON.stringify(fits));
 
+    // On the smallest phones too, the picker of the designs does not go under Undo.
+    await helpers(h).tapAt({ x: 200, y: 700 });
+    for (const width of [390, 375, 360]) {
+      await phone(h, { width, height: 740 });
+      const under = await h.evaluate(`document.getElementById('circuit-select').getBoundingClientRect().right - document.getElementById('btn-undo').getBoundingClientRect().left`);
+      assert.ok(under <= 0, `at ${width} px, ${under} px of the picker are under Undo`);
+    }
+    await phone(h);
+
     // Save is dim with nothing to save, and has the orange dot with a change.
     const save = () => h.evaluate(`(() => { const b = document.getElementById('btn-save'); return { on: !b.disabled, dot: getComputedStyle(b, '::after').content !== 'none' }; })()`);
     assert.equal(await shown('#btn-save'), true);
