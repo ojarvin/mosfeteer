@@ -109,7 +109,7 @@ export function closeComponentContextMenu() {
   componentContextSubmenu = null;
   if (componentContextMenuEl) {
     componentContextMenuEl.hidden = true;
-    componentContextMenuEl.classList.remove('analysis-attribute-menu', 'opens-left');
+    componentContextMenuEl.classList.remove('analysis-attribute-menu', 'opens-left', 'at-button');
     componentContextMenuEl.replaceChildren();
   }
 }

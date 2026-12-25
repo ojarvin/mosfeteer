@@ -1405,6 +1405,8 @@ test('the phone top bar has one icon for the designs that link to this one, and 
     // The icon opens the names; one opens that design, and the way back too.
     await tap('.hierarchy-button');
     assert.deepEqual(await items(), ['a-parent-with-a-long-name', 'second']);
+    const place = await h.evaluate(`(() => { const m = document.querySelector('.component-context-menu').getBoundingClientRect(); const b = document.querySelector('.hierarchy-button').getBoundingClientRect(); return { below: m.top - b.bottom, side: m.left - b.left, right: m.right }; })()`);
+    assert.ok(place.below >= 0 && place.below < 16 && Math.abs(place.side) < 12 && place.right <= PHONE.width, `the menu is at its icon: ${JSON.stringify(place)}`);
     await choose('second');
     assert.equal(await shown('#hierarchy-trail'), false, 'no design links to this one');
     await h.evaluate(`Promise.all([${h.module('hierarchy.js')}, ${h.module('editor-state.js')}]).then(([m, { editor }]) => m.enterLinkedDesign(editor.circuit.components.get('M1')))`);

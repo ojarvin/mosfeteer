@@ -561,6 +561,8 @@ function openUpMenu(heading, items) {
   const button = document.querySelector('.hierarchy-button')?.getBoundingClientRect();
   const menu = openMenuAt(button ? button.left : window.innerWidth / 2, button ? button.bottom + 4 : 80, heading);
   if (!menu) return;
+  // On a phone too: a menu there is above the dock, far from this button.
+  menu.classList.toggle('at-button', !!button);
   const group = document.createElement('div');
   group.className = 'context-menu-group';
   for (const { name, open } of items) appendContextItem(group, name, () => void open());

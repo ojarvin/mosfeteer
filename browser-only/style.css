@@ -9265,10 +9265,12 @@ margin-left: -18px;
 border-radius: 2px;
 background: var(--border);
 }
-:root[data-layout] .component-context-menu {
+:root[data-layout] .component-context-menu:not(.at-button) {
 left: var(--float-inset) !important;
-right: var(--float-inset);
 top: auto !important;
+}
+:root[data-layout] .component-context-menu {
+right: var(--float-inset);
 bottom: var(--float-bottom);
 width: auto;
 min-width: 0;
@@ -9278,6 +9280,13 @@ overscroll-behavior: contain;
 padding: var(--space-3);
 box-shadow: var(--shadow-window), 0 0 0 200vmax var(--scrim);
 transform-origin: center bottom;
+}
+:root[data-layout] .component-context-menu.at-button {
+right: auto;
+bottom: auto;
+min-width: 200px;
+max-width: calc(100% - 2 * var(--float-inset));
+transform-origin: left top;
 }
 :root[data-layout] .component-context-menu::before {
 content: none;
