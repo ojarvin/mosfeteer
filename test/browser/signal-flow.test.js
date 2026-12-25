@@ -244,6 +244,7 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await h.evaluate(`(() => { const s = document.querySelector('.signal-flow-coefficient[data-name="k_1"] input[type=range]'); s.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); for (let i = 0; i < 5; i++) { s.value = String(Number(s.value) + 1); s.dispatchEvent(new Event('input', { bubbles: true })); } s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await h.settle();
     assert.notEqual(await h.evaluate(`${field}.value`), before);
+    assert.equal(await h.evaluate(`document.getElementById('btn-undo').disabled`), false, 'the Undo button offers it');
     await h.key('u');
     await h.settle();
     assert.equal(await h.evaluate(`${field}.value`), before, 'one undo takes the whole adjustment back');

@@ -573,6 +573,7 @@ export function endSettingsEdit() {
   if (!settingsStep(after, before)) return;
   rememberHistory(before);
   future.length = 0;
+  syncUndoButtons();
 }
 
 /** Whether `revision` still describes the drawing: no edit after it but
