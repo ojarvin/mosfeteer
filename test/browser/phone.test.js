@@ -119,8 +119,15 @@ test('on a phone the selection bar shows for a selection, and More opens its men
     assert.deepEqual(await h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.multi])`), ['M1']);
     assert.equal(await shown('#touch-bar'), true);
     for (const sel of ['#touch-rotate', '#touch-mirror', '#touch-copy', '#touch-delete', '#touch-menu']) assert.ok(await shown(sel), sel);
-    await tap('#touch-menu');
-    assert.equal(await h.evaluate(`!document.getElementById('component-context-menu').hidden`), true);
+    // A tap on the dimmed drawing closes the menu, and keeps the selection.
+    for (const [button, menu] of [['#touch-menu', 'component-context-menu'], ['#btn-document-menu', 'document-menu']]) {
+      const open = () => h.evaluate(`!document.getElementById('${menu}').hidden`);
+      await tap(button);
+      assert.equal(await open(), true);
+      await tapAt({ x: 40, y: 90 });
+      assert.equal(await open(), false);
+      assert.deepEqual(await h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.multi])`), ['M1'], menu);
+    }
     assert.deepEqual(h.exceptions(), []);
   } finally {
     await h.stop();

@@ -427,10 +427,21 @@ function openMenuGroup(menu, group) {
   }
 }
 
-function dismissToolbarMenusOutside(ev) {
+/** Close each toolbar menu that `target` is not in; true when one was open. */
+export function closeToolbarMenus(target = null) {
+  let closed = false;
   for (const [button, menu] of toolbarMenus) {
-    if (!menu.contains(ev.target) && !button.contains(ev.target)) closeToolbarMenu(button, menu);
+    if (menu.hidden || menu.contains(target) || button.contains(target)) continue;
+    closeToolbarMenu(button, menu);
+    closed = true;
   }
+  return closed;
+}
+
+// A finger on the drawing closes them in main.js.
+function dismissToolbarMenusOutside(ev) {
+  if (ev.pointerType !== 'mouse' && canvasEl.contains(ev.target)) return;
+  closeToolbarMenus(ev.target);
 }
 
 function syncScrollSchemeButton() {

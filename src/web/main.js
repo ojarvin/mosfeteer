@@ -106,7 +106,7 @@ import { onInsertKey, rememberInsertType, updateInsertMenu, closeQuickAdd, openS
 import { editValues } from './value-edit.js';
 import { beginPorts, installPortTool } from './port-tool.js';
 import { noteSelectionForTips, openArrangePicker } from './arrange-ui.js';
-import { toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeRailFlyouts, closeToolbarMenu } from './toolbar-ui.js';
+import { toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeRailFlyouts, closeToolbarMenu, closeToolbarMenus } from './toolbar-ui.js';
 import { installNetBeams, mountNetBeams, syncNetBeams } from './net-beams.js';
 import { installPowerOn } from './power-on.js';
 import { installPictureTheme } from './picture-theme.js';
@@ -7166,7 +7166,7 @@ canvasEl.addEventListener('pointerdown', () => {
 });
 const touchInput = touchSurface(canvasEl, {
   idle: editorIdle,
-  /** True when the press only closes what is open: a text field, a tool strip. */
+  /** True when the press only closes what is open: a text field, a tool strip, a menu of the touch layout. */
   down() {
     cancelViewAnimation();
     cursorPlaced = true;
@@ -7174,7 +7174,10 @@ const touchInput = touchSurface(canvasEl, {
     // The browser moves no focus for these presses (see touchstart below).
     if (document.activeElement !== canvasEl) canvasEl.focus({ preventScroll: true });
     ghostLifted = false;
-    return closeRailFlyouts() || editing;
+    const flyoutClosed = closeRailFlyouts();
+    // The touch layout dims the drawing behind an open menu: that tap closes only the menu.
+    const menuClosed = closeToolbarMenus() || !document.getElementById('component-context-menu').hidden;
+    return flyoutClosed || editing || (menuClosed && compactLayout());
   },
   dragKind(ev) {
     if (aimsAtRelease()) {
