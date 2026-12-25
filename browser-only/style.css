@@ -474,7 +474,11 @@ backdrop-filter: var(--glass-filter);
 border: 1px solid var(--glass-border);
 border-radius: var(--radius-surface);
 box-shadow: var(--glass-shadow);
+max-height: calc(100vh - 56px);
+overflow-y: auto;
+overscroll-behavior: contain;
 }
+.toolbar-menu > * { flex-shrink: 0; }
 #document-menu {
 left: auto;
 right: 0;
@@ -8872,6 +8876,12 @@ box-shadow: none;
 :root[data-touch] .component-context-menu .context-submenu:not(.open) {
 display: none;
 }
+:root[data-touch] .component-context-menu .context-submenu-scroll > button {
+height: auto;
+min-height: var(--touch-h);
+white-space: normal;
+overflow-wrap: anywhere;
+}
 :root[data-touch] .component-context-menu .context-submenu::before {
 content: none !important;
 }
@@ -8968,6 +8978,12 @@ display: contents;
 }
 :root[data-layout] .toolbar .document-cluster {
 flex: 1 1 auto;
+}
+:root[data-layout] .toolbar .circuit-picker #circuit-name {
+min-width: 2rem;
+}
+:root[data-layout] .toolbar .circuit-picker #circuit-select {
+width: 32px;
 }
 :root[data-layout] .toolbar .file-cluster {
 order: 10;

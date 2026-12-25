@@ -67270,6 +67270,11 @@ bringToFront(el);
 return true;
 }
 const windowName = (el) => el.querySelector('.floating-window-title')?.textContent.trim() || el.getAttribute('aria-label') || 'Window';
+function showTab(row, tab) {
+const view = row.getBoundingClientRect();
+const box = tab.getBoundingClientRect();
+row.scrollLeft += Math.min(0, box.left - view.left) + Math.max(0, box.right - view.right);
+}
 function syncSheetTabs(open, front) {
 let row = document.getElementById('sheet-tabs');
 if (open.length < 2) {
@@ -67305,6 +67310,11 @@ if (tab.textContent !== windowName(el)) tab.textContent = windowName(el);
 return tab;
 });
 if (wanted.some((tab, i) => row.children[i] !== tab) || row.children.length !== wanted.length) row.replaceChildren(...wanted);
+const shown = `${front.id} ${row.clientWidth}`;
+if (row.dataset.shown !== shown) {
+row.dataset.shown = shown;
+showTab(row, wanted[open.indexOf(front)]);
+}
 return row;
 }
 const CASCADE = 32;
@@ -73835,7 +73845,7 @@ let onInsertKey, rememberInsertType, updateInsertMenu, closeQuickAdd, openShapeS
 let editValues; __bind(() => { ({ editValues } = __require("src/web/value-edit.js")); });
 let beginPorts, installPortTool; __bind(() => { ({ beginPorts, installPortTool } = __require("src/web/port-tool.js")); });
 let noteSelectionForTips, openArrangePicker; __bind(() => { ({ noteSelectionForTips, openArrangePicker } = __require("src/web/arrange-ui.js")); });
-let toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeRailFlyouts, closeToolbarMenu; __bind(() => { ({ toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeRailFlyouts, closeToolbarMenu } = __require("src/web/toolbar-ui.js")); });
+let toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeRailFlyouts, closeToolbarMenu, closeToolbarMenus; __bind(() => { ({ toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeRailFlyouts, closeToolbarMenu, closeToolbarMenus } = __require("src/web/toolbar-ui.js")); });
 let installNetBeams, mountNetBeams, syncNetBeams; __bind(() => { ({ installNetBeams, mountNetBeams, syncNetBeams } = __require("src/web/net-beams.js")); });
 let installPowerOn; __bind(() => { ({ installPowerOn } = __require("src/web/power-on.js")); });
 let installPictureTheme; __bind(() => { ({ installPictureTheme } = __require("src/web/picture-theme.js")); });
@@ -79520,7 +79530,9 @@ cursorPlaced = true;
 const editing = !!inlineInput;
 if (document.activeElement !== canvasEl) canvasEl.focus({ preventScroll: true });
 ghostLifted = false;
-return closeRailFlyouts() || editing;
+const flyoutClosed = closeRailFlyouts();
+const menuClosed = closeToolbarMenus() || !document.getElementById('component-context-menu').hidden;
+return flyoutClosed || editing || (menuClosed && compactLayout());
 },
 dragKind(ev) {
 if (aimsAtRelease()) {
@@ -79587,6 +79599,10 @@ release: (ev) => {
 edgePan.stop();
 hideLoupe();
 canvasMouseUp(touchPress(ev));
+if (drag?.mode === 'copyghost' && drag.moved) {
+commitCopyGhost();
+render();
+}
 },
 ghost: turnableGhost,
 turn: (direction) => {
@@ -88525,6 +88541,7 @@ if (groupedIds.some((id) => editor.selectedNets.has(id))) for (const id of group
 else for (const id of groupedIds) next.add(id);
 editor.selectedNets = next;
 } else {
+setSelection([]);
 editor.selectedNets = new Set(groupedIds);
 }
 editor.componentRangeAnchor = null;
@@ -88877,6 +88894,12 @@ sidePanelEl?.toggleAttribute('data-finding', !!panelFilter);
 render();
 });
 installPanelTabs();
+for (const listEl of [componentsListEl, netsListEl]) {
+listEl?.addEventListener('click', (ev) => {
+const at = document.activeElement;
+if (ev.detail > 0 && (at === document.body || at?.closest('[role="option"]'))) canvasEl.focus({ preventScroll: true });
+});
+}
 panelFilterEl?.addEventListener('keydown', (ev) => {
 if (ev.key !== 'Escape') return;
 ev.preventDefault();
@@ -94635,6 +94658,7 @@ __exports.closeRailFlyouts = closeRailFlyouts;
 __exports.syncInteractionUI = syncInteractionUI;
 __exports.toggleRouteMode = toggleRouteMode;
 __exports.closeToolbarMenu = closeToolbarMenu;
+__exports.closeToolbarMenus = closeToolbarMenus;
 __exports.toggleTheme = toggleTheme;
 __exports.setGrid = setGrid;
 __exports.setCrosshair = setCrosshair;
@@ -94654,6 +94678,7 @@ let appendContextItem, openMenuAt; __bind(() => { ({ appendContextItem, openMenu
 let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
 let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js")); });
 let syncThemeColor; __bind(() => { ({ syncThemeColor } = __require("src/web/web-app.js")); });
+let atlasOpen; __bind(() => { ({ atlasOpen } = __require("src/web/atlas.js")); });
 let saveCircuit; __bind(() => { ({ saveCircuit } = __require("src/web/document-session.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let removeAllNetHighlights; __bind(() => { ({ removeAllNetHighlights } = __require("src/web/annotation-tools.js")); });
@@ -94969,6 +94994,7 @@ const toolbarMenus = [
 function closeToolbarMenu(button, menu, focusButton = false) {
 if (menu.hidden) return;
 menu.hidden = true;
+delete menu.returnFocus;
 button.setAttribute('aria-expanded', 'false');
 if (focusButton) button.focus();
 }
@@ -94986,10 +95012,18 @@ for (const item of menu.querySelectorAll(`[data-group="${head.dataset.menuGroup}
 if (open) head.scrollIntoView({ block: 'start' });
 }
 }
-function dismissToolbarMenusOutside(ev) {
+function closeToolbarMenus(target = null) {
+let closed = false;
 for (const [button, menu] of toolbarMenus) {
-if (!menu.contains(ev.target) && !button.contains(ev.target)) closeToolbarMenu(button, menu);
+if (menu.hidden || menu.contains(target) || button.contains(target)) continue;
+closeToolbarMenu(button, menu);
+closed = true;
 }
+return closed;
+}
+function dismissToolbarMenusOutside(ev) {
+if (ev.pointerType !== 'mouse' && canvasEl.contains(ev.target)) return;
+closeToolbarMenus(ev.target);
 }
 function syncScrollSchemeButton() {
 scrollSchemeButton?.setAttribute('aria-checked', String(editor.scrollScheme === 'trackpad'));
@@ -95180,6 +95214,12 @@ rail.addEventListener('click', (ev) => {
 if (ev.detail > 0 && ev.target.closest('button') && !document.activeElement?.closest('.label-prompt')) canvasEl.focus({ preventScroll: true });
 });
 }
+for (const part of document.querySelectorAll('.toolbar, .statusbar, #empty-state')) {
+part.addEventListener('click', (ev) => {
+const button = ev.target.closest('button');
+if (ev.detail > 0 && button && button === document.activeElement && !button.closest('.toolbar-menu') && !atlasOpen()) canvasEl.focus({ preventScroll: true });
+}, true);
+}
 for (const [button, menu] of toolbarMenus) {
 button.addEventListener('click', (ev) => {
 ev.preventDefault();
@@ -95192,6 +95232,7 @@ button.setAttribute('aria-expanded', 'true');
 if (ev.detail === 0) [...menu.querySelectorAll('[role^="menuitem"]:not(:disabled)')].find((item) => item.getClientRects().length)?.focus();
 else {
 menu.tabIndex = -1;
+if (!atlasOpen()) menu.returnFocus = canvasEl;
 menu.focus({ preventScroll: true });
 }
 });
@@ -95227,7 +95268,6 @@ const open = toolbarMenus.find(([, menu]) => !menu.hidden);
 if (!open) return;
 ev.preventDefault();
 const back = open[1].returnFocus;
-delete open[1].returnFocus;
 closeToolbarMenu(open[0], open[1], !back?.isConnected);
 if (back?.isConnected) back.focus({ preventScroll: true });
 });
