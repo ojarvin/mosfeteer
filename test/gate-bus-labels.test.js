@@ -71,3 +71,20 @@ test('a wire does not bend on the wire of a different net', () => {
     && Math.min(q.y, path[i - 1].y) <= p.y && p.y <= Math.max(q.y, path[i - 1].y));
   assert.ok(!a.flat().some((p) => b.some((path) => on(p, path))) && !b.flat().some((p) => a.some((path) => on(p, path))));
 });
+
+test('a jog goes in the middle of its two legs, for two pins and for more', () => {
+  const two = drawn('add input VA --at 0 0', 'add output VB --at 400 200', 'connect VA.p VB.p');
+  assert.deepEqual(wire(two, 'VA.p'), ['0,0 200,0 200,200 400,200']);
+  const more = drawn('add pmos M1 --at 0 320', 'add current_source I2 --at 0 640', 'add nmos M2 --at 480 640', 'connect M1.d I2.a M2.g');
+  const jog = paths(more, 'M2.g').find((path) => path.length === 4);
+  assert.deepEqual(jog.map((p) => p.x).sort((a, b) => a - b), [0, 200, 200, 360]);
+});
+
+test('a wire between two stacked pairs goes beside the name of a bias port, and not through it', () => {
+  const circuit = drawn('add pmos M3 --at 360 0 --mirrorX', 'add pmos M4 --at 840 0', 'add pmos M5 --at 360 320 --mirrorX', 'add pmos M6 --at 840 320',
+    'add input V_{B} --at 600 280 --rot 90', 'add nmos M2 --at -80 640 --mirrorX', 'connect M4.d M6.s M2.d');
+  const name = circuit.labelOf('VB').inkRect();
+  const through = paths(circuit, 'M2.d').some((path) => path.some((p, i) => i && p.y === path[i - 1].y && p.y >= name.y && p.y <= name.y + name.h
+    && Math.min(p.x, path[i - 1].x) < name.x + name.w && Math.max(p.x, path[i - 1].x) > name.x));
+  assert.equal(through, false, wire(circuit, 'M2.d').join(' | '));
+});

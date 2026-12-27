@@ -132,8 +132,8 @@ test('a deleted segment cuts a named net in two: the name stays with its label, 
   const net = circuit.connect('R1.b', 'R2.a');
   circuit.renameNet(net, 'OUT');
   // The label sits on R2's side of the wire; the vertical leg is cut.
-  circuit.addNetLabel(net.id, { anchor: { x: 400, y: 400 } });
-  assert.deepEqual(net.paths()[0].map((p) => [p.x, p.y]), [[80, 0], [120, 0], [120, 400], [720, 400]]);
+  circuit.addNetLabel(net.id, { anchor: { x: 600, y: 400 } });
+  assert.deepEqual(net.paths()[0].map((p) => [p.x, p.y]), [[80, 0], [400, 0], [400, 400], [720, 400]]);
   circuit.deleteWireSegment(net.id, 0, 2);
   assert.equal(nameOf(circuit, 'R2', 'a'), 'OUT');
   assert.equal(nameOf(circuit, 'R1', 'b'), null, 'R1 keeps a stub of wire but not the name');

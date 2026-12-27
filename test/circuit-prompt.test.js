@@ -30,8 +30,12 @@ test('the cross-coupled example is symmetrical, and each of its nets is one net'
 
 test('a switch shows a phase with a subscript', () => {
   const circuit = new Circuit();
-  run(circuit, 'add switch_open S1 --at 0 0 --value φ_{1}');
-  assert.equal(circuit.labelOf('S1').text, 'φ_{1}');
+  const line = circuitPrompt(circuit, { request: 'x' }).match(/add switch_open S1 --at X Y --value \S+?(?=\.)/)[0].replace('X Y', '0 0');
+  run(circuit, line);
+  assert.equal(circuit.labelOf('S1').text, '$\\varphi_1$');
+  assert.equal(circuit.labelOf('S1').math, true);
+  // Its box does not reach the switch, before a browser measures it too.
+  assert.deepEqual(evaluate(circuit).issues.filter((issue) => issue.kind === 'label-component-overlap'), []);
 });
 
 test('stub gives pins a short wire with one name, joined by that name to the port', () => {

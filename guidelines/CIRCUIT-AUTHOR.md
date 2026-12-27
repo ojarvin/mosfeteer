@@ -278,6 +278,8 @@ Before presenting the design:
   checked in a browser rendering;
 - every part's x is one of the columns and its y one of the rows (`list`;
   `style-guide.md` §2.3), and parts with the same function share a line;
+- the rows are at one pitch, and a port on a pin that points up or down
+  continues in that direction;
 - every wire leaves its pin along the lead for a cell, with no jog, and pins
   in line share one straight trunk;
 - every gate-sharing pair faces itself; ports sit one cell from their pins,

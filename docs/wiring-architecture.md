@@ -75,7 +75,9 @@ MST-of-shortest-paths approximation. Total length (with the room cost above) is 
 hard body clearance, with terminal-direction and label preferences as tie-breaks;
 a three-way Y becomes one centered T-junction. Of equally long trees, a straight
 run takes the row or column of a pin where that removes a bend (`straightenBars`),
-and a bend on another net's wire counts as an overlap. A bar of the tree with legs off
+and a bend on another net's wire counts as an overlap. A jog goes to the middle
+of its two legs (`centreJogs`), and a wire through a label costs more than one
+beside it. A bar of the tree with legs off
 both its sides, each running straight to a pin, then slides to halfway between
 those pins (`centreBars`), so a tail node under a pair is a tee whose bar sits
 halfway between the sources and the tail drain. A fresh layout routes between

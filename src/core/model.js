@@ -1,5 +1,5 @@
 import { RAIL_NAMES, railNameKey } from './rail-names.js';
-import { stripMathDelimiters } from './tex-markup.js';
+import { GREEK_LOWER, GREEK_UPPER, stripMathDelimiters } from './tex-markup.js';
 import { normalizeWindows, windowsJSON } from './window-state.js';
 import { normalizeSketch, sketchJSON } from './sketch.js';
 import { normalizeNotes, notePictureIds, renameMentions, resolveMention } from './notes.js';
@@ -948,7 +948,7 @@ function mathTextForMetrics(value) {
     .replace(/\\(?:left|right|middle)\s*/g, '')
     .replace(/\\[,;!]\s*/g, '')
     .replace(/\\([|])/g, '$1')
-    .replace(/\\([A-Za-z]+)/g, (_, name) => symbols[name] || name);
+    .replace(/\\([A-Za-z]+)/g, (_, name) => symbols[name] || GREEK_LOWER[name] || GREEK_UPPER[name] || name);
   return source;
 }
 
@@ -2207,7 +2207,11 @@ export class LabelInstance {
       // estimate (a quarter over it), against the aligned side's inset, which
       // mathLabelSvg always keeps.
       if (!measured) {
-        if (align !== 'left' && align !== 'right') return b;
+        if (align !== 'left' && align !== 'right') {
+          const w = Math.min(b.w, this.textWidth() * MATH_WIDTH_DRAWN + 2 * MATH_LABEL_PAD);
+          const h = Math.min(b.h, this.textHeight());
+          return { x: b.x + (b.w - w) / 2, y: b.y + (b.h - h) / 2, w, h };
+        }
         const w = Math.min(b.w - LABEL_ALIGN_INSET, this.textWidth() * MATH_WIDTH_DRAWN + 2 * MATH_LABEL_PAD);
         return { x: align === 'left' ? b.x + LABEL_ALIGN_INSET : b.x + b.w - LABEL_ALIGN_INSET - w, y: b.y, w, h: b.h };
       }
@@ -5579,7 +5583,7 @@ export class Circuit {
       net.branches = [net.route.slice()];
       return true;
     } else if (anchors.length === 2) {
-      const route = smartRoute(anchors[0], anchors[1], env);
+      const route = steinerBranches(anchors, env)[0] ?? smartRoute(anchors[0], anchors[1], env);
       if (!route || (route.length < 2 &&
           (anchors[0].x !== anchors[1].x || anchors[0].y !== anchors[1].y))) return false;
       net.route = route;

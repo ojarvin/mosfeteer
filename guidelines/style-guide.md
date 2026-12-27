@@ -148,8 +148,7 @@ topology plan, not as a sequence of local additions:
   (160 units) is a useful starting gap for MOS rows when labels and vertical
   branches must pass between them.
 - Use shared columns for stacked devices: align the upper source with the lower
-  drain, with a straight wire of two cells between them, or more where a wire
-  taps the shared node (§4.4).
+  drain, with a straight wire between them, and all rows at one pitch (§4.4).
 - Put differential pairs and matched loads on wide, symmetric pitches. Choose
   the polarity-aware orientation that keeps both input terminals readable from
   the input side; reserve an open centerline for tail/current circuitry and
@@ -390,10 +389,16 @@ overlap.
 - When stacking (columns), put the shared terminal pair on one `x`: the upper
   device's lower pin and the lower device's upper pin join with a straight
   wire. Do not let the bodies touch.
-- Leave **two cells** between the bodies: a pitch of 240 for MOS and 320 for
-  BJT. Leave four where another wire or a port taps the shared node, as the
-  input pair of a folded cascode does, and seven where wires cross the stacks
-  above a bias port with its name.
+- **All rows are at one pitch.** The connections set it: the pair of rows that
+  needs the most room gives the distance for every row, the input pair, the
+  tail, and the sources included. The gap between MOS bodies is **two cells**
+  (pitch 240) with no tap, **four** (320) where a wire or a port taps a shared
+  node, and **five** (360) where a wire also crosses a stacked pair above its
+  bias port, as in a folded cascode.
+- A bias port sits one cell above the middle of the wire between the gates.
+- A tie from an upper drain to the lower gates of a cascode mirror runs down
+  the center line between the gates. The diode device that biases the cascode
+  gates sits on their row, so the bias line is one straight wire.
 - A net leaves its column to the side one cell from the drain. Its ports and
   parts (an output, a compensation capacitor) sit on that row. Two nets that
   cross in one corridor take two rows: one cell below the upper drains, and
@@ -744,9 +749,9 @@ clearest open space. For example, a horizontal resistor with room above
 should be mirrored vertically so its label is above the body rather than
 below it.
 
-**Clock phases.** A switch shows its phase, not its name: `value S1 φ_{1}`,
-with φ₁ and φ₂ for two phases that do not overlap. The letter is φ (varphi),
-not ϕ (phi). A clock or a bias that
+**Clock phases.** A switch shows its phase, not its name: `value S1 $\varphi_1$`,
+in math between `$` signs, with `\varphi_1` and `\varphi_2` for two phases that
+do not overlap. Use `\varphi`, not `\phi`. A clock or a bias that
 goes to devices far apart gets no long wire: one device, such as the tail
 transistor, has the input port `CLK`, and the others get a stub with the net's
 name, `stub S1.g S2.g --name CLK`, as `Space` draws it in the editor.

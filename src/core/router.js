@@ -276,12 +276,13 @@ function edgeWeight(a, b, env) {
     if (dx === bPin.x && dy === bPin.y) w += CONFORM_OPP;
     else if (dx !== -bPin.x || dy !== -bPin.y) w += CONFORM_SIDE;
   }
+  let label = 0;
   for (const lr of env.labelRects || []) {
-    if (segRectDist(a, b, lr) < STEP) {
-      w += LABEL_EPS;
-      break;
-    }
+    if (segRectDist(a, b, lr) >= STEP) continue;
+    // Through the text is worse than beside it.
+    label = Math.max(label, segRectDist(a, b, lr) === 0 ? 4 * LABEL_EPS : LABEL_EPS);
   }
+  w += label;
   if (passesAlongside(a, b, env.roomRects)) w += ROOM_EDGE_COST;
   return w;
 }
@@ -543,7 +544,7 @@ export function steinerBranches(terminals, env = { rects: [], pins: new Map(), w
   if (k <= 1) return [];
   if (k === 2) {
     const path = smartRoute(unique[0], unique[1], env);
-    return path && path.length >= 2 ? [path] : [];
+    return path && path.length >= 2 ? centreJogs([path], env) : [];
   }
   const canceled = () => env?.signal?.aborted || env?.canceled?.() === true;
   const tree = steinerTree(unique, env);
@@ -568,7 +569,47 @@ export function steinerBranches(terminals, env = { rects: [], pins: new Map(), w
     }
     return reduceBranches(paths, unique, false, { prune: true });
   }
-  return branchesFromSegments(straightenBars(centreBars(tree.segs, tree.graph, env), tree.graph, env), tree.graph, pts, env);
+  return centreJogs(branchesFromSegments(straightenBars(centreBars(tree.segs, tree.graph, env), tree.graph, env), tree.graph, pts, env), env);
+}
+
+/**
+ * Slide each jog, a run between two parallel legs that go in the same
+ * direction, to the middle of its two legs. All its places give the same length and
+ * the same bends, and in the middle it is clear of the parts at both ends. A
+ * jog goes as near to the middle as it can with no worse clearance, label
+ * room, or crossings.
+ */
+function centreJogs(branches, env) {
+  const out = branches.slice();
+  const better = (path, was, others) => {
+    if (!hardSafe(path, env)) return false;
+    // All but the length and the preferences after it.
+    const [now, before] = [scoreCandidate(path, env), scoreCandidate(was, env)];
+    if (now.slice(0, 6).some((value, i) => value > before[i]) || now.at(-1) > before.at(-1)) return false;
+    return !others.some((other) => other.some((q, j) => j && path.some((p, i) => i && overlapSpan(path[i - 1], p, other[j - 1], q))));
+  };
+  out.forEach((branch, index) => {
+    const others = out.filter((_, i) => i !== index);
+    let path = branch;
+    for (let i = 1; i + 2 < path.length; i++) {
+      const [a, b, c, d] = path.slice(i - 1, i + 3);
+      const axis = b.x === c.x ? 'x' : 'y';
+      const side = axis === 'x' ? 'y' : 'x';
+      if (b[axis] !== c[axis] || a[side] !== b[side] || c[side] !== d[side]) continue;
+      const step = Math.sign(b[axis] - a[axis]) * GRID;
+      if (!step || Math.sign(d[axis] - c[axis]) !== Math.sign(step)) continue;
+      const middle = snap((a[axis] + d[axis]) / 2);
+      const toward = Math.sign(b[axis] - middle) * GRID;
+      for (let at = middle; at !== b[axis]; at += toward) {
+        const next = path.map((p, k) => (k === i || k === i + 1 ? { ...p, [axis]: at } : p));
+        if (!better(next, path, others)) continue;
+        path = next;
+        break;
+      }
+    }
+    out[index] = path;
+  });
+  return out;
 }
 
 /**
@@ -663,7 +704,10 @@ function centreBars(segs, graph, env) {
       if (next.has(e)) return null;
       const [ax, ay] = xy(ua, wa);
       const [bx, by] = xy(ub, wb);
-      if (edgeWeight({ x: ax * GRID, y: ay * GRID }, { x: bx * GRID, y: by * GRID }, env) === null) return null;
+      const from = { x: ax * GRID, y: ay * GRID };
+      const to = { x: bx * GRID, y: by * GRID };
+      if (edgeWeight(from, to, env) === null) return null;
+      if ((env.labelRects || []).some((rect) => segRectDist(from, to, rect) === 0)) return null;
       next.add(e);
     }
     // Still one tree over the same terminals: as many edges as vertices less one, all connected.
@@ -1123,12 +1167,13 @@ function labelScore(pts, env) {
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1];
     const b = pts[i];
+    let near = 0;
     for (const r of env.labelRects || []) {
-      if (segRectDist(a, b, r) < STEP) {
-        n++;
-        break;
-      }
+      const distance = segRectDist(a, b, r);
+      // Through the text counts more than beside it.
+      if (distance < STEP) near = Math.max(near, distance === 0 ? 2 : 1);
     }
+    n += near;
   }
   return n;
 }

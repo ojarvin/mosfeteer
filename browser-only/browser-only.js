@@ -21120,15 +21120,19 @@ const DRAWING = `- x increases to the right and y increases down. The grid is ${
 - Leave space. Keep at least one empty grid cell around each body, and two cells (${2 * GRID} units) between the bodies of two rows. Bodies must not overlap.
 - Signals go from left to right: inputs at the left, outputs at the right. Supplies are at the top, and grounds are at the bottom.
 - Put PMOS on the upper rows and NMOS on the lower rows, with an open corridor between them (about ${4 * GRID} units).
-- Stack devices in columns: the source of the upper device is directly above the drain of the lower device, with a straight wire of two cells between them. Two stacked transistors are then ${160 + 2 * GRID} units apart. Where a different wire or a port joins the wire between them, use four cells: ${160 + 4 * GRID} units apart.
-- Where a wire crosses a pair of stacks above a bias port, use seven cells: ${160 + 7 * GRID} units apart. A port above a wire, with its name, takes four cells of height, and no wire can go through that place.
+- Stack devices in columns: the source of the upper device is directly above the drain of the lower device, with a straight wire between them. The bodies must not touch.
+- All rows of the circuit are at equal distances. Find the pair of rows that needs the most room, and use its distance for all rows, also for the input devices, the tail, the current sources, and the resistors:
+  - ${160 + 2 * GRID} units: no other wire and no port joins the wires between the rows.
+  - ${160 + 4 * GRID} units: a wire or a port joins a wire between two rows. Most circuits need this distance.
+  - ${160 + 5 * GRID} units: a wire also crosses between the gates of a pair, above its bias port. No wire can go through the name of the port.
+  For example, the rows of a circuit with an output port between two rows are at y 0, 320, 640, and 960.
 - The wire that leaves a column to the side is one cell (${GRID} units) from the drain pin. Put the ports and the parts on that net on this row, for example a compensation capacitor and the output port. Two nets that cross each other between the same two rows of devices use two rows: one is one cell below the upper drains, and the other is one cell above the lower drains.
 - Draw a differential pair as mirror images: one side has --mirrorX, and the shared tail is on the center line.
 - Keep a differential circuit symmetrical about its center line, in all its parts and wires. If a device, a port, or a junction of one half is at (-x,y), then its partner is at (x,y). Write the commands of the two halves in pairs. The two outputs are on one row, and the two inputs are on one row. Only the crossing wires of a cross-coupled pair can be different.
 - For a cross-coupled pair, first connect each output with its own column and its port, on the middle row. Then connect the gates of each side. Then draw the two crossing wires, one cell above and one cell below the middle row:
 ${CROSS_EXAMPLE}
-- Draw a current mirror, and each pair of devices with one gate net, side by side with the gates facing each other and one short wire between them. This includes the loads and the cascodes of a differential circuit: only the two input devices have their gates to the outside. A bias port for such a pair goes above the middle of the wire between the gates.
-- When three or more devices have one gate net, put them on one row and connect all their gates in one command: connect M1.g M2.g M3.g. The editor draws one straight wire through the devices, and moves the name of a device that is in its way. Only the first device has --mirrorX.
+- Draw a current mirror, and each pair of devices with one gate net, side by side with the gates facing each other and one short wire between them. This includes the loads and the cascodes of a differential circuit: only the two input devices have their gates to the outside. A bias port for such a pair goes one cell (${GRID} units) above the middle of the wire between the gates: with the gates on y 320, add input V_{B} --at X 280 --rot 90.
+- When three or more devices have one gate net, put them on one row and connect all their gates in one command: connect M1.g M2.g M3.g. This includes the diode-connected device that makes the voltage: put it on the row of the devices that it drives, and not on a different row. The editor draws one straight wire through the devices, and moves the name of a device that is in its way. Only the first device has --mirrorX.
 - Put the bias circuit at the left of the signal path, on the same rows. A complete circuit includes its bias from one reference current I_{BIAS}, unless the request gives the bias voltages.
 - All supplies are on one line and all grounds are on one line. The highest pin that needs a supply sets the supply line: it is one cell (${GRID} units) above that pin. The lowest pin that needs a ground sets the ground line: it is one cell below that pin. Do not put these lines farther away.
 - For the pins that set a line, use rail: rail M1.s supply, rail M2.s ground. The command adds the symbol one cell from the pin, and draws the wire. Use it before you connect another wire to that pin.
@@ -21136,6 +21140,7 @@ ${CROSS_EXAMPLE}
 - Give each supply or ground connection its own supply or ground symbol. Do not draw wires between supply symbols or between ground symbols.
 - Connect all pins of a net in one command: connect M1.s M2.s M5.d. The editor finds the wires, the junctions, and the dots. Do not make the net from many short commands, and do not calculate where the editor puts a wire.
 - A diode connection is the drain and the gate of one device in the same command as the other pins of that net: connect M3.d M3.g M4.g M1.d. The editor draws all diode connections in the same shape. Do not draw one with --at.
+- A wire that goes down between the gates of one pair to the gates of the pair below it (a cascode mirror) is on the center line between the gates, and not near one gate. First connect the gates of the lower pair, and then use --at the middle of that wire: connect M3.d --at 240 640 --via 0,200;240,200.
 - Use --at and --via only for a wire that must go around parts, for example a feedback wire: connect REF.TERM --at X Y --via X,Y;X,Y. X Y must be a pin, or a point on a wire that you gave the places of. If you are not sure that a wire is there, name a pin of the net. A wire that ends beside a wire is not connected.
 - Keep wires horizontal and vertical, with few bends and few crossings. Two parallel wires of different nets are at least two cells apart.
 - A wire leaves a pin in the direction of the pin, away from the body. It goes at least one cell (${GRID} units) in that direction before it turns. Never put an --at or --via point directly above or below a pin that points left or right, or directly beside a pin that points up or down. The editor then adds a step to the wire, and the step looks like a mistake.
@@ -21145,11 +21150,11 @@ ${CROSS_EXAMPLE}
 ${TRUNK_EXAMPLE}
 - A signal that goes from one stage to the next stays on one row: the middle of the trunk of a stage has the same y as the middle of the output wire of the stage before it. Then the wire between the stages is one straight line. Put that row in your list of rows.
 - A wire between two pins has two bends at most, and a wire that joins a trunk has one at most. Only a feedback wire that goes around the circuit has more. If a wire needs more, change its points or the place of a part.
-- Put a port one cell (${GRID} units) from its pin, on the same row: the pin of an input is ${GRID} units to the left of the gate that it drives. A port on the wire between two stacked devices is two cells to the side of that wire. A port at the right side that is an input has --mirrorX, and a port at the left side that is an output has --mirrorX.
-- Put an op-amp that controls transistors at the left of them, on the row of their gates or lower. Do not put it above the supply line.
+- Put a port one cell (${GRID} units) from its pin, on the same row: the pin of an input is ${GRID} units to the left of the gate that it drives. A port on a pin that points up or down continues in that direction, with no bend: an output above a drain has --rot 270, and an output below a drain has --rot 90. A port on the wire between two stacked devices is two cells to the side of that wire. A port at the right side that is an input has --mirrorX, and a port at the left side that is an output has --mirrorX.
+- Put an op-amp that controls transistors at the left of them, with its output on the row of their gates and two cells from the first gate. Do not put it farther away. Do not put it above the supply line.
 - A wire ends at a port. Join a load to the wire between junctions, not on the port pin. Never add a solder part: the editor draws the dots.
 - When a clock or a bias goes to devices that are far apart, do not draw long wires. Put one port with the name of the signal at one of the devices, for example at the tail transistor: add input CLK --at X Y, and then connect CLK.p M7.g --name CLK. Give each other pin a short wire with that name: stub S1.g S2.g --name CLK. The editor draws the wire and puts the name above it. Nets with the same name are connected.
-- Show the clock phase of each switch as its value, with the Greek letter and a subscript: add switch_open S1 --at X Y --value φ_{1}. Use φ_{1} and φ_{2} for two phases that do not overlap. Use the letter φ (varphi, U+03C6), and not ϕ (phi). The drawing then shows the phase and not the name of the switch.
+- Show the clock phase of each switch as its value, in math between $ signs: add switch_open S1 --at X Y --value $\\varphi_1$. Use $\\varphi_1$ and $\\varphi_2$ for two phases that do not overlap. Use \\varphi, and not \\phi. The drawing then shows the phase and not the name of the switch.
 - Name each signal net with connect --name. A name with markup is a label: V_{OUT}, I_{BIAS}. The commands use the plain name, its letters and digits only (VOUT).
 - Give a port the name of its signal when you add it: add input V_{INP} --at X Y. The port shows that name.
 - Give matched devices one unit size, and set the ratio with the multiplier: size M3 2u/1u x4.
@@ -28518,7 +28523,7 @@ __exports.diagonalDraftPath = diagonalDraftPath;
 __exports.analysisSignature = analysisSignature;
 __exports.analyzedCircuit = analyzedCircuit;
 let RAIL_NAMES, railNameKey; __bind(() => { ({ RAIL_NAMES, railNameKey } = __require("src/core/rail-names.js")); });
-let stripMathDelimiters; __bind(() => { ({ stripMathDelimiters } = __require("src/core/tex-markup.js")); });
+let GREEK_LOWER, GREEK_UPPER, stripMathDelimiters; __bind(() => { ({ GREEK_LOWER, GREEK_UPPER, stripMathDelimiters } = __require("src/core/tex-markup.js")); });
 let normalizeWindows, windowsJSON; __bind(() => { ({ normalizeWindows, windowsJSON } = __require("src/core/window-state.js")); });
 let normalizeSketch, sketchJSON; __bind(() => { ({ normalizeSketch, sketchJSON } = __require("src/core/sketch.js")); });
 let normalizeNotes, notePictureIds, renameMentions, resolveMention; __bind(() => { ({ normalizeNotes, notePictureIds, renameMentions, resolveMention } = __require("src/core/notes.js")); });
@@ -29202,7 +29207,7 @@ source = source
 .replace(/\\(?:left|right|middle)\s*/g, '')
 .replace(/\\[,;!]\s*/g, '')
 .replace(/\\([|])/g, '$1')
-.replace(/\\([A-Za-z]+)/g, (_, name) => symbols[name] || name);
+.replace(/\\([A-Za-z]+)/g, (_, name) => symbols[name] || GREEK_LOWER[name] || GREEK_UPPER[name] || name);
 return source;
 }
 function normalizeMathSource(value) {
@@ -30056,7 +30061,11 @@ const align = this.textAlign();
 if (this.math) {
 const measured = this._renderedTextBounds;
 if (!measured) {
-if (align !== 'left' && align !== 'right') return b;
+if (align !== 'left' && align !== 'right') {
+const w = Math.min(b.w, this.textWidth() * MATH_WIDTH_DRAWN + 2 * MATH_LABEL_PAD);
+const h = Math.min(b.h, this.textHeight());
+return { x: b.x + (b.w - w) / 2, y: b.y + (b.h - h) / 2, w, h };
+}
 const w = Math.min(b.w - LABEL_ALIGN_INSET, this.textWidth() * MATH_WIDTH_DRAWN + 2 * MATH_LABEL_PAD);
 return { x: align === 'left' ? b.x + LABEL_ALIGN_INSET : b.x + b.w - LABEL_ALIGN_INSET - w, y: b.y, w, h: b.h };
 }
@@ -32733,7 +32742,7 @@ net.route = path.slice();
 net.branches = [net.route.slice()];
 return true;
 } else if (anchors.length === 2) {
-const route = smartRoute(anchors[0], anchors[1], env);
+const route = steinerBranches(anchors, env)[0] ?? smartRoute(anchors[0], anchors[1], env);
 if (!route || (route.length < 2 &&
 (anchors[0].x !== anchors[1].x || anchors[0].y !== anchors[1].y))) return false;
 net.route = route;
@@ -41281,12 +41290,12 @@ if (bPin) {
 if (dx === bPin.x && dy === bPin.y) w += CONFORM_OPP;
 else if (dx !== -bPin.x || dy !== -bPin.y) w += CONFORM_SIDE;
 }
+let label = 0;
 for (const lr of env.labelRects || []) {
-if (segRectDist(a, b, lr) < STEP) {
-w += LABEL_EPS;
-break;
+if (segRectDist(a, b, lr) >= STEP) continue;
+label = Math.max(label, segRectDist(a, b, lr) === 0 ? 4 * LABEL_EPS : LABEL_EPS);
 }
-}
+w += label;
 if (passesAlongside(a, b, env.roomRects)) w += ROOM_EDGE_COST;
 return w;
 }
@@ -41513,7 +41522,7 @@ const k = unique.length;
 if (k <= 1) return [];
 if (k === 2) {
 const path = smartRoute(unique[0], unique[1], env);
-return path && path.length >= 2 ? [path] : [];
+return path && path.length >= 2 ? centreJogs([path], env) : [];
 }
 const canceled = () => env?.signal?.aborted || env?.canceled?.() === true;
 const tree = steinerTree(unique, env);
@@ -41535,7 +41544,38 @@ if (path && path.length >= 2) paths.push(path);
 }
 return reduceBranches(paths, unique, false, { prune: true });
 }
-return branchesFromSegments(straightenBars(centreBars(tree.segs, tree.graph, env), tree.graph, env), tree.graph, pts, env);
+return centreJogs(branchesFromSegments(straightenBars(centreBars(tree.segs, tree.graph, env), tree.graph, env), tree.graph, pts, env), env);
+}
+function centreJogs(branches, env) {
+const out = branches.slice();
+const better = (path, was, others) => {
+if (!hardSafe(path, env)) return false;
+const [now, before] = [scoreCandidate(path, env), scoreCandidate(was, env)];
+if (now.slice(0, 6).some((value, i) => value > before[i]) || now.at(-1) > before.at(-1)) return false;
+return !others.some((other) => other.some((q, j) => j && path.some((p, i) => i && overlapSpan(path[i - 1], p, other[j - 1], q))));
+};
+out.forEach((branch, index) => {
+const others = out.filter((_, i) => i !== index);
+let path = branch;
+for (let i = 1; i + 2 < path.length; i++) {
+const [a, b, c, d] = path.slice(i - 1, i + 3);
+const axis = b.x === c.x ? 'x' : 'y';
+const side = axis === 'x' ? 'y' : 'x';
+if (b[axis] !== c[axis] || a[side] !== b[side] || c[side] !== d[side]) continue;
+const step = Math.sign(b[axis] - a[axis]) * GRID;
+if (!step || Math.sign(d[axis] - c[axis]) !== Math.sign(step)) continue;
+const middle = snap((a[axis] + d[axis]) / 2);
+const toward = Math.sign(b[axis] - middle) * GRID;
+for (let at = middle; at !== b[axis]; at += toward) {
+const next = path.map((p, k) => (k === i || k === i + 1 ? { ...p, [axis]: at } : p));
+if (!better(next, path, others)) continue;
+path = next;
+break;
+}
+}
+out[index] = path;
+});
+return out;
 }
 function centreBars(segs, graph, env) {
 const cellOf = (v) => {
@@ -41617,7 +41657,10 @@ const e = edge(ua, wa, ub, wb);
 if (next.has(e)) return null;
 const [ax, ay] = xy(ua, wa);
 const [bx, by] = xy(ub, wb);
-if (edgeWeight({ x: ax * GRID, y: ay * GRID }, { x: bx * GRID, y: by * GRID }, env) === null) return null;
+const from = { x: ax * GRID, y: ay * GRID };
+const to = { x: bx * GRID, y: by * GRID };
+if (edgeWeight(from, to, env) === null) return null;
+if ((env.labelRects || []).some((rect) => segRectDist(from, to, rect) === 0)) return null;
 next.add(e);
 }
 const adj = new Map();
@@ -41973,12 +42016,12 @@ let n = 0;
 for (let i = 1; i < pts.length; i++) {
 const a = pts[i - 1];
 const b = pts[i];
+let near = 0;
 for (const r of env.labelRects || []) {
-if (segRectDist(a, b, r) < STEP) {
-n++;
-break;
+const distance = segRectDist(a, b, r);
+if (distance < STEP) near = Math.max(near, distance === 0 ? 2 : 1);
 }
-}
+n += near;
 }
 return n;
 }
