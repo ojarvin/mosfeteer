@@ -6,8 +6,10 @@ import { samePoint, segmentsIntersect } from './geometry.js';
 import { segThroughInterior } from './router.js';
 import { pointOnPath } from './wiring.js';
 
-/** The largest square X that `cross` prefers, in units. */
+/** The width and the height of X that `cross` prefers, in units. */
 const FULL_SIZE = 4 * GRID;
+/** An X that is wider or taller than this ratio is too flat. */
+const FLAT = 2;
 /** How many cells from its pin a leg can turn. */
 const REACH = 12;
 
@@ -56,7 +58,7 @@ function* candidates([near, far]) {
         const lead = inward ? [[side * w, near.v]] : [[near.u, start]];
         const path = [[near.u, near.v], ...lead, [side * w, start], [-side * w, end], [-side * e, end], [far.u, far.v]];
         const square = Math.max(height, 2 * w) / Math.min(height, 2 * w);
-        yield { path, rank: [square, -Math.min(height, FULL_SIZE), i, j] };
+        yield { path, rank: [Math.max(FLAT, square), -Math.min(height, FULL_SIZE) - Math.min(2 * w, FULL_SIZE), square, i, j] };
       }
     }
   }
@@ -64,8 +66,8 @@ function* candidates([near, far]) {
 
 /**
  * Connect A1 to A2, and B1 to B2, with an X on the center line between them.
- * The pins of B are the mirror image of the pins of A. The X is a square when
- * one fits. A net joins the wire that the far pin already has. `refs` are
+ * The pins of B are the mirror image of the pins of A. The X is a square of
+ * four cells when one fits, and flatter when the rows are near each other. A net joins the wire that the far pin already has. `refs` are
  * terminals; the result is the two nets.
  */
 export function drawMirroredCross(circuit, refs) {
@@ -93,7 +95,7 @@ export function drawMirroredCross(circuit, refs) {
     for (const [p, q] of segments(drawn)) {
       if (env.rects.some((rect) => segThroughInterior(p, q, rect))) return null;
       names += env.labelRects.filter((rect) => segThroughInterior(p, q, rect)).length;
-      for (const pin of pins) if (!ownRefs.includes(pin.ref) && !samePoint(pin.at, target) && pointOnPath(pin.at, [p, q])) return null;
+      for (const pin of pins) if (!ownRefs.includes(pin.ref) && pointOnPath(pin.at, [p, q])) return null;
       for (const { net, ends } of wires) {
         const touches = pointOnPath(p, ends) || pointOnPath(q, ends) || ends.some((end) => pointOnPath(end, [p, q]));
         if (own.includes(net)) {

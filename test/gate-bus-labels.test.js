@@ -119,3 +119,12 @@ test('a wire between parts goes to its port with no step', () => {
   const rows = new Set(paths.flatMap((path) => path.slice(1).filter((p, i) => p.y === path[i].y).map((p) => p.y)));
   assert.deepEqual([...rows], [440]);
 });
+
+test('a wire joins a loop at its corner, in one straight line', () => {
+  const circuit = new Circuit();
+  for (const line of ['add opamp A1 --at 880 -40 --mirrorY', 'add capacitor C1 --at 880 -400', 'add output VO --at 1200 -40',
+    'connect A1.o A1.im C1.b VO.p']) runCommand(circuit, line, {});
+  const net = circuit.netOfTerminal({ comp: 'VO', term: 'p' });
+  assert.equal(net.junctions.length, 2);
+  assert.equal(net.junctions[0].x, net.junctions[1].x);
+});

@@ -788,6 +788,11 @@ test('cross draws an X between two mirrored pairs that already have wires, and r
   assert.notEqual(c.netOfTerminal('M3.d'), c.netOfTerminal('M2.d'));
   assert.deepEqual(evaluate(c).issues.filter((issue) => issue.kind !== 'unconnected-terminal'), []);
   assert.throws(() => runCommand(c, 'cross M3.d M1.d M2.d M4.d'), /already connected/);
+  // Rows at the usual distance: 4 cells wide, and 2 cells high.
+  const usual = pair(80);
+  runCommand(usual, 'cross M3.d M1.d M2.d M4.d');
+  const [from, to] = usual.netOfTerminal('M3.d').paths().flatMap((path) => path.slice(1).map((p, i) => [path[i], p])).find(([p, q]) => p.x !== q.x && p.y !== q.y);
+  assert.deepEqual([Math.abs(from.x - to.x), Math.abs(from.y - to.y)], [160, 80]);
   const tight = pair(200);
   const before = JSON.stringify(tight);
   assert.throws(() => runCommand(tight, 'cross M3.d M1.d M2.d M4.d'), /no room for the X/);

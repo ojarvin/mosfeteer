@@ -821,7 +821,10 @@ function straightenBars(segs, graph, env) {
         if (has(u0 - 1, w) || !has(u0, w)) continue;
         let u1 = u0 + 1;
         while (has(u1, w)) u1++;
-        for (const target of new Set(pins.map((pin) => pin[across]))) {
+        // The rows of the pins, and then the rows of the corners: a wire that
+        // joins at a corner continues a straight line.
+        const corners = [...near].filter(([, [a, b, more]]) => b && !more && a[0] !== b[0] && a[1] !== b[1]).map(([at]) => at.split(',').map(Number));
+        for (const target of new Set([...pins, ...corners].map((point) => point[across]))) {
           if (target === w) continue;
           const next = new Set(edges);
           const toggle = (a, b) => { const e = edgeOf(a, b); if (!next.delete(e)) next.add(e); };

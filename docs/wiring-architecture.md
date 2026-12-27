@@ -74,14 +74,14 @@ limits and cancellation behavior are in `router.js` and its tests; requests outs
 MST-of-shortest-paths approximation. Total length (with the room cost above) is the primary objective under
 hard body clearance, with terminal-direction and label preferences as tie-breaks;
 a three-way Y becomes one centered T-junction. Of equally long trees, a straight
-run takes the row or column of a pin where that removes a bend (`straightenBars`),
+run takes the row or column of a pin or of a corner where that removes a bend (`straightenBars`),
 and a bend on another net's wire counts as an overlap. A jog goes to the middle
 of its two legs (`centreJogs`), a wire through a label costs two cells for each
 cell of it, and a wire keeps two cells from the wire of a different net where a
 short detour gives that (`BESIDE_WIRE_COST`). `cross` draws two mirrored nets
 that change sides as an X on their center line (`drawMirroredCross`,
-`src/core/cross-coupling.js`): the largest square of up to four cells that
-clears bodies, pins, and other wires, or else the shape nearest to a square. A bar of the tree with legs off
+`src/core/cross-coupling.js`): up to four cells wide and high, clear of
+bodies, pins, and other wires, and at most twice as wide as high where one fits. A bar of the tree with legs off
 both its sides, each running straight to a pin, then slides to halfway between
 those pins (`centreBars`), so a tail node under a pair is a tee whose bar sits
 halfway between the sources and the tail drain. A fresh layout routes between

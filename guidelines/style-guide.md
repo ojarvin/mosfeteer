@@ -399,7 +399,8 @@ overlap.
   bias port, as in a folded cascode, or where two nets leave between the
   rows, as the two feedback wires of a bandgap do.
 - Turn an op-amp so that the input with the feedback faces the side where the
-  feedback wire runs; that wire then does not cross the other input.
+  feedback wire runs; that wire then does not cross the other input. Nested
+  feedback paths are at equal distances, three cells apart.
 - A bias port sits one cell above the middle of the wire between the gates.
 - A tie from an upper drain to the lower gates of a cascode mirror runs down
   the center line between the gates. The diode device that biases the cascode
@@ -487,7 +488,8 @@ For a visually balanced NOR latch or similar cross-coupled gate pair:
   the opposite polarity;
 - use `cross A1 A2 B1 B2` for the crossing. The pins B are the mirror image of
   the pins A, as in `cross M1.g M2.d M2.g M1.d`. It draws an X on the center
-  line, a square when one fits, with no solder dot at its center. It refuses
+  line with no solder dot at its center: 4 by 4 cells when that fits, or flatter,
+  as 4 by 2, so the rows keep their usual pitch. It refuses
   when there is no room: put the rows farther apart. From a gate, the X starts
   at the end of the gate wire, with no vertical step;
 - if a deliberate diagonal fixed span is required, keep it in open space,
