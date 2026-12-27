@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runCommand } from '../src/core/commands.js';
+import { evaluate, runCommand } from '../src/core/commands.js';
 import { GRID } from '../src/core/grid.js';
 import { Circuit } from '../src/core/model.js';
 import { PLACE_GAP, TAP_DISTANCE } from '../src/core/relative-place.js';
@@ -85,4 +85,44 @@ test('connect finds the pins of blocks that make straight wires', () => {
   assert.notEqual(circuit.netOfTerminal(circuit.resolveTerm('B1.right-40')), circuit.netOfTerminal(circuit.resolveTerm('B1.right')));
   const corner = drawn('add block B1 --at 0 0 --size 160 160', 'add block B2 --at 800 800 --size 160 160', 'connect B1 B2');
   assert.equal(corner.netOfTerminal(corner.resolveTerm('B1.right')), corner.netOfTerminal(corner.resolveTerm('B2.left')));
+});
+
+test('two blocks that go into a third one without a straight wire get different pins', () => {
+  const circuit = new Circuit();
+  for (const line of ['add block A --at 0 0', 'add block B --below A --gap 10', 'add block C --right-of A --row A,B', 'connect A C', 'connect B C']) runCommand(circuit, line);
+  assert.equal(circuit.nets.size, 2);
+  assert.deepEqual(evaluate(circuit).issues, []);
+});
+
+test('a connection to blocks never uses the pin of a different signal', () => {
+  const circuit = new Circuit();
+  for (const line of ['add block A --at 0 0 --size 160 80', 'add block B --right-of A --size 160 80', 'add block C --above B --size 160 80', 'connect C.left A.right', 'connect A B']) runCommand(circuit, line);
+  assert.equal(circuit.nets.size, 2);
+});
+
+test('two blocks that go into a third one without a straight wire get different pins', () => {
+  const circuit = new Circuit();
+  for (const line of ['add block A --at 0 0', 'add block B --below A --gap 10', 'add block C --right-of A --row A,B', 'connect A C', 'connect B C']) runCommand(circuit, line);
+  assert.equal(circuit.nets.size, 2);
+  assert.deepEqual(evaluate(circuit).issues, []);
+});
+
+test('one source with inputs on different sides of it gets one straight wire on each side', () => {
+  const circuit = new Circuit();
+  for (const line of ['add block A --at 0 0', 'add block S --below A', 'add block B --below S', 'add block R1 --right-of A', 'add block R2 --right-of B', 'connect S A B']) runCommand(circuit, line);
+  assert.equal(circuit.nets.size, 2);
+  for (const net of circuit.nets.values()) assert.equal(net.paths()[0].length, 2);
+  // Inputs on the same side stay one net with a branch, and a name asks for one net.
+  runCommand(circuit, 'add block T --left-of A --row A,B --gap 6');
+  assert.match(runCommand(circuit, 'connect T A B').text, /^net /);
+  assert.equal(circuit.nets.size, 3);
+  const named = drawn('add block A --at 0 0', 'add block S --below A', 'add block B --below S', 'connect S A B --name X');
+  assert.equal(named.nets.size, 1);
+});
+
+test('an input does not go into the output side of a block if the top is free', () => {
+  const circuit = drawn('add block S --at 0 0', 'add block P --right-of S', 'add block Q --below S', 'connect S P', 'connect P Q');
+  const [q] = circuit.netOfTerminal(circuit.resolveTerm('Q.top')).terminals.filter(({ comp }) => comp === 'Q');
+  assert.ok(q);
+  assert.equal(circuit.netOfTerminal(circuit.resolveTerm('Q.right')), null);
 });

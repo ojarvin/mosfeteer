@@ -239,6 +239,9 @@ const BESIDE = `### Places
 
 - Put the first part at 0 0, and each other part beside a part that is there: --right-of, --left-of, --above, or --below. The editor calculates the place. The gaps between the parts are then equal, and a straight wire joins the two parts.
 - The gap is ${PLACE_GAP} cells, and ${LOGIC_GAP} cells between logic parts. Give a larger --gap only where many wires go between two parts, or where a port has no room. Do not calculate an x or a y.
+- Two equal paths, for example I and Q, or up and down, are two rows with the same columns. The second row is the mirror image of the first: give a part --mirrorY if its lower pin must point to the middle.
+- The parts that the two paths share are between the two rows, and never below them. For parts in one column, add them from top to bottom with --below: the part of the first path, the shared parts, and then the part of the second path. For a shared part before or after the two paths A and B, use --row A,B, and add B with --gap 10. If its output goes back to the left, give it --mirrorX: it then points to the left.
+- Connect one output to all its inputs in one command: connect A B C. The branches are then equal. Two outputs never go into one wire: write one connect command for each output.
 - Give each part its final name in its \`add\` command, for example \`add input V_{IN}\`. Do not use \`rename\` for a new part.`;
 
 /** The lists of columns and rows of a circuit. */
@@ -376,6 +379,24 @@ const BLOCK_DIAGRAMS = `Use this for a signal-flow diagram, for example a filter
 ${BLOCK_DIAGRAM_EXAMPLE}`;
 
 /** A small system diagram of captioned blocks, as the prompt shows it. */
+/** Two equal paths, with the shared blocks between the two rows. */
+export const TWO_PATHS_EXAMPLE = `add block A1 --at 0 0 --size 240 160 --value "Filter A"
+add block C1 --below A1 --size 240 80 --value Clock
+add block C2 --below C1 --size 240 80 --value Delay
+add block B1 --below C2 --size 240 160 --value "Filter B"
+add block A2 --right-of A1 --size 240 160 --value "Driver A"
+add block B2 --right-of B1 --size 240 160 --value "Driver B"
+add block S1 --left-of A1 --gap 6 --row A1,B1 --size 240 160 --value Source
+add block D1 --right-of A2 --row A2,B2 --size 240 160 --value Load
+connect S1 A1 B1
+connect C1 A1
+connect C1 C2
+connect C2 B1
+connect A1 A2
+connect B1 B2
+connect A2 D1.top
+connect B2 D1.bottom`;
+
 export const SYSTEM_DIAGRAM_EXAMPLE = `add block B1 --at 0 0 --size 240 160 --value Sensor
 add block B2 --right-of B1 --size 240 160 --value "Analog\\nfront end"
 add block B3 --right-of B2 --size 160 160 --value ADC
@@ -399,7 +420,9 @@ const SYSTEM_DIAGRAMS = `Use this for a diagram of a system, for example a radio
 - Connect blocks by their names, with the source first: connect B1 B2. The editor finds the pins and puts an arrowhead into B2. Two signals between the same blocks are two connect commands. To select a pin, use B1.left, B1.right, B1.top, or B1.bottom.
 - For a connection that goes in the two directions, add the second arrowhead: arrow B1.right. Supply lines have no arrowheads: remove them after the wires.
 - An example:
-${SYSTEM_DIAGRAM_EXAMPLE}`;
+${SYSTEM_DIAGRAM_EXAMPLE}
+- An example of two equal paths, with the shared blocks between the two rows:
+${TWO_PATHS_EXAMPLE}`;
 
 /** How to draw gates and flip-flops: the rules that the synthesis tool draws by (logic-synthesis.js). */
 const LOGIC = `- If the circuit has only gates (no flip-flop) and ${WIRED_INPUTS} inputs or fewer, do not place the gates. One command draws them from the truth table: synthesize logic A B C S=01101001 CO=00010111. The rows count up in binary, and the first input is the most significant. Calculate each output for each row before you write its values.

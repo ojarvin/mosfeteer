@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
+import { drawingHints } from '../src/core/drawing-quality.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
 import { analyzeLogic } from '../src/core/analysis/logic.js';
 import { symbolTypeNames } from '../src/core/components/index.js';
-import { BLOCK_DIAGRAM_EXAMPLE, CROSS_EXAMPLE, LOGIC_EXAMPLE, OPAMP_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, TRANSISTOR_EXAMPLE, X_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
+import { BLOCK_DIAGRAM_EXAMPLE, CROSS_EXAMPLE, LOGIC_EXAMPLE, OPAMP_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, TWO_PATHS_EXAMPLE, TRANSISTOR_EXAMPLE, X_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
 import { markedBlock, textFingerprint, withoutFence } from '../src/core/ai-exchange.js';
 import { notesFingerprint } from '../src/core/notes-prompt.js';
 
@@ -316,7 +317,7 @@ test('the prompt has only the commands that draw, and the commands of a subject 
   assert.ok(heads('Make a full adder from its truth table.').includes('synthesize'));
   // The prompt of an empty design stays short: the user pays for each token.
   assert.ok(circuitPrompt(new Circuit(), { request: 'Draw an OTA.' }).length < 25000);
-  for (const request of ['Draw a 3-bit counter.', 'Draw a full adder.', 'Draw a block diagram of a receiver.']) assert.ok(circuitPrompt(new Circuit(), { request }).length < 18500, request);
+  for (const request of ['Draw a 3-bit counter.', 'Draw a full adder.', 'Draw a block diagram of a receiver.']) assert.ok(circuitPrompt(new Circuit(), { request }).length < 20200, request);
 });
 
 test('the prompt has the rules of the kinds of drawing that the request or the drawing has, and all of them if none is named', () => {
@@ -393,4 +394,15 @@ test('a refused answer also gets the hints, and a port without room gets a secon
   assert.equal(answer.ok, false);
   assert.match(answer.error, /no room for a port.*before the `connect` commands/);
   assert.match(answer.problems.join('\n'), /M1 and M2 are almost on one row/);
+});
+
+test('the example of two paths draws clean, with the shared blocks halfway between the rows', () => {
+  assert.ok(circuitPrompt(new Circuit(), { request: 'Draw a block diagram of a receiver.' }).includes(TWO_PATHS_EXAMPLE));
+  const circuit = new Circuit();
+  run(circuit, ...TWO_PATHS_EXAMPLE.split('\n'));
+  assert.deepEqual(evaluate(circuit).issues, []);
+  assert.deepEqual(drawingHints(circuit), []);
+  const y = (ref) => circuit.getComponent(ref).transform.y;
+  for (const ref of ['S1', 'D1']) assert.equal(y(ref) * 2, y('A1') + y('B1'));
+  assert.equal(y('C1') + y('C2'), y('A1') + y('B1'));
 });

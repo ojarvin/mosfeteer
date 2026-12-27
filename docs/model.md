@@ -19,7 +19,8 @@ encode them exactly.
   branch after that pin; `--row` and `--column` take a part's line, or the
   middle of two. It sets the place one time: the part does not follow later.
   `connect` takes the name of a block for its pin that makes the wire straight
-  (`facingPins`).
+  (`facingWires`): a source with inputs on two
+  sides of it gets a wire on each side.
 - The CLI must omit mirror flags unless the user explicitly supplied them, so
   symbol defaults (notably PMOS source-up and outward-facing output ports)
   remain effective.

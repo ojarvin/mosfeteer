@@ -47,7 +47,7 @@ import { swapCandidates, swapComponentType } from './swap.js';
 import { PIN_RAIL_TYPES, addPinRail } from './pin-rails.js';
 import { PIN_PORT_SIDES, PIN_PORT_TYPES, addPinPort } from './pin-ports.js';
 import { fixAllIssues, tidySelection } from './tidy.js';
-import { LOGIC_GAP, PLACE_FLAGS, PLACE_GAP, TAP_DISTANCE, facingPins, relativePlace } from './relative-place.js';
+import { LOGIC_GAP, PLACE_FLAGS, PLACE_GAP, TAP_DISTANCE, facingWires, relativePlace } from './relative-place.js';
 import { applyArrangement, arrangementCandidates } from './arrange.js';
 import { builtInDrawings, cellPatterns } from './arrange-builtins.js';
 import { arrangeFigures, figureBounds, listFigures, plotKey } from './figures.js';
@@ -1567,14 +1567,18 @@ function dispatch(circuit, cmd, pos, flags, io) {
   }
   if (cmd === 'connect' || cmd === 'wire') {
     if (pos.length < 2) throw new Error('usage: connect REF.TERM REF.TERM [...] | connect REF.TERM --at X Y [--via X,Y;...]');
-    pos = facingPins(circuit, pos);
-    const explanation = flags.explain ? routeExplanation(circuit, pos.slice(0, 2)) : null;
-    const directions = pos.slice(1).map((ref) => wireDirection(circuit, pos[0], ref));
-    const net = connectPins(circuit, pos.map((ref) => circuit.resolveTerm(ref)));
-    for (const direct of directions) direct();
+    const wires = facingWires(circuit, pos, { single: !!(flags.name || flags.explain) });
+    const explanation = flags.explain ? routeExplanation(circuit, wires[0].slice(0, 2)) : null;
+    const nets = wires.map((refs) => {
+      const directions = refs.slice(1).map((ref) => wireDirection(circuit, refs[0], ref));
+      const net = connectPins(circuit, refs.map((ref) => circuit.resolveTerm(ref)));
+      for (const direct of directions) direct();
+      return net;
+    });
+    const [net] = nets;
     if (flags.name && flags.name[0]) circuit.renameNet(net, flags.name[0]);
-    const terms = net.terminals.map((t) => termInfo(circuit, t.comp, t.term));
-    return result(`net ${net.id}${net.name ? ` "${net.name}"` : ''}: ${terms.join('  ')}; len=${net.length()}${explanation ? `; ${explanation.reason}` : ''}`, { netId: net.id, name: net.name, terminals: net.terminals.map((t) => ({ ...t })), length: net.length(), ...(explanation ? { explanation } : {}) }, true);
+    const text = nets.map((each) => `net ${each.id}${each.name ? ` "${each.name}"` : ''}: ${each.terminals.map((t) => termInfo(circuit, t.comp, t.term)).join('  ')}; len=${each.length()}`).join('\n');
+    return result(`${text}${explanation ? `; ${explanation.reason}` : ''}`, { netId: net.id, name: net.name, terminals: net.terminals.map((t) => ({ ...t })), length: net.length(), ...(explanation ? { explanation } : {}) }, true);
   }
   if (cmd === 'cross') {
     if (pos.length !== 4) throw new Error('usage: cross A1 A2 B1 B2');

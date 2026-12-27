@@ -21392,6 +21392,9 @@ const BESIDE = `### Places
 
 - Put the first part at 0 0, and each other part beside a part that is there: --right-of, --left-of, --above, or --below. The editor calculates the place. The gaps between the parts are then equal, and a straight wire joins the two parts.
 - The gap is ${PLACE_GAP} cells, and ${LOGIC_GAP} cells between logic parts. Give a larger --gap only where many wires go between two parts, or where a port has no room. Do not calculate an x or a y.
+- Two equal paths, for example I and Q, or up and down, are two rows with the same columns. The second row is the mirror image of the first: give a part --mirrorY if its lower pin must point to the middle.
+- The parts that the two paths share are between the two rows, and never below them. For parts in one column, add them from top to bottom with --below: the part of the first path, the shared parts, and then the part of the second path. For a shared part before or after the two paths A and B, use --row A,B, and add B with --gap 10. If its output goes back to the left, give it --mirrorX: it then points to the left.
+- Connect one output to all its inputs in one command: connect A B C. The branches are then equal. Two outputs never go into one wire: write one connect command for each output.
 - Give each part its final name in its \`add\` command, for example \`add input V_{IN}\`. Do not use \`rename\` for a new part.`;
 const PLAN = `### Plan
 
@@ -21511,6 +21514,22 @@ const BLOCK_DIAGRAMS = `Use this for a signal-flow diagram, for example a filter
 - Connect all pins of a net in one command, with the output first: connect H1.out C2.in A1.in.
 - An example of the commands and the places. Draw the paths of the request, and not the paths of this example:
 ${BLOCK_DIAGRAM_EXAMPLE}`;
+const TWO_PATHS_EXAMPLE = `add block A1 --at 0 0 --size 240 160 --value "Filter A"
+add block C1 --below A1 --size 240 80 --value Clock
+add block C2 --below C1 --size 240 80 --value Delay
+add block B1 --below C2 --size 240 160 --value "Filter B"
+add block A2 --right-of A1 --size 240 160 --value "Driver A"
+add block B2 --right-of B1 --size 240 160 --value "Driver B"
+add block S1 --left-of A1 --gap 6 --row A1,B1 --size 240 160 --value Source
+add block D1 --right-of A2 --row A2,B2 --size 240 160 --value Load
+connect S1 A1 B1
+connect C1 A1
+connect C1 C2
+connect C2 B1
+connect A1 A2
+connect B1 B2
+connect A2 D1.top
+connect B2 D1.bottom`;
 const SYSTEM_DIAGRAM_EXAMPLE = `add block B1 --at 0 0 --size 240 160 --value Sensor
 add block B2 --right-of B1 --size 240 160 --value "Analog\\nfront end"
 add block B3 --right-of B2 --size 160 160 --value ADC
@@ -21532,7 +21551,9 @@ const SYSTEM_DIAGRAMS = `Use this for a diagram of a system, for example a radio
 - Connect blocks by their names, with the source first: connect B1 B2. The editor finds the pins and puts an arrowhead into B2. Two signals between the same blocks are two connect commands. To select a pin, use B1.left, B1.right, B1.top, or B1.bottom.
 - For a connection that goes in the two directions, add the second arrowhead: arrow B1.right. Supply lines have no arrowheads: remove them after the wires.
 - An example:
-${SYSTEM_DIAGRAM_EXAMPLE}`;
+${SYSTEM_DIAGRAM_EXAMPLE}
+- An example of two equal paths, with the shared blocks between the two rows:
+${TWO_PATHS_EXAMPLE}`;
 const LOGIC = `- If the circuit has only gates (no flip-flop) and ${WIRED_INPUTS} inputs or fewer, do not place the gates. One command draws them from the truth table: synthesize logic A B C S=01101001 CO=00010111. The rows count up in binary, and the first input is the most significant. Calculate each output for each row before you write its values.
 - Signals go from left to right. Put each gate in the column after its last input: gates that read only inputs or flip-flops are in the first column. A flip-flop is a column of its own.
 - Put each gate --right-of the gate that drives it, and use --pin to line up the input that it drives: add nand2_gate U2 --right-of U1 --pin a. The wire is then straight. Put more gates of one column --below the first one, and use --column if a wide part is above.
@@ -21689,6 +21710,7 @@ __exports.X_EXAMPLE = X_EXAMPLE;
 __exports.CROSS_EXAMPLE = CROSS_EXAMPLE;
 __exports.LOGIC_EXAMPLE = LOGIC_EXAMPLE;
 __exports.BLOCK_DIAGRAM_EXAMPLE = BLOCK_DIAGRAM_EXAMPLE;
+__exports.TWO_PATHS_EXAMPLE = TWO_PATHS_EXAMPLE;
 __exports.SYSTEM_DIAGRAM_EXAMPLE = SYSTEM_DIAGRAM_EXAMPLE;
 };
 
@@ -21747,7 +21769,7 @@ let swapCandidates, swapComponentType; __bind(() => { ({ swapCandidates, swapCom
 let PIN_RAIL_TYPES, addPinRail; __bind(() => { ({ PIN_RAIL_TYPES, addPinRail } = __require("src/core/pin-rails.js")); });
 let PIN_PORT_SIDES, PIN_PORT_TYPES, addPinPort; __bind(() => { ({ PIN_PORT_SIDES, PIN_PORT_TYPES, addPinPort } = __require("src/core/pin-ports.js")); });
 let fixAllIssues, tidySelection; __bind(() => { ({ fixAllIssues, tidySelection } = __require("src/core/tidy.js")); });
-let LOGIC_GAP, PLACE_FLAGS, PLACE_GAP, TAP_DISTANCE, facingPins, relativePlace; __bind(() => { ({ LOGIC_GAP, PLACE_FLAGS, PLACE_GAP, TAP_DISTANCE, facingPins, relativePlace } = __require("src/core/relative-place.js")); });
+let LOGIC_GAP, PLACE_FLAGS, PLACE_GAP, TAP_DISTANCE, facingWires, relativePlace; __bind(() => { ({ LOGIC_GAP, PLACE_FLAGS, PLACE_GAP, TAP_DISTANCE, facingWires, relativePlace } = __require("src/core/relative-place.js")); });
 let applyArrangement, arrangementCandidates; __bind(() => { ({ applyArrangement, arrangementCandidates } = __require("src/core/arrange.js")); });
 let builtInDrawings, cellPatterns; __bind(() => { ({ builtInDrawings, cellPatterns } = __require("src/core/arrange-builtins.js")); });
 let arrangeFigures, figureBounds, listFigures, plotKey; __bind(() => { ({ arrangeFigures, figureBounds, listFigures, plotKey } = __require("src/core/figures.js")); });
@@ -23138,14 +23160,18 @@ return result(`net ${net.id}${net.name ? ` "${net.name}"` : ''}: ${terms.join(' 
 }
 if (cmd === 'connect' || cmd === 'wire') {
 if (pos.length < 2) throw new Error('usage: connect REF.TERM REF.TERM [...] | connect REF.TERM --at X Y [--via X,Y;...]');
-pos = facingPins(circuit, pos);
-const explanation = flags.explain ? routeExplanation(circuit, pos.slice(0, 2)) : null;
-const directions = pos.slice(1).map((ref) => wireDirection(circuit, pos[0], ref));
-const net = connectPins(circuit, pos.map((ref) => circuit.resolveTerm(ref)));
+const wires = facingWires(circuit, pos, { single: !!(flags.name || flags.explain) });
+const explanation = flags.explain ? routeExplanation(circuit, wires[0].slice(0, 2)) : null;
+const nets = wires.map((refs) => {
+const directions = refs.slice(1).map((ref) => wireDirection(circuit, refs[0], ref));
+const net = connectPins(circuit, refs.map((ref) => circuit.resolveTerm(ref)));
 for (const direct of directions) direct();
+return net;
+});
+const [net] = nets;
 if (flags.name && flags.name[0]) circuit.renameNet(net, flags.name[0]);
-const terms = net.terminals.map((t) => termInfo(circuit, t.comp, t.term));
-return result(`net ${net.id}${net.name ? ` "${net.name}"` : ''}: ${terms.join('  ')}; len=${net.length()}${explanation ? `; ${explanation.reason}` : ''}`, { netId: net.id, name: net.name, terminals: net.terminals.map((t) => ({ ...t })), length: net.length(), ...(explanation ? { explanation } : {}) }, true);
+const text = nets.map((each) => `net ${each.id}${each.name ? ` "${each.name}"` : ''}: ${each.terminals.map((t) => termInfo(circuit, t.comp, t.term)).join('  ')}; len=${each.length()}`).join('\n');
+return result(`${text}${explanation ? `; ${explanation.reason}` : ''}`, { netId: net.id, name: net.name, terminals: net.terminals.map((t) => ({ ...t })), length: net.length(), ...(explanation ? { explanation } : {}) }, true);
 }
 if (cmd === 'cross') {
 if (pos.length !== 4) throw new Error('usage: cross A1 A2 B1 B2');
@@ -39675,7 +39701,7 @@ __exports.RAIL_NAMES = RAIL_NAMES;
 
 __modules["src/core/relative-place.js"] = function (__require, __exports) {
 __exports.relativePlace = relativePlace;
-__exports.facingPins = facingPins;
+__exports.facingWires = facingWires;
 let ceilGrid, floorGrid, GRID, snap; __bind(() => { ({ ceilGrid, floorGrid, GRID, snap } = __require("src/core/grid.js")); });
 const PLACE_GAP = 4;
 const LOGIC_GAP = 6;
@@ -39771,9 +39797,9 @@ const side = SIDE_NAMES[axis][+(other.center[axis] > end.center[axis])];
 const offset = line === null ? 0 : line - end.center[across];
 return `${end.ref}.${side}${offset ? `${offset > 0 ? '+' : '-'}${Math.abs(offset)}` : ''}`;
 }
-function facingPins(circuit, refs) {
+function facingWires(circuit, refs, { single = false } = {}) {
 const bare = (ref) => circuit.components.get(ref)?.type === 'block';
-if (!refs.some(bare)) return refs;
+if (!refs.some(bare)) return [refs];
 const taken = (ref) => !ref.includes('.') || !!circuit.netOfTerminal(circuit.resolveTerm(ref));
 const pair = (a, b) => {
 const apart = (axis) => a[axis][1] <= b[axis][0] || b[axis][1] <= a[axis][0];
@@ -39786,14 +39812,39 @@ const middle = snap(Math.min(Math.max(small.center[across], from), to));
 const lines = [middle];
 for (const start of [TAP_DISTANCE, GRID]) for (let step = start; step <= to - from; step += TAP_DISTANCE) lines.push(middle - step, middle + step);
 const pins = lines.filter((line) => line >= from && line <= to).map((line) => [sidePin(a, b, axis, line), sidePin(b, a, axis, line)]);
-return pins.find((ends) => !ends.some((ref, i) => [a, b][i].block && taken(ref))) ?? pins[0];
+const straight = pins.find((ends) => !ends.some((ref, i) => [a, b][i].block && taken(ref)));
+if (straight) return straight;
 }
 const axis = apart('x') ? 'x' : 'y';
-return [sidePin(a, b, axis, null), sidePin(b, a, axis, null)];
+const other = axis === 'x' ? 'y' : 'x';
+const near = ([i, j]) => (i === axis && j === axis) || apart(other);
+const all = [[axis, axis], [axis, other], [other, axis], [other, other]];
+const rank = (pair) => 2 * !near(pair) + (pair[1] === 'x' && b.center.x < a.center.x);
+const sides = all.sort((one, two) => rank(one) - rank(two));
+const lines = (end, along) => {
+const across = along === 'x' ? 'y' : 'x';
+const [from, to] = end.pins[across];
+const middle = snap(end.center[across]);
+const found = [middle];
+if (end.block) for (let step = GRID; step <= to - from; step += GRID) found.push(middle - step, middle + step);
+return found.filter((line) => !end.block || (line >= from && line <= to));
+};
+const free = (end, to, along, middle) => (middle ? [null] : lines(end, along)).map((line) => sidePin(end, to, along, line)).find((ref) => !end.block || !taken(ref));
+for (const middle of [true, false]) for (const [i, j] of sides) {
+const ends = [free(a, b, i, middle), free(b, a, j, middle)];
+if (ends.every(Boolean)) return ends;
+}
+throw new Error(`${a.ref} and ${b.ref} have no free pins that face each other. Give the block a larger size, or name its pin: ${b.block ? b.ref : a.ref}.top`);
 };
 const [first, ...rest] = refs.map((ref) => endOf(circuit, ref));
 const ends = rest.map((end) => pair(first, end));
-return [ends[0][0], ...ends.map(([, pin]) => pin)];
+const wires = new Map();
+for (const [from, to] of ends) {
+const side = single || !first.block ? '' : from.match(/\.(?:left|right|top|bottom)/)[0];
+if (!wires.has(side)) wires.set(side, [from]);
+wires.get(side).push(to);
+}
+return [...wires.values()];
 }
 __exports.PLACE_GAP = PLACE_GAP;
 __exports.LOGIC_GAP = LOGIC_GAP;

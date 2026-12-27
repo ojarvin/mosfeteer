@@ -137,11 +137,13 @@ function sidePin(end, other, axis, line) {
 /**
  * The refs of a connection with each name of a block (`B1`) as a pin of it
  * (`B1.right+40`): the one that makes the wire to the first other end
- * straight, on a line that no other wire uses.
+ * straight, on a line that no other wire uses. The answer is a list of wires:
+ * a source block with inputs on two sides of it has one wire on each side,
+ * and not one that goes around it. `single` keeps one wire.
  */
-export function facingPins(circuit, refs) {
+export function facingWires(circuit, refs, { single = false } = {}) {
   const bare = (ref) => circuit.components.get(ref)?.type === 'block';
-  if (!refs.some(bare)) return refs;
+  if (!refs.some(bare)) return [refs];
   const taken = (ref) => !ref.includes('.') || !!circuit.netOfTerminal(circuit.resolveTerm(ref));
   const pair = (a, b) => {
     const apart = (axis) => a[axis][1] <= b[axis][0] || b[axis][1] <= a[axis][0];
@@ -156,12 +158,42 @@ export function facingPins(circuit, refs) {
       // Two cells apart if there is room, and one cell on a small block.
       for (const start of [TAP_DISTANCE, GRID]) for (let step = start; step <= to - from; step += TAP_DISTANCE) lines.push(middle - step, middle + step);
       const pins = lines.filter((line) => line >= from && line <= to).map((line) => [sidePin(a, b, axis, line), sidePin(b, a, axis, line)]);
-      return pins.find((ends) => !ends.some((ref, i) => [a, b][i].block && taken(ref))) ?? pins[0];
+      const straight = pins.find((ends) => !ends.some((ref, i) => [a, b][i].block && taken(ref)));
+      if (straight) return straight;
     }
+    // No straight wire. A pin that has a wire is not used again: that joins
+    // the two signals. So try the sides that face each other, the wire with
+    // one bend, and then the other pins of the sides.
     const axis = apart('x') ? 'x' : 'y';
-    return [sidePin(a, b, axis, null), sidePin(b, a, axis, null)];
+    const other = axis === 'x' ? 'y' : 'x';
+    const near = ([i, j]) => (i === axis && j === axis) || apart(other);
+    const all = [[axis, axis], [axis, other], [other, axis], [other, other]];
+    // The right side of a block has its output: an input is there only if no
+    // other side is free.
+    const rank = (pair) => 2 * !near(pair) + (pair[1] === 'x' && b.center.x < a.center.x);
+    const sides = all.sort((one, two) => rank(one) - rank(two));
+    const lines = (end, along) => {
+      const across = along === 'x' ? 'y' : 'x';
+      const [from, to] = end.pins[across];
+      const middle = snap(end.center[across]);
+      const found = [middle];
+      if (end.block) for (let step = GRID; step <= to - from; step += GRID) found.push(middle - step, middle + step);
+      return found.filter((line) => !end.block || (line >= from && line <= to));
+    };
+    const free = (end, to, along, middle) => (middle ? [null] : lines(end, along)).map((line) => sidePin(end, to, along, line)).find((ref) => !end.block || !taken(ref));
+    for (const middle of [true, false]) for (const [i, j] of sides) {
+      const ends = [free(a, b, i, middle), free(b, a, j, middle)];
+      if (ends.every(Boolean)) return ends;
+    }
+    throw new Error(`${a.ref} and ${b.ref} have no free pins that face each other. Give the block a larger size, or name its pin: ${b.block ? b.ref : a.ref}.top`);
   };
   const [first, ...rest] = refs.map((ref) => endOf(circuit, ref));
   const ends = rest.map((end) => pair(first, end));
-  return [ends[0][0], ...ends.map(([, pin]) => pin)];
+  const wires = new Map();
+  for (const [from, to] of ends) {
+    const side = single || !first.block ? '' : from.match(/\.(?:left|right|top|bottom)/)[0];
+    if (!wires.has(side)) wires.set(side, [from]);
+    wires.get(side).push(to);
+  }
+  return [...wires.values()];
 }
