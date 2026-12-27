@@ -131,31 +131,72 @@ function textLines(circuit) {
     });
 }
 
-/** Two pins of one column with a trunk, and a wire that joins it, as the
- *  prompt shows them. */
-export const TRUNK_EXAMPLE = `connect A.p B.p
-connect C.q --at 160 160 --via 0,160`;
+/** A complete transistor circuit, as the prompt shows it. */
+export const TRANSISTOR_EXAMPLE = `# columns: -720 bias | -240 left half | 0 tail | 240 right half | 480 compensation | 720 second stage
+# rows: 0 loads and second stage | 120 drain wires | 320 input pair and reference | 640 current sources
+add pmos M3 --at -240 0 --mirrorX
+add pmos M4 --at 240 0
+add pmos M6 --at 720 0
+add current_source I_{BIAS} --at -720 320
+add nmos M1 --at -240 320
+add nmos M2 --at 240 320 --mirrorX
+add nmos M8 --at -720 640 --mirrorX
+add nmos M5 --at 0 640
+add nmos M7 --at 720 640
+add capacitor C_{C} --at 480 120
+add supply VDD1 --at -720 -120
+rail M3.s supply
+rail M4.s supply
+rail M6.s supply
+rail M8.s ground
+rail M5.s ground
+rail M7.s ground
+connect VDD1.p IBIAS.a
+connect M3.d M3.g M4.g M1.d
+connect M2.d M4.d M6.g CC.a
+connect M6.d M7.d CC.b
+connect M1.s M2.s M5.d
+connect IBIAS.b M8.d M8.g M5.g M7.g
+port M1.g input V_{INP}
+port M2.g input V_{INN}
+port M6.d output V_{OUT}`;
+
+/** A complete op-amp circuit, as the prompt shows it. */
+export const OPAMP_EXAMPLE = `# columns: 0 R1 | 160 C1 | 320 R2 | 760 op-amp and C2
+# rows: -120 feedback | 0 main path | 40 output of the op-amp | 200 branch to ground
+add resistor R1 --at 0 0
+add resistor R2 --at 320 0
+add capacitor C1 --at 160 200 --rot 90
+add opamp A1 --at 760 40 --mirrorY
+add capacitor C2 --at 760 -120
+rail C1.b ground
+rail A1.ip ground
+connect R1.b R2.a C1.a
+connect R2.b A1.im C2.a
+connect A1.o C2.b
+port R1.a input V_{IN}
+port A1.o output V_{OUT}`;
 
 /** A pair with crossed gates, as the prompt shows it. */
 export const X_EXAMPLE = `add resistor R1 --at -240 0 --rot 90 --mirrorX
 add resistor R2 --at 240 0 --rot 90
 add nmos M1 --at -240 320 --mirrorX
 add nmos M2 --at 240 320
-add output V_{OUTN} --at -320 160 --mirrorX
-add output V_{OUTP} --at 320 160
-connect R1.b M1.d VOUTN.p --name V_{OUTN}
-connect R2.b M2.d VOUTP.p --name V_{OUTP}
-cross M1.g M2.d M2.g M1.d`;
+connect R1.b M1.d
+connect R2.b M2.d
+cross M1.g M2.d M2.g M1.d
+port M1.d output V_{OUTN} --side left
+port M2.d output V_{OUTP}`;
 
 /** Two pairs of devices with crossed gates, as the prompt shows them. */
 export const CROSS_EXAMPLE = `add pmos M5 --at -240 0 --mirrorX
 add pmos M6 --at 240 0
 add nmos M3 --at -240 320 --mirrorX
 add nmos M4 --at 240 320
-add output V_{OUTN} --at -400 160 --mirrorX
-add output V_{OUTP} --at 400 160
-connect M5.d M3.d VOUTN.p --name V_{OUTN}
-connect M6.d M4.d VOUTP.p --name V_{OUTP}
+connect M5.d M3.d
+connect M6.d M4.d
+port M5.d output V_{OUTN} --side left
+port M6.d output V_{OUTP}
 connect M5.g M3.g
 connect M6.g M4.g
 connect M5.g --at 240 200 --via -80,0;-80,200
@@ -170,68 +211,83 @@ const DRAWING = `### Grid
 ### Columns and rows
 
 - Plan all places before you write the first command. Write a list of columns (x) and a list of rows (y) as comments at the top of the script. Then give each part one column and one row from the lists. Do not use an x or a y that is not in a list. In a drawing that has parts, use its columns and rows.
-- In a transistor circuit, a column is one line of drains and sources, and a row is one line of devices. Stacked devices are in one column, so that a straight wire connects them. PMOS devices are on the upper rows, and NMOS devices are on the lower rows.
-- Parts with the same function share a line: the loads are one row, the input devices are one row, and the ports of one side are one column. A part in a branch uses the column of a part in the main row.
-- Signals go from left to right: inputs at the left, outputs at the right. The bias circuit is at the left of the signal path, on the same rows. Include it, with one reference current I_{BIAS}, unless the request gives the bias voltages.
-- Keep at least 3 cells (${3 * GRID} units) between bodies side by side: each part shows its name beside its body. The two columns of a pair are ${12 * GRID} units apart, for example x ${-6 * GRID} and ${6 * GRID}.
-- All rows are at equal distances. Find the two rows that need the most room, and use their distance for all rows, also for the tail, the current sources, and the resistors:
+- In a transistor circuit, a column is one line of drains and sources, and a row is one line of devices. Stacked devices are in one column, so that a straight wire connects them. The PMOS and the NMOS device that drive one output are in one column.
+- All PMOS devices with their source on the supply are side by side on the top row. All NMOS devices with their source on ground are side by side on the bottom row. If the top row is full, add columns at the outside, and not a second row.
+- Parts with the same function are side by side on one row: the loads, the input devices, and all devices that switch, for example the four upper devices of a mixer. Devices with their sources on one net are on one row. A part in a branch uses the column of a part in the main row: a load or a divider is in the column of the device that drives it.
+- Signals go from left to right. The bias circuit is at the left of the signal path, on the same rows. If the circuit has a gate with a bias voltage, include the bias circuit with one reference current I_{BIAS}, unless the request gives the bias voltages. A gate with a clock needs no bias.
+- The columns of transistors are ${12 * GRID} units apart, for example x ${-18 * GRID}, ${-6 * GRID}, ${6 * GRID}, and ${18 * GRID}. This is the room for names, ports, and short wires. A reference current is in such a column too. Only a part that two halves share is between two columns, on the center line.
+- Two-pin parts in a horizontal row have their centers ${8 * GRID} units apart. A branch from the wire between two of them is at the middle, ${4 * GRID} units from each center. Parts in series, also a resistor and a capacitor, are on one row, or in one column. A part from a row to ground is vertical, --rot 90, ${5 * GRID} units below the row, with its own ground from rail.
+- All rows are at equal distances. Find the two rows that need the most room, and use their distance for all rows, also for the tail, the current sources, and the resistors. Never put a part directly on the pin of a different part:
   - ${6 * GRID} units: nothing joins the wires between the rows.
   - ${8 * GRID} units: a wire or a port joins a wire between two rows. Most circuits need this distance.
   - ${9 * GRID} units: the wires of two different nets leave to the side between the same two rows, or a wire crosses between the gates of a pair, above its bias port.
 
 ### Symmetry
 
-- Draw a differential circuit as two mirror images about a center line, with the shared tail on that line. If a part, a port, or a junction is at (-x,y), its partner is at (x,y). Write the commands of the two halves in pairs.
+- Draw a differential circuit as two mirror images about a center line, with the shared tail on that line. If a part is at (-x,y), its partner is at (x,y). Write the commands of the two halves in pairs.
 - Mirror all matched parts, also resistors, inductors, capacitors, and current sources: one of the two has --mirrorX. Of two vertical resistors, the left one has it, and the names are on the outside. A horizontal part with --mirrorX has its pins a and b exchanged. When one half is above the other half, the parts of the lower half have --mirrorY.
-- When two nets change sides, for example from the gates of a pair to the opposite drains, use cross. It draws an X on the center line. First connect each drain with its own column and its port. Then give a pin of net A, the pin that it goes to at the other side, and the mirror images of these two pins for net B:
+- When two nets change sides, for example from the gates of a pair to the opposite drains, use cross. It draws an X on the center line. First connect each drain with its own column. Then give a pin of net A, the pin that it goes to at the other side, and the mirror images of these two pins for net B:
 ${X_EXAMPLE}
-  The X joins the columns on the middle row between the devices. An X between the drains of one row, for example in a mixer, joins them one cell below the upper parts. Put the output ports on that row.
-- When each side has two gates on one net (a latch of two inverters), use connect, with the two crossing wires one cell above and one cell below the middle row:
+  The X joins the columns on the middle row between the devices. An X between the drains of one row, for example in a mixer, joins them one cell below the upper parts.
+- When each side has two gates on one net (a latch of two inverters), do not use cross. Use connect, with the two crossing wires one cell above and one cell below the middle row:
 ${CROSS_EXAMPLE}
 
 ### Gates
 
 - Two devices with one gate net are side by side with their gates facing each other: the left one has --mirrorX. This includes mirrors, loads, and cascodes. Only the two input devices of a differential pair have their gates to the outside: the right one has --mirrorX.
-- Three or more devices with one gate net are on one row, with the diode-connected device. Connect all their gates in one command: connect M1.g M2.g M3.g. The editor draws one straight wire through the devices. Only the first device has --mirrorX.
+- Three or more devices with one gate net are on one row, with the diode-connected device. Connect all their gates in one command: connect M1.g M2.g M3.g. The editor draws one straight wire through the devices. Only the first device has --mirrorX, and no device has it if an op-amp at the left drives the gates.
 - For a diode connection, put the drain and the gate in the command of the net: connect M3.d M3.g M4.g M1.d. Do not draw it with --at.
 - When the wire from a drain goes down to the gates of the pair below it (a cascode mirror), put it on the center line between the gates: connect M3.d --at 240 640 --via 0,200;240,200.
 
 ### Supplies and grounds
 
-- Supplies are at the top on one line, and grounds are at the bottom on one line. Each line is one cell from the outermost pin that needs it. Each pin has its own symbol. Do not connect the symbols, and do not label them.
+- Supplies are at the top on one line, and grounds are at the bottom on one line. Each line is one cell from the outermost pin that needs it. Never share a symbol: two pins that go to ground have two ground symbols. Do not label them.
 - For the pins that set a line, use rail: rail M1.s supply, rail M2.s ground. It adds the symbol one cell from the pin, with the wire. Use it before you connect another wire to that pin.
 - For a pin that is farther from the line, put the symbol on the line, directly above or below the pin: add supply VDD1 --at X Y, then connect VDD1.p to the pin. If a part is in the way, use rail.
 
 ### Ports
 
-- A port is one cell from its pin, on the same row: the pin of an input is ${GRID} units to the left of the gate. A port on the wire between two stacked devices is two cells to the side. A port at the end of a wire is on the row of that wire.
-- An input at the right side and an output at the left side have --mirrorX. A port on a pin that points up or down continues in that direction: an output above a drain has --rot 270, and an output below a drain has --rot 90.
-- A bias port for two gates that face each other is one cell above the middle of the wire between them: with the gates on y 320, add input V_{B} --at X 280 --rot 90.
-- For a clock or a bias that goes to devices far apart, put one port at one device, and give each other pin a short wire with the same name: add input CLK --at X Y, connect CLK.p M7.g --name CLK, stub S1.g S2.g --name CLK. Nets with the same name are connected.
+- Do not calculate the place of a port. Use port, after all connect commands: port M1.g input V_{INP}, port M2.d output V_{OUT}. The editor finds the place on the pin or on the wire of its net, and draws the port, its name, and its wire. In a differential circuit, the output at the left has --side left.
+- For a clock or a bias that goes to devices far apart, put one port at one device, and give each other pin a short wire with the same name: port M7.g input CLK, stub S1.g S2.g --name CLK. Nets with the same name are connected.
 
 ### Wires
 
-- Connect all pins of a net in one command: connect M1.s M2.s M5.d. The editor finds the wires, the junctions, and the dots. Never add a solder part.
-- A wire leaves a column to the side one cell from the drain pin. Put the port and the parts of that net on this row. When two nets leave between the same two rows, one is one cell below the upper drains, and the other is one cell above the lower drains.
-- Use --at and --via only for a wire that must go around parts, for example a feedback wire: connect REF.TERM --at X Y --via X,Y;X,Y. X Y must be a pin, or a point on a wire that you know. A wire that ends beside a wire is not connected.
-- The first point of --via is at least one cell from the pin, in the direction that the pin points. If it is not, the wire gets a step.
+- Connect all pins of a net in one command: connect M1.s M2.s M5.d. This is also correct for a net with many pins and for the feedback of an op-amp. The editor finds the wires, the junctions, and the dots. Never add a solder part.
+- A part that connects two columns, for example a capacitor or a resistor and a capacitor between two stages, or a gate symbol after a stage, is on the row where the wires leave the columns: one cell from the drain pins. With rows at y 0 and ${8 * GRID}, this is y ${3 * GRID}, and not y ${2 * GRID}, the row of the pins. If it goes to a gate on the bottom row, it is one cell above the drain pins of that row, y ${5 * GRID}. Two parts in series are both on that row, in columns that are ${20 * GRID} units apart: with the columns at x 240 and 1040, the parts are at x 480 and 800.
+- Use --at and --via only in the two examples above that have them, or when the editor refuses a net: connect REF.TERM --at X Y --via X,Y;X,Y. X Y must be a pin, or a point on a wire that you know. The first point of --via is at least one cell from the pin, in the direction that the pin points.
 - Wires are horizontal and vertical, with two bends at most. Only a feedback wire around the circuit has more. Two parallel wires of different nets are at least two cells apart. If a wire needs more bends, move a part.
-- When pins on one column point in the same direction, connect them first. The editor draws a straight trunk one cell outside the pins. Then join the other wire at the middle of the trunk. For example, A.p is at (200,0), B.p is at (200,320), and the two pins point left. C.q is at (0,80) and points down. The trunk is at x 160:
-${TRUNK_EXAMPLE}
 - A signal from one stage to the next stays on one row, with a straight wire.
 
 ### Op-amps and feedback
 
-- An op-amp that controls transistors is at the left of them, two cells from the first gate, with its output on the row of the gates.
+- An op-amp that controls transistors is at the left of them, on the same row: its y is the y of the transistors, and its x is ${12 * GRID} units from the first column. These transistors have their gates to the op-amp, without --mirrorX.
+- The path from the input to an op-amp is one horizontal row. All parts in series are on that row and horizontal: resistors, switches, and also capacitors. That row is ${GRID} units from the center of the op-amp, on the line of the input pin that it goes to.
 - The input with the feedback is on the side where the feedback wire goes. If that wire goes above the op-amp, add the op-amp with --mirrorY: im is then above ip.
-- Feedback paths are at equal distances: the nearest wire or part is 3 cells from the row of the input, and each next path is 3 cells farther out.
+- Feedback paths are at equal distances: the nearest wire or part is 3 cells from the row of the input, and each next path is 3 cells farther out. Two op-amps in one column are ${16 * GRID} units apart in y, with the feedback of the upper one above it and that of the lower one below it.
 
 ### Names, sizes, and values
 
-- Name each signal net with connect --name, and each port when you add it: add input V_{INP} --at X Y. A name with markup is a label: V_{OUT}. The commands use its letters and digits only: VOUT.
-- Matched devices have one unit size, and the multiplier sets the ratio: size M3 2u/1u x4. If the request gives sizes, hide them and show a table: size M1,M2 10u/1u hide, then partstable.
+- Write all names with markup, V_{OUT} and not VOUT: the drawing shows the subscript. In the commands after that, use the letters and digits only: a part I_{BIAS} has the pin IBIAS.a. Name an internal net with connect --name only if the request names it.
+- Give sizes and values only if the request has them. Matched devices have one unit size, and the multiplier sets the ratio. Hide the sizes and show a table: size M1,M2 10u/1u x4 hide, then partstable.
 - Show the clock phase of a switch as its value, in math: add switch_open S1 --at X Y --value $\\varphi_1$. Use $\\varphi_1$ and $\\varphi_2$ for two phases, with \\varphi and not \\phi.
-- No label, wire, or part is on top of another.`;
+- No label, wire, or part is on top of another.
+
+### Check the script before you answer
+
+1. Two transistors on one row are ${12 * GRID} units apart in x, or ${6 * GRID} units when one is on the center line. An op-amp is ${12 * GRID} units from the next transistor. Two horizontal two-pin parts on one row are ${8 * GRID} units apart in x, and a vertical part is ${4 * GRID} units from each.
+2. Two parts in one column are ${8 * GRID} units apart in y.
+3. The room at the side of a gate with a port has no other part for ${7 * GRID} units. Each pin of each part is in one connect, cross, rail, port, or stub command, and each net is one connect command.
+4. Each supply pin and each ground pin has its own rail command.
+5. Two devices with one gate net: both are on one row, and the left one has --mirrorX, also the diode-connected device of a bias. This is not for the input pair.
+6. In a differential circuit, each part at (x,y) has its partner at (-x,y), except a shared part at x 0. The output port at the left has --side left.
+
+### Example: transistors
+
+${TRANSISTOR_EXAMPLE}
+
+### Example: op-amp
+
+${OPAMP_EXAMPLE}`;
 
 /** A small block diagram on columns and rows, as the prompt shows it. */
 export const BLOCK_DIAGRAM_EXAMPLE = `# columns: 0 u | 240 b_1 | 520 sum | 840 H1 | 1200 c_2 | 1560 H2 | 2040 quantizer | 2280 v
@@ -415,18 +471,23 @@ const checkProblems = (circuit) => new Map(evaluate(circuit).issues.map((issue) 
 export function trialCircuitAnswer(circuit, read, { io = {}, designs = null } = {}) {
   const trial = loadDocument(JSON.parse(JSON.stringify(circuit.toJSON())));
   let changed = false;
+  const refused = [];
   for (const { line, text } of read.commands) {
     try {
       if (runCommand(trial, text, io)?.mutated) changed = true;
     } catch (err) {
-      return { ok: false, circuit: trial, changed, error: `Line ${line} "${text}": ${err.message || err}`, problems: [] };
+      refused.push(`Line ${line} "${text}": ${err.message || err}`);
     }
   }
+  // The AI gets all refused lines in one message, not one for each answer.
+  if (refused.length) return { ok: false, circuit: trial, changed, error: refused[0], problems: refused.slice(1, 1 + MAX_CHECK_PROBLEMS) };
   const problems = [];
   if (read.id !== circuitFingerprint(circuit)) problems.push(read.id ? 'The answer is for a different drawing: the drawing changed after you copied the prompt, or the prompt was from a different design.' : 'The answer does not say which drawing it is for.');
   const before = checkProblems(circuit);
   const found = [...new Set([...checkProblems(trial)].filter(([key]) => !before.has(key)).map(([, message]) => message))];
-  problems.push(...found.slice(0, MAX_CHECK_PROBLEMS).map((message) => `Design Check: ${message}`));
+  // The AI does not know the id of a label that the editor made.
+  const readable = (message) => message.replace(/\blabel (\S+)/g, (whole, id) => (trial.labels.has(id) ? `the text "${trial.labels.get(id).text}"` : whole));
+  problems.push(...found.slice(0, MAX_CHECK_PROBLEMS).map((message) => `Design Check: ${readable(message)}`));
   if (found.length > MAX_CHECK_PROBLEMS) problems.push(`Design Check: ${found.length - MAX_CHECK_PROBLEMS} more problems.`);
   // A wire that ends beside a line is not connected to it, and the Design Check permits a free end.
   const endKey = ({ point: { x, y } }) => `${x},${y}`;

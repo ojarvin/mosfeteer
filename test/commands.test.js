@@ -1172,12 +1172,15 @@ test('net segment-move slides a run sideways, carrying its junction; refuses an 
   for (const line of ['add pmos M3 --at 0 -480', 'add nmos M1 --at 0 -160', 'add nmos M4 --at 0 160', 'add nmos M2 --at 360 160',
     'connect M3.d M1.d M2.g --name X', 'connect M1.s M4.d M2.d --name OUT']) runCommand(c, line);
   const x = c.netOfTerminal('M2.g');
-  // The tap moves to the middle of the M3-M1 trunk, the trunk's branches with it.
+  // The router taps the M3-M1 trunk at its middle. The tap moves away and
+  // back, the trunk's branches with it.
+  assert.match(runCommand(c, `net ${x.id} segment-move 40 -320 -280`).text, /to -280$/);
+  assert.deepEqual(c.nets.get(x.id).junctions, [{ x: 0, y: -280 }]);
   assert.match(runCommand(c, `net ${x.id} segment-move 40 -280 -320`).text, /horizontal run of N\d+ from y=-280 to -320$/);
   assert.deepEqual(c.nets.get(x.id).junctions, [{ x: 0, y: -320 }]);
   assert.match(runCommand(c, `net ${x.id} segment-move 120 0 160`).text, /vertical run of N\d+ from x=120 to 160$/);
   const moved = JSON.stringify(c.nets.get(x.id).branches);
-  assert.equal(moved, JSON.stringify([[{ x: 0, y: -400 }, { x: 0, y: -320 }], [{ x: 0, y: -320 }, { x: 0, y: -240 }], [{ x: 240, y: 160 }, { x: 160, y: 160 }, { x: 160, y: -320 }, { x: 0, y: -320 }]]));
+  assert.equal(moved, JSON.stringify([[{ x: 0, y: -240 }, { x: 0, y: -320 }], [{ x: 0, y: -320 }, { x: 0, y: -400 }], [{ x: 240, y: 160 }, { x: 160, y: 160 }, { x: 160, y: -320 }, { x: 0, y: -320 }]]));
   // Onto the other net: refused, nothing changed.
   assert.throws(() => runCommand(c, `net ${x.id} segment-move 160 0 -40`), /overlaps net/);
   assert.equal(JSON.stringify(c.nets.get(x.id).branches), moved);

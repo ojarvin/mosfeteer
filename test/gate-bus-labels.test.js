@@ -128,3 +128,27 @@ test('a wire joins a loop at its corner, in one straight line', () => {
   assert.equal(net.junctions.length, 2);
   assert.equal(net.junctions[0].x, net.junctions[1].x);
 });
+
+test('the wire between two inverters joins at the middle of the drains and of the gates', () => {
+  const circuit = new Circuit();
+  for (const line of ['add pmos M1 --at 0 0', 'add nmos M2 --at 0 320', 'add pmos M3 --at 480 0', 'add nmos M4 --at 480 320',
+    'connect M1.d M2.d M3.g M4.g']) runCommand(circuit, line, {});
+  assert.deepEqual(circuit.netOfTerminal({ comp: 'M1', term: 'd' }).junctions.map(({ x, y }) => [x, y]).sort((a, b) => a[0] - b[0]), [[0, 160], [320, 160]]);
+});
+
+test('the wire from an inverter to one gate starts at the middle between the drains', () => {
+  const circuit = new Circuit();
+  for (const line of ['add pmos M1 --at 0 0', 'add nmos M2 --at 0 320', 'add nmos M3 --at 480 320', 'connect M1.d M2.d M3.g']) runCommand(circuit, line);
+  const [joint] = circuit.netOfTerminal('M1.d').junctions;
+  assert.deepEqual([joint.x, joint.y], [0, 160]);
+});
+
+test('a gate wire stays straight beside the name of a part, and when a second command completes the mirror', () => {
+  const run = (lines) => { const circuit = new Circuit(); for (const line of lines) runCommand(circuit, line); return circuit; };
+  const straight = (circuit, ref, from, to) => circuit.netOfTerminal(ref).paths().flat().filter((p) => p.x > from && p.x < to).every((p) => p.y === 0);
+  const beside = run(['add pmos M8 --at -720 0 --mirrorX', 'add pmos M5 --at 0 0', 'add pmos M7 --at 720 0', 'add resistor R_{Z} --at 480 120', 'connect M8.g M5.g M7.g']);
+  assert.ok(straight(beside, 'M5.g', -600, 600));
+  const mirror = run(['add pmos M8 --at -720 0 --mirrorX', 'add pmos M5 --at 0 0', 'add current_source I1 --at -720 320', 'connect M8.d I1.a', 'connect M8.d M8.g M5.g']);
+  assert.ok(straight(mirror, 'M5.g', -520, -120));
+  assert.equal(mirror.netOfTerminal('I1.a'), mirror.netOfTerminal('M5.g'));
+});

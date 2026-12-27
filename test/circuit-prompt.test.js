@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
 import { symbolTypeNames } from '../src/core/components/index.js';
-import { BLOCK_DIAGRAM_EXAMPLE, CROSS_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, TRUNK_EXAMPLE, X_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
+import { BLOCK_DIAGRAM_EXAMPLE, CROSS_EXAMPLE, OPAMP_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, TRANSISTOR_EXAMPLE, X_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
 import { markedBlock, textFingerprint, withoutFence } from '../src/core/ai-exchange.js';
 import { notesFingerprint } from '../src/core/notes-prompt.js';
 
@@ -158,6 +158,14 @@ test('a trial names the first command that fails, a different drawing, and new D
   const failed = trialCircuitAnswer(circuit, readCircuitAnswer(answer(circuitFingerprint(circuit), ['add supply VDD --at 0 -160', 'connect R9.a VDD.p'])));
   assert.equal(failed.ok, false);
   assert.match(failed.error, /^Line 2 "connect R9\.a VDD\.p": .*R9/);
+  // All refused commands come back in one message.
+  const two = trialCircuitAnswer(circuit, readCircuitAnswer(answer(circuitFingerprint(circuit), ['connect R9.a M1.d', 'add resistor R8 --at 800 0', 'connect R7.a R8.a'])));
+  assert.match(two.error, /^Line 1 .*R9/);
+  assert.equal(two.problems.length, 1);
+  assert.match(two.problems[0], /^Line 3 .*R7/);
+  // A text is named by its words, not by its id.
+  const covered = trialCircuitAnswer(circuit, readCircuitAnswer(answer(circuitFingerprint(circuit), ['add resistor R8 --at 800 0', 'add capacitor C8 --at 800 -40'])));
+  assert.ok(covered.problems.some((problem) => /the text "R_\{8\}"/.test(problem)), covered.problems.join('\n'));
   const other = trialCircuitAnswer(circuit, readCircuitAnswer(answer('0123abcd', ['add resistor R2 --at 0 240'])));
   assert.equal(other.ok, true);
   assert.match(other.problems[0], /for a different drawing/);
@@ -261,22 +269,27 @@ test('the example in the prompt draws clean, and each part is on its lists of co
   }
 });
 
-test('the wires of the trunk example have no jog: one straight trunk, and one bend to its middle', () => {
-  assert.ok(circuitPrompt(new Circuit(), { request: 'x' }).includes(TRUNK_EXAMPLE));
-  const circuit = new Circuit();
-  // The pins are where the prompt says: A.p (200,0), B.p (200,320), and C.q (0,80).
-  run(circuit, 'add nmos A --at 320 0', 'add nmos B --at 320 320', 'add resistor C --at 0 0 --rot 90',
-    ...TRUNK_EXAMPLE.replaceAll('.p', '.g').replaceAll('.q', '.b').split('\n'));
-  assert.deepEqual(['A.g', 'B.g', 'C.b'].map((pin) => { const [ref, term] = pin.split('.'); const { x, y } = circuit.getComponent(ref).terminalWorld(term); return [x, y]; }), [[200, 0], [200, 320], [0, 80]]);
-  assert.equal(circuit.nets.size, 1);
-  const [net] = circuit.nets.values();
-  const corners = new Set(net.paths().flat().map(({ x, y }) => `${x},${y}`));
-  assert.deepEqual([...corners].sort(), ['0,160', '0,80', '160,0', '160,160', '160,320', '200,0', '200,320']);
+test('the complete examples of the prompt draw clean, with each part in the lists of columns and rows', () => {
+  const prompt = circuitPrompt(new Circuit(), { request: 'x' });
+  for (const example of [TRANSISTOR_EXAMPLE, OPAMP_EXAMPLE]) {
+    assert.ok(prompt.includes(example));
+    const circuit = new Circuit();
+    run(circuit, ...example.split('\n').filter((line) => !line.startsWith('#')));
+    assert.deepEqual(evaluate(circuit).issues, []);
+    assert.deepEqual(circuit.openWireEnds(), []);
+    const list = (name) => example.match(new RegExp(`^# ${name}: (.*)$`, 'm'))[1].split(' | ').map((item) => Number(item.split(' ')[0]));
+    const ports = /^(?:input|output|supply|ground|solder)$/;
+    for (const part of circuit.components.values()) {
+      if (ports.test(part.type)) continue;
+      assert.ok(list('columns').includes(part.transform.x), part.refdes);
+      assert.ok(list('rows').includes(part.transform.y), part.refdes);
+    }
+  }
 });
 
 test('the prompt puts the supply and the ground of the outermost pins one cell from them', () => {
   const prompt = circuitPrompt(new Circuit(), { request: 'x' });
-  const commands = [...prompt.matchAll(/rail M\d\.s (?:supply|ground)/g)].map(([text]) => text);
+  const commands = [...prompt.split('use rail: ')[1].split('\n')[0].matchAll(/rail M\d\.s (?:supply|ground)/g)].map(([text]) => text);
   assert.deepEqual(commands, ['rail M1.s supply', 'rail M2.s ground']);
   const circuit = new Circuit();
   run(circuit, 'add pmos M1 --at 0 0', 'add nmos M2 --at 0 320', ...commands);
@@ -306,7 +319,7 @@ test('the prompt has only the commands that draw, and the commands of a subject 
   assert.ok(heads('Add beats for the two phases.').includes('beat'));
   assert.ok(heads('Make a full adder from its truth table.').includes('synthesize'));
   // The prompt of an empty design stays short: the user pays for each token.
-  assert.ok(circuitPrompt(new Circuit(), { request: 'Draw an OTA.' }).length < 34000);
+  assert.ok(circuitPrompt(new Circuit(), { request: 'Draw an OTA.' }).length < 30000);
 });
 
 test('the prompt has each part type, with the pins that the part has', () => {

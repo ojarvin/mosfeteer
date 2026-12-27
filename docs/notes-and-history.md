@@ -275,8 +275,8 @@ a part, arranges, or tidies. The answer is a script of `runCommand` lines.
   that read or write files (`load`, `save`, `svg`, `report`, `history`,
   `sketch`, `notes load`) are refused before anything runs.
 - **The trial** (`trialCircuitAnswer`) runs the script on a copy. The
-  first command that fails stops it, with its line. The problems do not
-  stop it: a fingerprint of a different drawing (`circuitFingerprint`:
+  commands that fail refuse it, and the answer has the line of each. The
+  problems do not refuse it: a fingerprint of a different drawing (`circuitFingerprint`:
   parts, nets, labels), Design Check problems that the drawing did not
   have (by kind and names, so a moved part is no new problem), and the
   problems of the new notes. The dialog draws the copy. **Copy problems**

@@ -305,7 +305,7 @@ what changes.
 add TYPE [REF] --at X Y [--rot D] [--mirrorX] [--mirrorY] [--value V]
 move REF X Y | rotate REF [D] | mirror REF x|y | rename REF NEW | rm REF | swap REF TYPE
 connect REF.T REF.T ... [--name N] | connect REF.T --at X Y --via X,Y;... | disconnect REF.T | cross A1 A2 B1 B2
-rail REF.T ground|supply|vcm | stubs REF ... | net ID name|label|add|drop|rm ...
+rail REF.T ground|supply|vcm | port REF.T input|output NAME [--side S] | stubs REF ... | net ID name|label|add|drop|rm ...
 net ID segment-move X Y TO
 netlabel add NET [ID] TEXT X Y [--side S] | netlabel move LABEL X Y [--side S]
 annotation add [ID] TEXT X Y | box ID... [--text T]

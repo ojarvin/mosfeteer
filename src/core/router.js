@@ -604,7 +604,7 @@ export function steinerBranches(terminals, env = { rects: [], pins: new Map(), w
     }
     return reduceBranches(paths, unique, false, { prune: true });
   }
-  return centreJogs(branchesFromSegments(straightenBars(centreBars(tree.segs, tree.graph, env), tree.graph, env), tree.graph, pts, env), env);
+  return centreJogs(branchesFromSegments(centreRungs(straightenBars(centreBars(tree.segs, tree.graph, env), tree.graph, env), tree.graph, env), tree.graph, pts, env), env);
 }
 
 /**
@@ -862,6 +862,89 @@ function straightenBars(segs, graph, env) {
   }
   return edges;
 }
+
+/**
+ * Slide each rung to the middle of its rails. A rung is a straight run whose
+ * two ends join the side of a straight wire, for example from the drains of
+ * one inverter to the gates of the next one. All its places give the same
+ * length. It stays where the middle costs more. Returns the segment set.
+ */
+function centreRungs(segs, graph, env) {
+  const cell = (v) => { const p = graph.px(v); return [p.x / GRID, p.y / GRID]; };
+  const pins = new Set(graph.terminalIds.map((v) => String(cell(v))));
+  const edges = new Set(segs);
+  const cost = (a, b) => edgeWeight({ x: a[0] * GRID, y: a[1] * GRID }, { x: b[0] * GRID, y: b[1] * GRID }, env) ?? Infinity;
+  for (const along of [0, 1]) {
+    const at = (u, w) => (along === 0 ? [u, w] : [w, u]);
+    const edge = (u, w, v, x) => segKey(graph.id(...at(u, w)), graph.id(...at(v, x)));
+    const has = (u, w, v, x) => edges.has(edge(u, w, v, x));
+    const starts = [...edges].map((e) => cell(Number(e.split('|')[0])));
+    for (const [x, y] of starts) {
+      const [u0, w] = along === 0 ? [x, y] : [y, x];
+      const joins = (u) => !pins.has(String(at(u, w))) && has(u, w - 1, u, w) && has(u, w, u, w + 1);
+      if (!has(u0, w, u0 + 1, w) || has(u0 - 1, w, u0, w) || !joins(u0)) continue;
+      let u1 = u0 + 1;
+      while (has(u1, w, u1 + 1, w) && !pins.has(String(at(u1, w))) && !has(u1, w - 1, u1, w) && !has(u1, w, u1, w + 1)) u1++;
+      if (has(u1, w, u1 + 1, w) || !joins(u1)) continue;
+      // How far each rail goes straight on: to a pin, a turn, or a branch.
+      const reach = (u, step) => {
+        let end = w + step;
+        while (!pins.has(String(at(u, end))) && has(u, end, u, end + step) && !has(u - 1, end, u, end) && !has(u, end, u + 1, end)) end += step;
+        return end;
+      };
+      const middle = Math.round((Math.max(reach(u0, -1), reach(u1, -1)) + Math.min(reach(u0, 1), reach(u1, 1))) / 2);
+      const price = (row) => { let sum = 0; for (let u = u0; u < u1; u++) sum += cost(at(u, row), at(u + 1, row)); return sum; };
+      if (middle === w || price(middle) > price(w) + 1e-9) continue;
+      for (let u = u0; u < u1; u++) {
+        edges.delete(edge(u, w, u + 1, w));
+        edges.add(edge(u, middle, u + 1, middle));
+      }
+    }
+  }
+  // A step from a straight rail to a pin at the side starts at the middle of
+  // the rail too, for example the wire from an inverter to one gate.
+  for (const along of [0, 1]) {
+    const at = (u, w) => (along === 0 ? [u, w] : [w, u]);
+    const edge = (u, w, v, x) => segKey(graph.id(...at(u, w)), graph.id(...at(v, x)));
+    const has = (u, w, v, x) => edges.has(edge(u, w, v, x));
+    const pin = (u, w) => pins.has(String(at(u, w)));
+    for (const [x, y] of [...edges].flatMap((e) => e.split('|').map((v) => cell(Number(v))))) {
+      const [rail, w] = along === 0 ? [x, y] : [y, x];
+      if (pin(rail, w) || !has(rail, w - 1, rail, w) || !has(rail, w, rail, w + 1)) continue;
+      for (const side of [-1, 1]) {
+        if (!has(rail, w, rail + side, w) || has(rail, w, rail - side, w)) continue;
+        let corner = rail + side;
+        while (has(corner, w, corner + side, w) && !pin(corner, w) && !has(corner, w - 1, corner, w) && !has(corner, w, corner, w + 1)) corner += side;
+        if (pin(corner, w) || has(corner, w, corner + side, w) || has(corner, w - 1, corner, w) === has(corner, w, corner, w + 1)) continue;
+        const down = has(corner, w, corner, w + 1) ? 1 : -1;
+        let end = w + down;
+        while (has(corner, end, corner, end + down) && !pin(corner, end) && !has(corner, end, corner + 1, end) && !has(corner, end, corner - 1, end)) end += down;
+        // The step ends with a straight wire to a pin, away from the rail.
+        if (pin(corner, end) || has(corner, end, corner, end + down) || has(corner, end, corner - side, end)) continue;
+        let last = corner;
+        while (has(last, end, last + side, end) && !pin(last, end) && (last === corner || (!has(last, end - 1, last, end) && !has(last, end, last, end + 1)))) last += side;
+        if (!pin(last, end)) continue;
+        const reach = (step) => {
+          let to = w + step;
+          while (!pin(rail, to) && has(rail, to, rail, to + step) && !has(rail - 1, to, rail, to) && !has(rail, to, rail + 1, to)) to += step;
+          return to;
+        };
+        const middle = Math.round((reach(-1) + reach(1)) / 2);
+        if (middle === w || (middle - end) * down >= 0) continue;
+        const rung = (row) => { const list = []; for (let u = rail; u !== corner; u += side) list.push([at(u, row), at(u + side, row)]); return list; };
+        const leg = (from) => { const list = []; for (let v = from; v !== end; v += down) list.push([at(corner, v), at(corner, v + down)]); return list; };
+        const price = (list) => list.reduce((sum, [a, b]) => sum + cost(a, b), 0);
+        const [before, after] = [[...rung(w), ...leg(w)], [...rung(middle), ...leg(middle)]];
+        // The step can be longer by the distance that it moves, not dearer.
+        if (price(after) > price(before) + Math.abs(middle - w) * 1.01) continue;
+        for (const [a, b] of before) edges.delete(segKey(graph.id(...a), graph.id(...b)));
+        for (const [a, b] of after) edges.add(segKey(graph.id(...a), graph.id(...b)));
+      }
+    }
+  }
+  return edges;
+}
+
 
 /** Compute the Steiner tree's segment set, growing the routing region until all
  *  terminals are connected (a big body next to the net can need several cells of
@@ -1214,7 +1297,8 @@ function labelScore(pts, env) {
     }
     n += near;
   }
-  return n;
+  // A straight wire beside a text is clean: no detour is better.
+  return pts.length === 2 && n === 1 ? 0 : n;
 }
 
 // Clearance is a hard invariant for committed routes. A segment can touch a

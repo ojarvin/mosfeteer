@@ -21123,25 +21123,65 @@ const at = label.anchor ? ` at ${point(label.anchor)}` : '';
 return label.netId ? `- net label ${label.id} "${text}" on net ${label.netId}${at}` : `- ${label.kind} ${label.id} "${text}"${at}`;
 });
 }
-const TRUNK_EXAMPLE = `connect A.p B.p
-connect C.q --at 160 160 --via 0,160`;
+const TRANSISTOR_EXAMPLE = `# columns: -720 bias | -240 left half | 0 tail | 240 right half | 480 compensation | 720 second stage
+# rows: 0 loads and second stage | 120 drain wires | 320 input pair and reference | 640 current sources
+add pmos M3 --at -240 0 --mirrorX
+add pmos M4 --at 240 0
+add pmos M6 --at 720 0
+add current_source I_{BIAS} --at -720 320
+add nmos M1 --at -240 320
+add nmos M2 --at 240 320 --mirrorX
+add nmos M8 --at -720 640 --mirrorX
+add nmos M5 --at 0 640
+add nmos M7 --at 720 640
+add capacitor C_{C} --at 480 120
+add supply VDD1 --at -720 -120
+rail M3.s supply
+rail M4.s supply
+rail M6.s supply
+rail M8.s ground
+rail M5.s ground
+rail M7.s ground
+connect VDD1.p IBIAS.a
+connect M3.d M3.g M4.g M1.d
+connect M2.d M4.d M6.g CC.a
+connect M6.d M7.d CC.b
+connect M1.s M2.s M5.d
+connect IBIAS.b M8.d M8.g M5.g M7.g
+port M1.g input V_{INP}
+port M2.g input V_{INN}
+port M6.d output V_{OUT}`;
+const OPAMP_EXAMPLE = `# columns: 0 R1 | 160 C1 | 320 R2 | 760 op-amp and C2
+# rows: -120 feedback | 0 main path | 40 output of the op-amp | 200 branch to ground
+add resistor R1 --at 0 0
+add resistor R2 --at 320 0
+add capacitor C1 --at 160 200 --rot 90
+add opamp A1 --at 760 40 --mirrorY
+add capacitor C2 --at 760 -120
+rail C1.b ground
+rail A1.ip ground
+connect R1.b R2.a C1.a
+connect R2.b A1.im C2.a
+connect A1.o C2.b
+port R1.a input V_{IN}
+port A1.o output V_{OUT}`;
 const X_EXAMPLE = `add resistor R1 --at -240 0 --rot 90 --mirrorX
 add resistor R2 --at 240 0 --rot 90
 add nmos M1 --at -240 320 --mirrorX
 add nmos M2 --at 240 320
-add output V_{OUTN} --at -320 160 --mirrorX
-add output V_{OUTP} --at 320 160
-connect R1.b M1.d VOUTN.p --name V_{OUTN}
-connect R2.b M2.d VOUTP.p --name V_{OUTP}
-cross M1.g M2.d M2.g M1.d`;
+connect R1.b M1.d
+connect R2.b M2.d
+cross M1.g M2.d M2.g M1.d
+port M1.d output V_{OUTN} --side left
+port M2.d output V_{OUTP}`;
 const CROSS_EXAMPLE = `add pmos M5 --at -240 0 --mirrorX
 add pmos M6 --at 240 0
 add nmos M3 --at -240 320 --mirrorX
 add nmos M4 --at 240 320
-add output V_{OUTN} --at -400 160 --mirrorX
-add output V_{OUTP} --at 400 160
-connect M5.d M3.d VOUTN.p --name V_{OUTN}
-connect M6.d M4.d VOUTP.p --name V_{OUTP}
+connect M5.d M3.d
+connect M6.d M4.d
+port M5.d output V_{OUTN} --side left
+port M6.d output V_{OUTP}
 connect M5.g M3.g
 connect M6.g M4.g
 connect M5.g --at 240 200 --via -80,0;-80,200
@@ -21154,68 +21194,83 @@ const DRAWING = `### Grid
 ### Columns and rows
 
 - Plan all places before you write the first command. Write a list of columns (x) and a list of rows (y) as comments at the top of the script. Then give each part one column and one row from the lists. Do not use an x or a y that is not in a list. In a drawing that has parts, use its columns and rows.
-- In a transistor circuit, a column is one line of drains and sources, and a row is one line of devices. Stacked devices are in one column, so that a straight wire connects them. PMOS devices are on the upper rows, and NMOS devices are on the lower rows.
-- Parts with the same function share a line: the loads are one row, the input devices are one row, and the ports of one side are one column. A part in a branch uses the column of a part in the main row.
-- Signals go from left to right: inputs at the left, outputs at the right. The bias circuit is at the left of the signal path, on the same rows. Include it, with one reference current I_{BIAS}, unless the request gives the bias voltages.
-- Keep at least 3 cells (${3 * GRID} units) between bodies side by side: each part shows its name beside its body. The two columns of a pair are ${12 * GRID} units apart, for example x ${-6 * GRID} and ${6 * GRID}.
-- All rows are at equal distances. Find the two rows that need the most room, and use their distance for all rows, also for the tail, the current sources, and the resistors:
+- In a transistor circuit, a column is one line of drains and sources, and a row is one line of devices. Stacked devices are in one column, so that a straight wire connects them. The PMOS and the NMOS device that drive one output are in one column.
+- All PMOS devices with their source on the supply are side by side on the top row. All NMOS devices with their source on ground are side by side on the bottom row. If the top row is full, add columns at the outside, and not a second row.
+- Parts with the same function are side by side on one row: the loads, the input devices, and all devices that switch, for example the four upper devices of a mixer. Devices with their sources on one net are on one row. A part in a branch uses the column of a part in the main row: a load or a divider is in the column of the device that drives it.
+- Signals go from left to right. The bias circuit is at the left of the signal path, on the same rows. If the circuit has a gate with a bias voltage, include the bias circuit with one reference current I_{BIAS}, unless the request gives the bias voltages. A gate with a clock needs no bias.
+- The columns of transistors are ${12 * GRID} units apart, for example x ${-18 * GRID}, ${-6 * GRID}, ${6 * GRID}, and ${18 * GRID}. This is the room for names, ports, and short wires. A reference current is in such a column too. Only a part that two halves share is between two columns, on the center line.
+- Two-pin parts in a horizontal row have their centers ${8 * GRID} units apart. A branch from the wire between two of them is at the middle, ${4 * GRID} units from each center. Parts in series, also a resistor and a capacitor, are on one row, or in one column. A part from a row to ground is vertical, --rot 90, ${5 * GRID} units below the row, with its own ground from rail.
+- All rows are at equal distances. Find the two rows that need the most room, and use their distance for all rows, also for the tail, the current sources, and the resistors. Never put a part directly on the pin of a different part:
   - ${6 * GRID} units: nothing joins the wires between the rows.
   - ${8 * GRID} units: a wire or a port joins a wire between two rows. Most circuits need this distance.
   - ${9 * GRID} units: the wires of two different nets leave to the side between the same two rows, or a wire crosses between the gates of a pair, above its bias port.
 
 ### Symmetry
 
-- Draw a differential circuit as two mirror images about a center line, with the shared tail on that line. If a part, a port, or a junction is at (-x,y), its partner is at (x,y). Write the commands of the two halves in pairs.
+- Draw a differential circuit as two mirror images about a center line, with the shared tail on that line. If a part is at (-x,y), its partner is at (x,y). Write the commands of the two halves in pairs.
 - Mirror all matched parts, also resistors, inductors, capacitors, and current sources: one of the two has --mirrorX. Of two vertical resistors, the left one has it, and the names are on the outside. A horizontal part with --mirrorX has its pins a and b exchanged. When one half is above the other half, the parts of the lower half have --mirrorY.
-- When two nets change sides, for example from the gates of a pair to the opposite drains, use cross. It draws an X on the center line. First connect each drain with its own column and its port. Then give a pin of net A, the pin that it goes to at the other side, and the mirror images of these two pins for net B:
+- When two nets change sides, for example from the gates of a pair to the opposite drains, use cross. It draws an X on the center line. First connect each drain with its own column. Then give a pin of net A, the pin that it goes to at the other side, and the mirror images of these two pins for net B:
 ${X_EXAMPLE}
-  The X joins the columns on the middle row between the devices. An X between the drains of one row, for example in a mixer, joins them one cell below the upper parts. Put the output ports on that row.
-- When each side has two gates on one net (a latch of two inverters), use connect, with the two crossing wires one cell above and one cell below the middle row:
+  The X joins the columns on the middle row between the devices. An X between the drains of one row, for example in a mixer, joins them one cell below the upper parts.
+- When each side has two gates on one net (a latch of two inverters), do not use cross. Use connect, with the two crossing wires one cell above and one cell below the middle row:
 ${CROSS_EXAMPLE}
 
 ### Gates
 
 - Two devices with one gate net are side by side with their gates facing each other: the left one has --mirrorX. This includes mirrors, loads, and cascodes. Only the two input devices of a differential pair have their gates to the outside: the right one has --mirrorX.
-- Three or more devices with one gate net are on one row, with the diode-connected device. Connect all their gates in one command: connect M1.g M2.g M3.g. The editor draws one straight wire through the devices. Only the first device has --mirrorX.
+- Three or more devices with one gate net are on one row, with the diode-connected device. Connect all their gates in one command: connect M1.g M2.g M3.g. The editor draws one straight wire through the devices. Only the first device has --mirrorX, and no device has it if an op-amp at the left drives the gates.
 - For a diode connection, put the drain and the gate in the command of the net: connect M3.d M3.g M4.g M1.d. Do not draw it with --at.
 - When the wire from a drain goes down to the gates of the pair below it (a cascode mirror), put it on the center line between the gates: connect M3.d --at 240 640 --via 0,200;240,200.
 
 ### Supplies and grounds
 
-- Supplies are at the top on one line, and grounds are at the bottom on one line. Each line is one cell from the outermost pin that needs it. Each pin has its own symbol. Do not connect the symbols, and do not label them.
+- Supplies are at the top on one line, and grounds are at the bottom on one line. Each line is one cell from the outermost pin that needs it. Never share a symbol: two pins that go to ground have two ground symbols. Do not label them.
 - For the pins that set a line, use rail: rail M1.s supply, rail M2.s ground. It adds the symbol one cell from the pin, with the wire. Use it before you connect another wire to that pin.
 - For a pin that is farther from the line, put the symbol on the line, directly above or below the pin: add supply VDD1 --at X Y, then connect VDD1.p to the pin. If a part is in the way, use rail.
 
 ### Ports
 
-- A port is one cell from its pin, on the same row: the pin of an input is ${GRID} units to the left of the gate. A port on the wire between two stacked devices is two cells to the side. A port at the end of a wire is on the row of that wire.
-- An input at the right side and an output at the left side have --mirrorX. A port on a pin that points up or down continues in that direction: an output above a drain has --rot 270, and an output below a drain has --rot 90.
-- A bias port for two gates that face each other is one cell above the middle of the wire between them: with the gates on y 320, add input V_{B} --at X 280 --rot 90.
-- For a clock or a bias that goes to devices far apart, put one port at one device, and give each other pin a short wire with the same name: add input CLK --at X Y, connect CLK.p M7.g --name CLK, stub S1.g S2.g --name CLK. Nets with the same name are connected.
+- Do not calculate the place of a port. Use port, after all connect commands: port M1.g input V_{INP}, port M2.d output V_{OUT}. The editor finds the place on the pin or on the wire of its net, and draws the port, its name, and its wire. In a differential circuit, the output at the left has --side left.
+- For a clock or a bias that goes to devices far apart, put one port at one device, and give each other pin a short wire with the same name: port M7.g input CLK, stub S1.g S2.g --name CLK. Nets with the same name are connected.
 
 ### Wires
 
-- Connect all pins of a net in one command: connect M1.s M2.s M5.d. The editor finds the wires, the junctions, and the dots. Never add a solder part.
-- A wire leaves a column to the side one cell from the drain pin. Put the port and the parts of that net on this row. When two nets leave between the same two rows, one is one cell below the upper drains, and the other is one cell above the lower drains.
-- Use --at and --via only for a wire that must go around parts, for example a feedback wire: connect REF.TERM --at X Y --via X,Y;X,Y. X Y must be a pin, or a point on a wire that you know. A wire that ends beside a wire is not connected.
-- The first point of --via is at least one cell from the pin, in the direction that the pin points. If it is not, the wire gets a step.
+- Connect all pins of a net in one command: connect M1.s M2.s M5.d. This is also correct for a net with many pins and for the feedback of an op-amp. The editor finds the wires, the junctions, and the dots. Never add a solder part.
+- A part that connects two columns, for example a capacitor or a resistor and a capacitor between two stages, or a gate symbol after a stage, is on the row where the wires leave the columns: one cell from the drain pins. With rows at y 0 and ${8 * GRID}, this is y ${3 * GRID}, and not y ${2 * GRID}, the row of the pins. If it goes to a gate on the bottom row, it is one cell above the drain pins of that row, y ${5 * GRID}. Two parts in series are both on that row, in columns that are ${20 * GRID} units apart: with the columns at x 240 and 1040, the parts are at x 480 and 800.
+- Use --at and --via only in the two examples above that have them, or when the editor refuses a net: connect REF.TERM --at X Y --via X,Y;X,Y. X Y must be a pin, or a point on a wire that you know. The first point of --via is at least one cell from the pin, in the direction that the pin points.
 - Wires are horizontal and vertical, with two bends at most. Only a feedback wire around the circuit has more. Two parallel wires of different nets are at least two cells apart. If a wire needs more bends, move a part.
-- When pins on one column point in the same direction, connect them first. The editor draws a straight trunk one cell outside the pins. Then join the other wire at the middle of the trunk. For example, A.p is at (200,0), B.p is at (200,320), and the two pins point left. C.q is at (0,80) and points down. The trunk is at x 160:
-${TRUNK_EXAMPLE}
 - A signal from one stage to the next stays on one row, with a straight wire.
 
 ### Op-amps and feedback
 
-- An op-amp that controls transistors is at the left of them, two cells from the first gate, with its output on the row of the gates.
+- An op-amp that controls transistors is at the left of them, on the same row: its y is the y of the transistors, and its x is ${12 * GRID} units from the first column. These transistors have their gates to the op-amp, without --mirrorX.
+- The path from the input to an op-amp is one horizontal row. All parts in series are on that row and horizontal: resistors, switches, and also capacitors. That row is ${GRID} units from the center of the op-amp, on the line of the input pin that it goes to.
 - The input with the feedback is on the side where the feedback wire goes. If that wire goes above the op-amp, add the op-amp with --mirrorY: im is then above ip.
-- Feedback paths are at equal distances: the nearest wire or part is 3 cells from the row of the input, and each next path is 3 cells farther out.
+- Feedback paths are at equal distances: the nearest wire or part is 3 cells from the row of the input, and each next path is 3 cells farther out. Two op-amps in one column are ${16 * GRID} units apart in y, with the feedback of the upper one above it and that of the lower one below it.
 
 ### Names, sizes, and values
 
-- Name each signal net with connect --name, and each port when you add it: add input V_{INP} --at X Y. A name with markup is a label: V_{OUT}. The commands use its letters and digits only: VOUT.
-- Matched devices have one unit size, and the multiplier sets the ratio: size M3 2u/1u x4. If the request gives sizes, hide them and show a table: size M1,M2 10u/1u hide, then partstable.
+- Write all names with markup, V_{OUT} and not VOUT: the drawing shows the subscript. In the commands after that, use the letters and digits only: a part I_{BIAS} has the pin IBIAS.a. Name an internal net with connect --name only if the request names it.
+- Give sizes and values only if the request has them. Matched devices have one unit size, and the multiplier sets the ratio. Hide the sizes and show a table: size M1,M2 10u/1u x4 hide, then partstable.
 - Show the clock phase of a switch as its value, in math: add switch_open S1 --at X Y --value $\\varphi_1$. Use $\\varphi_1$ and $\\varphi_2$ for two phases, with \\varphi and not \\phi.
-- No label, wire, or part is on top of another.`;
+- No label, wire, or part is on top of another.
+
+### Check the script before you answer
+
+1. Two transistors on one row are ${12 * GRID} units apart in x, or ${6 * GRID} units when one is on the center line. An op-amp is ${12 * GRID} units from the next transistor. Two horizontal two-pin parts on one row are ${8 * GRID} units apart in x, and a vertical part is ${4 * GRID} units from each.
+2. Two parts in one column are ${8 * GRID} units apart in y.
+3. The room at the side of a gate with a port has no other part for ${7 * GRID} units. Each pin of each part is in one connect, cross, rail, port, or stub command, and each net is one connect command.
+4. Each supply pin and each ground pin has its own rail command.
+5. Two devices with one gate net: both are on one row, and the left one has --mirrorX, also the diode-connected device of a bias. This is not for the input pair.
+6. In a differential circuit, each part at (x,y) has its partner at (-x,y), except a shared part at x 0. The output port at the left has --side left.
+
+### Example: transistors
+
+${TRANSISTOR_EXAMPLE}
+
+### Example: op-amp
+
+${OPAMP_EXAMPLE}`;
 const BLOCK_DIAGRAM_EXAMPLE = `# columns: 0 u | 240 b_1 | 520 sum | 840 H1 | 1200 c_2 | 1560 H2 | 2040 quantizer | 2280 v
 # taps: 1040 after H1 | 1760 after H2 | 2200 after the quantizer
 # rows: -640 feedforward sum | -360 feedforward gains | 0 main path | 360 feedback
@@ -21362,18 +21417,21 @@ const checkProblems = (circuit) => new Map(evaluate(circuit).issues.map((issue) 
 function trialCircuitAnswer(circuit, read, { io = {}, designs = null } = {}) {
 const trial = loadDocument(JSON.parse(JSON.stringify(circuit.toJSON())));
 let changed = false;
+const refused = [];
 for (const { line, text } of read.commands) {
 try {
 if (runCommand(trial, text, io)?.mutated) changed = true;
 } catch (err) {
-return { ok: false, circuit: trial, changed, error: `Line ${line} "${text}": ${err.message || err}`, problems: [] };
+refused.push(`Line ${line} "${text}": ${err.message || err}`);
 }
 }
+if (refused.length) return { ok: false, circuit: trial, changed, error: refused[0], problems: refused.slice(1, 1 + MAX_CHECK_PROBLEMS) };
 const problems = [];
 if (read.id !== circuitFingerprint(circuit)) problems.push(read.id ? 'The answer is for a different drawing: the drawing changed after you copied the prompt, or the prompt was from a different design.' : 'The answer does not say which drawing it is for.');
 const before = checkProblems(circuit);
 const found = [...new Set([...checkProblems(trial)].filter(([key]) => !before.has(key)).map(([, message]) => message))];
-problems.push(...found.slice(0, MAX_CHECK_PROBLEMS).map((message) => `Design Check: ${message}`));
+const readable = (message) => message.replace(/\blabel (\S+)/g, (whole, id) => (trial.labels.has(id) ? `the text "${trial.labels.get(id).text}"` : whole));
+problems.push(...found.slice(0, MAX_CHECK_PROBLEMS).map((message) => `Design Check: ${readable(message)}`));
 if (found.length > MAX_CHECK_PROBLEMS) problems.push(`Design Check: ${found.length - MAX_CHECK_PROBLEMS} more problems.`);
 const endKey = ({ point: { x, y } }) => `${x},${y}`;
 const endsBefore = new Set(circuit.openWireEnds().map(endKey));
@@ -21395,7 +21453,8 @@ return { ok: true, circuit: trial, changed, error: null, problems };
 function circuitCorrectionPrompt(circuit, problems) {
 return `I cannot use your answer as it is:\n\n${problems.map((problem) => `- ${problem}`).join('\n')}\n\nCorrect this. The editor applied nothing: write the complete script again for the drawing as it was. ${ANSWER_FORMAT(circuitFingerprint(circuit), notesFingerprint(circuit.notes))}\n`;
 }
-__exports.TRUNK_EXAMPLE = TRUNK_EXAMPLE;
+__exports.TRANSISTOR_EXAMPLE = TRANSISTOR_EXAMPLE;
+__exports.OPAMP_EXAMPLE = OPAMP_EXAMPLE;
 __exports.X_EXAMPLE = X_EXAMPLE;
 __exports.CROSS_EXAMPLE = CROSS_EXAMPLE;
 __exports.BLOCK_DIAGRAM_EXAMPLE = BLOCK_DIAGRAM_EXAMPLE;
@@ -21454,6 +21513,7 @@ let addPartsTable, partsTableParts; __bind(() => { ({ addPartsTable, partsTableP
 let RENUMBER_ORDERS, renumberParts; __bind(() => { ({ RENUMBER_ORDERS, renumberParts } = __require("src/core/renumber.js")); });
 let swapCandidates, swapComponentType; __bind(() => { ({ swapCandidates, swapComponentType } = __require("src/core/swap.js")); });
 let PIN_RAIL_TYPES, addPinRail; __bind(() => { ({ PIN_RAIL_TYPES, addPinRail } = __require("src/core/pin-rails.js")); });
+let PIN_PORT_SIDES, PIN_PORT_TYPES, addPinPort; __bind(() => { ({ PIN_PORT_SIDES, PIN_PORT_TYPES, addPinPort } = __require("src/core/pin-ports.js")); });
 let fixAllIssues, tidySelection; __bind(() => { ({ fixAllIssues, tidySelection } = __require("src/core/tidy.js")); });
 let applyArrangement, arrangementCandidates; __bind(() => { ({ applyArrangement, arrangementCandidates } = __require("src/core/arrange.js")); });
 let builtInDrawings, cellPatterns; __bind(() => { ({ builtInDrawings, cellPatterns } = __require("src/core/arrange-builtins.js")); });
@@ -21994,6 +22054,8 @@ return [
 '                                   G sets the figure size: ieee-1col, ieee-2col, a4 (the default), or WIDTH@PT (12cm@9).',
 '  fix                            - Apply the safe Design Check repairs: route again, snap to the grid, and move labels.',
 '  rail REF.TERM ground|supply|vcm - Connect a ground, a supply, or VCM one cell from a pin that is not connected.',
+'  port REF.TERM input|output NAME [--side left|right|up|down] - Add a port with its name and its wire to a pin, or to the wire of that pin.',
+'                                   The editor finds the place with room for the port. By default, an input is at the left, and an output at the right.',
 '  box ID... [--text TEXT] [--shape circle] - Draw a dashed box one cell around parts, nets, and labels. --shape circle draws a circle.',
 '  stubs <refdes> ...             - Add a wire stub with a label (net1, net2, ...) to each terminal that is not connected.',
 '                                   The command skips a stub that makes a short circuit.',
@@ -23035,6 +23097,20 @@ if (!pos[0] || !PIN_RAIL_TYPES.includes(type)) throw new Error('usage: rail REF.
 const ref = circuit.resolveTerm(pos[0]);
 const marker = addPinRail(circuit, ref, type);
 return result(`${marker.refdes} (${type}) on ${ref.comp}.${ref.term}`, { refdes: marker.refdes }, true);
+}
+if (cmd === 'port') {
+const [term, type, name] = pos;
+const side = flags.side?.[0] ?? null;
+if (!term || !PIN_PORT_TYPES.includes(type) || !name || (flags.side && !PIN_PORT_SIDES.includes(side))) throw new Error('usage: port REF.TERM input|output NAME [--side left|right|up|down]');
+const ref = circuit.resolveTerm(term);
+const same = componentNameIdentity(name);
+if (PIN_PORT_TYPES.includes(circuit.components.get(same)?.type) && !circuit.netOfTerminal(ref)) {
+const { stubs } = addTerminalStubs(circuit, [ref.comp], { terms: [`${ref.comp}.${ref.term}`], names: { [`${ref.comp}.${ref.term}`]: name } });
+return result(`${same} is already a port, so ${ref.comp}.${ref.term} has a short wire with that name`, { stubs }, true);
+}
+const port = addPinPort(circuit, ref, type, name, { side, displayLabel: hasNameMarkup(name) ? name : null });
+const { x, y } = port.transform;
+return result(`${port.refdes} (${type}) on ${ref.comp}.${ref.term} at ${pp(x, y)}`, { refdes: port.refdes, x, y }, true);
 }
 if (cmd === 'stubs' || cmd === 'stub') {
 const usage = 'usage: stubs <refdes> ... | stub REF.TERM ... --name NAME';
@@ -27512,7 +27588,9 @@ const row = ([...rows.values()].sort((a, b) => b.length - a.length)[0] ?? []).so
 const gates = row.map(({ part }) => ({ comp: part.refdes, term: 'g' }));
 const plain = () => drawPastGateNames(circuit, refs, () => circuit.connect(...refs));
 const twice = new Set(refs.map(({ comp, term }) => `${comp}.${term}`)).size < refs.length;
-if (row.length < 3 || twice || refs.some((ref) => circuit.netOfTerminal(ref))) return plain();
+const wired = refs.filter((ref) => circuit.netOfTerminal(ref));
+const least = wired.length ? 2 : 3;
+if (row.length < least || twice || wired.some(({ term }) => term === 'g') || wired.length === refs.length) return plain();
 const others = refs.filter(({ comp, term }) => term !== 'g' || !gates.some((gate) => gate.comp === comp));
 const topology = circuit._snapshotNetTopology();
 try {
@@ -37444,6 +37522,153 @@ if (pinPaths(circuit, pin).ends.length) setPinArrowhead(circuit, pin);
 __exports.AUTO_ARROW_TYPES = AUTO_ARROW_TYPES;
 };
 
+__modules["src/core/pin-ports.js"] = function (__require, __exports) {
+__exports.addPinPort = addPinPort;
+let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
+let rectsOverlap; __bind(() => { ({ rectsOverlap } = __require("src/core/geometry.js")); });
+let getSymbol; __bind(() => { ({ getSymbol } = __require("src/core/components/index.js")); });
+const TURNS = {
+input: { left: {}, right: { mirror: true }, up: { rotation: 90 }, down: { rotation: 270 } },
+output: { left: { mirror: true }, right: {}, up: { rotation: 270 }, down: { rotation: 90 } },
+};
+const PIN_PORT_TYPES = Object.freeze(Object.keys(TURNS));
+const SIDES = { left: { x: -1, y: 0 }, right: { x: 1, y: 0 }, up: { x: 0, y: -1 }, down: { x: 0, y: 1 } };
+const PIN_PORT_SIDES = Object.freeze(Object.keys(SIDES));
+const REACH = 16;
+const BODY = 2 * GRID;
+const HALF = 0.75 * GRID;
+const sideOf = (dir) => PIN_PORT_SIDES.find((side) => SIDES[side].x === Math.sign(dir.x) && SIDES[side].y === Math.sign(dir.y));
+const strip = (from, to, pad = 0) => ({
+x: Math.min(from.x, to.x) - pad, y: Math.min(from.y, to.y) - pad,
+w: Math.abs(to.x - from.x) + 2 * pad, h: Math.abs(to.y - from.y) + 2 * pad,
+});
+const out = (from, d, length) => ({ x: from.x + d.x * length, y: from.y + d.y * length });
+function portBoxes(at, side, name) {
+const d = SIDES[side];
+const end = out(at, d, BODY);
+const width = 0.5 * GRID * (name.replace(/[_{}$\\]/g, '').length + 1);
+const text = d.y
+? { x: at.x - width / 2, y: d.y < 0 ? end.y - GRID : end.y, w: width, h: GRID }
+: { x: d.x < 0 ? end.x - width : end.x, y: at.y - HALF, w: width, h: 2 * HALF };
+return [strip(out(at, d, GRID / 4), end, HALF * 0.9), text];
+}
+function obstacles(circuit) {
+const segments = [];
+for (const net of circuit.nets.values()) {
+for (const path of net.paths()) for (let i = 1; i < path.length; i++) segments.push({ net, rect: strip(path[i - 1], path[i]) });
+}
+const bodies = [...circuit.components.values()].filter((part) => part.type !== 'solder').map((part) => ({ ...part.bboxWorld(), of: part.refdes }));
+const texts = [...circuit.labels.values()].filter((label) => label.text?.trim() && !label.hidden).map((label) => ({ ...label.inkRect(), of: `the text ${label.text}` }));
+return { segments, blocks: [...bodies, ...texts] };
+}
+function placesOnNet(circuit, net, type, name, wanted) {
+const { segments, blocks } = obstacles(circuit);
+const key = (p) => `${p.x},${p.y}`;
+const arms = new Map();
+for (const path of net.paths()) {
+for (let i = 1; i < path.length; i++) {
+const [a, b] = [path[i - 1], path[i]];
+const d = { x: Math.sign(b.x - a.x), y: Math.sign(b.y - a.y) };
+if (d.x && d.y) continue;
+for (let p = a; key(p) !== key(b); p = out(p, d, GRID)) {
+const next = out(p, d, GRID);
+for (const [q, side] of [[p, sideOf(d)], [next, sideOf({ x: -d.x, y: -d.y })]]) {
+if (!arms.has(key(q))) arms.set(key(q), { at: q, sides: new Set() });
+arms.get(key(q)).sides.add(side);
+}
+}
+}
+}
+const pins = circuit._netEnv(null).pins;
+const gates = new Set(net.terminals.map(({ comp }) => circuit.getComponent(comp)).flatMap((part) => part.terminalDefs.filter((t) => t.direction === 'gate').map((t) => key(part.terminalWorld(t.name)))));
+const usual = type === 'output' ? 'right' : 'left';
+const cost = (side) => (wanted ? (side === wanted ? 0 : Infinity) : side === usual ? 0 : SIDES[side].y ? 3 : 6);
+const rowsOfOthers = new Set([...circuit.nets.values()].filter((other) => other !== net).flatMap((other) => other.junctions.map(({ y }) => y)));
+const run = (from, side) => {
+let cells = 0;
+for (let p = from; arms.get(key(p))?.sides.has(side); cells++) {
+p = out(p, SIDES[side], GRID);
+if (arms.get(key(p)).sides.size !== 2 || pins.has(key(p))) return cells + 1;
+}
+return cells;
+};
+const places = [];
+for (const { at, sides } of arms.values()) {
+for (const side of PIN_PORT_SIDES) {
+if (sides.has(side) || cost(side) === Infinity) continue;
+const d = SIDES[side];
+const pin = pins.get(key(at));
+if (pin && sideOf(pin) !== side) continue;
+const [before, after] = d.y ? [run(at, 'left'), run(at, 'right')] : [run(at, 'up'), run(at, 'down')];
+const back = sideOf({ x: -d.x, y: -d.y });
+const inLine = sides.has(back);
+const atLead = sides.size === 2 && inLine && [1, 2].some((cells) => gates.has(key(out(at, SIDES[back], cells * GRID)))) && Math.max(before, after) > 2;
+const shape = atLead ? 4 : inLine ? 0 : 2 + Math.abs(before - after) / 4 - (!d.y && rowsOfOthers.has(at.y) ? 1 : 0);
+const near = d.y ? 1 : 2;
+for (let cells = near; cells <= REACH; cells++) {
+const place = out(at, d, cells * GRID);
+const lead = strip(out(at, d, GRID / 4), place, GRID / 4);
+const boxes = portBoxes(place, side, name);
+if (blocks.some((rect) => rectsOverlap(lead, rect))) break;
+if (segments.some(({ net: other, rect }) => other === net && rectsOverlap(lead, rect))) break;
+if (boxes.some((box) => blocks.some((rect) => rectsOverlap(box, rect)) || segments.some(({ rect }) => rectsOverlap(box, rect)))) continue;
+const crossed = segments.filter(({ rect }) => rectsOverlap(lead, rect)).length;
+places.push({ at, place, side, score: cost(side) + shape + (cells - near) / 2 + 4 * crossed });
+break;
+}
+}
+}
+return places.sort((a, b) => a.score - b.score);
+}
+function placeAtPin(circuit, ref, name, wanted) {
+const { segments, blocks } = obstacles(circuit);
+const at = circuit.getComponent(ref.comp).terminalWorld(ref.term);
+const pins = circuit._netEnv(null).pins;
+const dir = pins.get(`${at.x},${at.y}`);
+const side = (dir && sideOf(dir)) || wanted || 'right';
+const d = SIDES[side];
+let blocker = null;
+for (let cells = 1; cells <= REACH; cells++) {
+const lead = out(at, d, cells * GRID);
+const over = blocks.find((rect) => rectsOverlap(strip(out(at, d, GRID / 4), lead, GRID / 4), rect));
+if (over || pins.has(`${lead.x},${lead.y}`)) return { blocker: blocker ?? over?.of ?? null };
+const turned = wanted ?? side;
+const place = turned === side ? lead : out(lead, SIDES[turned], 2 * GRID);
+const boxes = portBoxes(place, turned, name);
+const under = blocks.find((rect) => boxes.some((box) => rectsOverlap(box, rect)));
+if (!under && !segments.some(({ rect }) => boxes.some((box) => rectsOverlap(box, rect)))) return { at, place, side: turned };
+blocker ??= under?.of ?? null;
+}
+return { blocker };
+}
+function addPinPort(circuit, ref, type, name, { side = null, displayLabel = null } = {}) {
+const net = circuit.netOfTerminal(ref);
+const pin = `${ref.comp}.${ref.term}`;
+const free = net ? null : placeAtPin(circuit, ref, name, side);
+const places = net ? placesOnNet(circuit, net, type, name, side).slice(0, 8) : free.place ? [free] : [];
+let failure = null;
+for (const { at, place, side: turned } of places) {
+const { rotation = 0, mirror = false } = TURNS[type][turned];
+const usual = !!getSymbol(type).defaultMirrorX;
+const topology = circuit._snapshotNetTopology();
+const port = circuit.addComponent(type, { refdes: name, ...place, rotation, mirrorX: mirror ? !usual : undefined });
+try {
+if (displayLabel) circuit.renameComponent(port.refdes, port.refdes, { displayLabel });
+if (net) circuit.wireTo(`${port.refdes}.p`, at);
+else circuit.connect(pin, `${port.refdes}.p`);
+return port;
+} catch (error) {
+failure = error;
+circuit.removeComponent(port.refdes);
+circuit._restoreNetTopology(topology);
+}
+}
+throw failure ?? new Error(`there is no room for a port at ${pin}${side ? ` at the side ${side}` : ''}. ${free?.blocker ? `Move ${free.blocker} away from the pin.` : 'Move a part to make room.'}`);
+}
+__exports.PIN_PORT_TYPES = PIN_PORT_TYPES;
+__exports.PIN_PORT_SIDES = PIN_PORT_SIDES;
+};
+
 __modules["src/core/pin-rails.js"] = function (__require, __exports) {
 __exports.railRotation = railRotation;
 __exports.railHang = railHang;
@@ -41748,7 +41973,7 @@ if (path && path.length >= 2) paths.push(path);
 }
 return reduceBranches(paths, unique, false, { prune: true });
 }
-return centreJogs(branchesFromSegments(straightenBars(centreBars(tree.segs, tree.graph, env), tree.graph, env), tree.graph, pts, env), env);
+return centreJogs(branchesFromSegments(centreRungs(straightenBars(centreBars(tree.segs, tree.graph, env), tree.graph, env), tree.graph, env), tree.graph, pts, env), env);
 }
 function centreJogs(branches, env) {
 const out = branches.slice();
@@ -41966,6 +42191,76 @@ for (let pass = 0; pass < 8; pass++) {
 const next = improve(edges);
 if (!next) break;
 edges = next;
+}
+return edges;
+}
+function centreRungs(segs, graph, env) {
+const cell = (v) => { const p = graph.px(v); return [p.x / GRID, p.y / GRID]; };
+const pins = new Set(graph.terminalIds.map((v) => String(cell(v))));
+const edges = new Set(segs);
+const cost = (a, b) => edgeWeight({ x: a[0] * GRID, y: a[1] * GRID }, { x: b[0] * GRID, y: b[1] * GRID }, env) ?? Infinity;
+for (const along of [0, 1]) {
+const at = (u, w) => (along === 0 ? [u, w] : [w, u]);
+const edge = (u, w, v, x) => segKey(graph.id(...at(u, w)), graph.id(...at(v, x)));
+const has = (u, w, v, x) => edges.has(edge(u, w, v, x));
+const starts = [...edges].map((e) => cell(Number(e.split('|')[0])));
+for (const [x, y] of starts) {
+const [u0, w] = along === 0 ? [x, y] : [y, x];
+const joins = (u) => !pins.has(String(at(u, w))) && has(u, w - 1, u, w) && has(u, w, u, w + 1);
+if (!has(u0, w, u0 + 1, w) || has(u0 - 1, w, u0, w) || !joins(u0)) continue;
+let u1 = u0 + 1;
+while (has(u1, w, u1 + 1, w) && !pins.has(String(at(u1, w))) && !has(u1, w - 1, u1, w) && !has(u1, w, u1, w + 1)) u1++;
+if (has(u1, w, u1 + 1, w) || !joins(u1)) continue;
+const reach = (u, step) => {
+let end = w + step;
+while (!pins.has(String(at(u, end))) && has(u, end, u, end + step) && !has(u - 1, end, u, end) && !has(u, end, u + 1, end)) end += step;
+return end;
+};
+const middle = Math.round((Math.max(reach(u0, -1), reach(u1, -1)) + Math.min(reach(u0, 1), reach(u1, 1))) / 2);
+const price = (row) => { let sum = 0; for (let u = u0; u < u1; u++) sum += cost(at(u, row), at(u + 1, row)); return sum; };
+if (middle === w || price(middle) > price(w) + 1e-9) continue;
+for (let u = u0; u < u1; u++) {
+edges.delete(edge(u, w, u + 1, w));
+edges.add(edge(u, middle, u + 1, middle));
+}
+}
+}
+for (const along of [0, 1]) {
+const at = (u, w) => (along === 0 ? [u, w] : [w, u]);
+const edge = (u, w, v, x) => segKey(graph.id(...at(u, w)), graph.id(...at(v, x)));
+const has = (u, w, v, x) => edges.has(edge(u, w, v, x));
+const pin = (u, w) => pins.has(String(at(u, w)));
+for (const [x, y] of [...edges].flatMap((e) => e.split('|').map((v) => cell(Number(v))))) {
+const [rail, w] = along === 0 ? [x, y] : [y, x];
+if (pin(rail, w) || !has(rail, w - 1, rail, w) || !has(rail, w, rail, w + 1)) continue;
+for (const side of [-1, 1]) {
+if (!has(rail, w, rail + side, w) || has(rail, w, rail - side, w)) continue;
+let corner = rail + side;
+while (has(corner, w, corner + side, w) && !pin(corner, w) && !has(corner, w - 1, corner, w) && !has(corner, w, corner, w + 1)) corner += side;
+if (pin(corner, w) || has(corner, w, corner + side, w) || has(corner, w - 1, corner, w) === has(corner, w, corner, w + 1)) continue;
+const down = has(corner, w, corner, w + 1) ? 1 : -1;
+let end = w + down;
+while (has(corner, end, corner, end + down) && !pin(corner, end) && !has(corner, end, corner + 1, end) && !has(corner, end, corner - 1, end)) end += down;
+if (pin(corner, end) || has(corner, end, corner, end + down) || has(corner, end, corner - side, end)) continue;
+let last = corner;
+while (has(last, end, last + side, end) && !pin(last, end) && (last === corner || (!has(last, end - 1, last, end) && !has(last, end, last, end + 1)))) last += side;
+if (!pin(last, end)) continue;
+const reach = (step) => {
+let to = w + step;
+while (!pin(rail, to) && has(rail, to, rail, to + step) && !has(rail - 1, to, rail, to) && !has(rail, to, rail + 1, to)) to += step;
+return to;
+};
+const middle = Math.round((reach(-1) + reach(1)) / 2);
+if (middle === w || (middle - end) * down >= 0) continue;
+const rung = (row) => { const list = []; for (let u = rail; u !== corner; u += side) list.push([at(u, row), at(u + side, row)]); return list; };
+const leg = (from) => { const list = []; for (let v = from; v !== end; v += down) list.push([at(corner, v), at(corner, v + down)]); return list; };
+const price = (list) => list.reduce((sum, [a, b]) => sum + cost(a, b), 0);
+const [before, after] = [[...rung(w), ...leg(w)], [...rung(middle), ...leg(middle)]];
+if (price(after) > price(before) + Math.abs(middle - w) * 1.01) continue;
+for (const [a, b] of before) edges.delete(segKey(graph.id(...a), graph.id(...b)));
+for (const [a, b] of after) edges.add(segKey(graph.id(...a), graph.id(...b)));
+}
+}
 }
 return edges;
 }
@@ -42229,7 +42524,7 @@ if (distance < STEP) near = Math.max(near, distance === 0 ? 2 : 1);
 }
 n += near;
 }
-return n;
+return pts.length === 2 && n === 1 ? 0 : n;
 }
 function onBodyBoundary(p, r) {
 return ((p.x === r.x || p.x === r.x + r.w) && p.y >= r.y && p.y <= r.y + r.h) ||
@@ -60410,6 +60705,7 @@ const DOCUMENT_COMMANDS = [
 { name: 'pictures', aliases: ['picture'], help: 'pictures | picture ID NAME | picture ID --unnamed (name a picture on the drawing, for the notes)' },
 { name: 'report', help: 'report [--guide G] (the notes as a report: the figures they embed and what to look at)' },
 { name: 'rail', help: 'rail REF.TERM ground|supply (a rail wired to a pin)' },
+{ name: 'port', help: 'port REF.TERM input|output NAME (a port wired to a pin or its net)' },
 { name: 'supplybar', help: 'supplybar on|off <refdes> ...' },
 { name: 'net', help: 'net <id> add|drop|name|label|rm ...' },
 { name: 'nets', help: 'list nets' },

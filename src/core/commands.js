@@ -44,6 +44,7 @@ import { addPartsTable, partsTableParts } from './parts-table.js';
 import { RENUMBER_ORDERS, renumberParts } from './renumber.js';
 import { swapCandidates, swapComponentType } from './swap.js';
 import { PIN_RAIL_TYPES, addPinRail } from './pin-rails.js';
+import { PIN_PORT_SIDES, PIN_PORT_TYPES, addPinPort } from './pin-ports.js';
 import { fixAllIssues, tidySelection } from './tidy.js';
 import { applyArrangement, arrangementCandidates } from './arrange.js';
 import { builtInDrawings, cellPatterns } from './arrange-builtins.js';
@@ -628,6 +629,8 @@ export function commandHelp() {
     '                                   G sets the figure size: ieee-1col, ieee-2col, a4 (the default), or WIDTH@PT (12cm@9).',
     '  fix                            - Apply the safe Design Check repairs: route again, snap to the grid, and move labels.',
     '  rail REF.TERM ground|supply|vcm - Connect a ground, a supply, or VCM one cell from a pin that is not connected.',
+    '  port REF.TERM input|output NAME [--side left|right|up|down] - Add a port with its name and its wire to a pin, or to the wire of that pin.',
+    '                                   The editor finds the place with room for the port. By default, an input is at the left, and an output at the right.',
     '  box ID... [--text TEXT] [--shape circle] - Draw a dashed box one cell around parts, nets, and labels. --shape circle draws a circle.',
     '  stubs <refdes> ...             - Add a wire stub with a label (net1, net2, ...) to each terminal that is not connected.',
     '                                   The command skips a stub that makes a short circuit.',
@@ -1754,6 +1757,22 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const ref = circuit.resolveTerm(pos[0]);
     const marker = addPinRail(circuit, ref, type);
     return result(`${marker.refdes} (${type}) on ${ref.comp}.${ref.term}`, { refdes: marker.refdes }, true);
+  }
+  if (cmd === 'port') {
+    const [term, type, name] = pos;
+    const side = flags.side?.[0] ?? null;
+    if (!term || !PIN_PORT_TYPES.includes(type) || !name || (flags.side && !PIN_PORT_SIDES.includes(side))) throw new Error('usage: port REF.TERM input|output NAME [--side left|right|up|down]');
+    const ref = circuit.resolveTerm(term);
+    // A second port of one name: the pin gets a short wire with that name, and
+    // nets with the same name are connected.
+    const same = componentNameIdentity(name);
+    if (PIN_PORT_TYPES.includes(circuit.components.get(same)?.type) && !circuit.netOfTerminal(ref)) {
+      const { stubs } = addTerminalStubs(circuit, [ref.comp], { terms: [`${ref.comp}.${ref.term}`], names: { [`${ref.comp}.${ref.term}`]: name } });
+      return result(`${same} is already a port, so ${ref.comp}.${ref.term} has a short wire with that name`, { stubs }, true);
+    }
+    const port = addPinPort(circuit, ref, type, name, { side, displayLabel: hasNameMarkup(name) ? name : null });
+    const { x, y } = port.transform;
+    return result(`${port.refdes} (${type}) on ${ref.comp}.${ref.term} at ${pp(x, y)}`, { refdes: port.refdes, x, y }, true);
   }
   if (cmd === 'stubs' || cmd === 'stub') {
     const usage = 'usage: stubs <refdes> ... | stub REF.TERM ... --name NAME';

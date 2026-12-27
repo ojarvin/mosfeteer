@@ -151,6 +151,7 @@ export const DOCUMENT_COMMANDS = [
   { name: 'pictures', aliases: ['picture'], help: 'pictures | picture ID NAME | picture ID --unnamed (name a picture on the drawing, for the notes)' },
   { name: 'report', help: 'report [--guide G] (the notes as a report: the figures they embed and what to look at)' },
   { name: 'rail', help: 'rail REF.TERM ground|supply (a rail wired to a pin)' },
+  { name: 'port', help: 'port REF.TERM input|output NAME (a port wired to a pin or its net)' },
   { name: 'supplybar', help: 'supplybar on|off <refdes> ...' },
   { name: 'net', help: 'net <id> add|drop|name|label|rm ...' },
   { name: 'nets', help: 'list nets' },

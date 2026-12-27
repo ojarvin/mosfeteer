@@ -75,16 +75,19 @@ export function drawPastGateNames(circuit, refs, draw) {
 
 /** Connect `refs` as Circuit#connect does. With three or more gates on one
  *  row, the straight gate wire comes first, from each gate to the next one,
- *  and the other pins join it. */
+ *  and the other pins join it. A net that has wires keeps them. */
 export function connectPins(circuit, refs) {
   const rows = new Map();
   for (const at of rowGates(circuit, refs)) rows.set(at.gate.y, [...(rows.get(at.gate.y) ?? []), at]);
   const row = ([...rows.values()].sort((a, b) => b.length - a.length)[0] ?? []).sort((a, b) => a.gate.x - b.gate.x);
   const gates = row.map(({ part }) => ({ comp: part.refdes, term: 'g' }));
-  // A net that has wires keeps them, and the new pins join it.
   const plain = () => drawPastGateNames(circuit, refs, () => circuit.connect(...refs));
   const twice = new Set(refs.map(({ comp, term }) => `${comp}.${term}`)).size < refs.length;
-  if (row.length < 3 || twice || refs.some((ref) => circuit.netOfTerminal(ref))) return plain();
+  // Two gates get this wire too when the net has other pins with wires: the
+  // diode connection of a mirror that a second command completes.
+  const wired = refs.filter((ref) => circuit.netOfTerminal(ref));
+  const least = wired.length ? 2 : 3;
+  if (row.length < least || twice || wired.some(({ term }) => term === 'g') || wired.length === refs.length) return plain();
   const others = refs.filter(({ comp, term }) => term !== 'g' || !gates.some((gate) => gate.comp === comp));
   const topology = circuit._snapshotNetTopology();
   try {

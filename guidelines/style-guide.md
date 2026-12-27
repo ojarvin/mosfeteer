@@ -401,6 +401,8 @@ overlap.
 - Turn an op-amp so that the input with the feedback faces the side where the
   feedback wire runs; that wire then does not cross the other input. Nested
   feedback paths are at equal distances, three cells apart.
+- `port REF.TERM input|output NAME` puts a port at a pin or on the wire of its
+  net, where there is room for it and its name.
 - A bias port sits one cell above the middle of the wire between the gates.
 - A tie from an upper drain to the lower gates of a cascode mirror runs down
   the center line between the gates. The diode device that biases the cascode

@@ -76,8 +76,10 @@ hard body clearance, with terminal-direction and label preferences as tie-breaks
 a three-way Y becomes one centered T-junction. Of equally long trees, a straight
 run takes the row or column of a pin or of a corner where that removes a bend (`straightenBars`),
 and a bend on another net's wire counts as an overlap. A jog goes to the middle
-of its two legs (`centreJogs`), a wire through a label costs two cells for each
-cell of it, and a wire keeps two cells from the wire of a different net where a
+of its two legs (`centreJogs`), and a wire that leaves a straight run between
+two pins, to another run or by one step to a pin, leaves it at the middle
+(`centreRungs`). A straight wire beside a label never detours for it. A wire
+through a label costs two cells for each cell of it, and a wire keeps two cells from the wire of a different net where a
 short detour gives that (`BESIDE_WIRE_COST`). `cross` draws two mirrored nets
 that change sides as an X on their center line (`drawMirroredCross`,
 `src/core/cross-coupling.js`): up to four cells wide and high, clear of
