@@ -96,6 +96,11 @@ function textLines(circuit) {
     });
 }
 
+/** Two pins of one column with a trunk, and a wire that joins it, as the
+ *  prompt shows them. */
+export const TRUNK_EXAMPLE = `connect A.p B.p
+connect C.q --at 160 160 --via 0,160`;
+
 /** How to draw: the rules of the style guide that a script must keep. */
 const DRAWING = `- x increases to the right and y increases down. The grid is ${GRID} units. Put each part origin, pin, wire point, and label on a multiple of ${GRID}.
 - --rot turns a part clockwise about its origin: at 90, a pin at (x,y) goes to (-y,x). --mirrorX changes x to -x after the turn, --mirrorY changes y to -y.
@@ -106,14 +111,24 @@ const DRAWING = `- x increases to the right and y increases down. The grid is ${
 - In a transistor circuit a column is one line of drains and sources, and a row is one line of devices. The columns of a symmetrical circuit are at equal distances from its center line.
 - In a drawing that has parts, use its columns and rows. Add new ones with the same gaps.
 - Leave space. Keep at least one empty grid cell around each body, and two cells (${2 * GRID} units) between rows. Bodies must not overlap.
-- Signals go from left to right: inputs at the left, outputs at the right. Supplies are on one top rail, grounds on one bottom rail.
+- Signals go from left to right: inputs at the left, outputs at the right. Supplies are at the top, and grounds are at the bottom.
 - Put PMOS on the upper rows and NMOS on the lower rows, with an open corridor between them (about ${4 * GRID} units).
 - Stack devices in columns: the source of the upper device and the drain of the lower device are at the same point.
 - Draw a differential pair as mirror images: one side has --mirrorX, and the shared tail is on the center line.
 - Draw a current mirror, and each pair of devices with one gate net, side by side with the gates facing each other and one short bus between them.
-- Put the bias circuit at the left of the signal path, on the same rows and rails. A complete circuit includes its bias from one reference current I_{BIAS}, unless the request gives the bias voltages.
+- Put the bias circuit at the left of the signal path, on the same rows. A complete circuit includes its bias from one reference current I_{BIAS}, unless the request gives the bias voltages.
+- All supplies are on one line and all grounds are on one line. The highest pin that needs a supply sets the supply line: it is one cell (${GRID} units) above that pin. The lowest pin that needs a ground sets the ground line: it is one cell below that pin. Do not put these lines farther away.
+- For the pins that set a line, use rail: rail M1.s supply, rail M2.s ground. The command adds the symbol one cell from the pin, and draws the wire. Use it before you connect another wire to that pin.
+- For a pin that is farther from its line, put the symbol on the line, directly above or below the pin: add supply VDD1 --at X Y, then connect VDD1.p to the pin. If a part is in the way of that straight wire, use rail there also.
 - Give each supply or ground connection its own supply or ground symbol. Do not draw wires between supply symbols or between ground symbols.
 - connect without --at routes the wire. To give a route yourself, use connect REF.TERM --at X Y --via X,Y;X,Y. Keep wires horizontal and vertical, with few bends and few crossings.
+- A wire leaves a pin in the direction of the pin, away from the body. It goes at least one cell (${GRID} units) in that direction before it turns. Never let a wire turn at the pin, and never put an --at or --via point directly above or below a pin that points left or right, or directly beside a pin that points up or down. The editor then adds a step to the wire, and the step looks like a mistake.
+- When pins of one net are on one column or on one row and point in the same direction, connect them to each other first. The editor draws one straight line one cell outside the pins. This line is the trunk.
+- Then join each other wire of that net to the trunk, or to the straight wire between two pins, with --at. The point is on that line, at the middle between its two pins. Do not join at a pin or at a corner.
+- For example, A.p is at (200,0), B.p is at (200,320), and the two pins point left. C.q is at (0,80) and points down. The trunk is at x 160, and its middle is at y 160:
+${TRUNK_EXAMPLE}
+- A signal that goes from one stage to the next stays on one row: the middle of the trunk of a stage has the same y as the middle of the output wire of the stage before it. Then the wire between the stages is one straight line. Put that row in your list of rows.
+- A wire between two pins has two bends at most, and a wire that joins a trunk has one at most. Only a feedback wire that goes around the circuit has more. If a wire needs more, change its points or the place of a part.
 - A wire ends at a port. Join a load to the wire between junctions, not on the port pin. Never add a solder part: the editor draws the dots.
 - Name each signal net with connect --name. A name with markup is a label: V_{OUT}, I_{BIAS}. The commands use the plain name, its letters and digits only (VOUT).
 - Give a port the name of its signal when you add it: add input V_{INP} --at X Y. The port shows that name.

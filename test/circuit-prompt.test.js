@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
-import { BLOCK_DIAGRAM_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
+import { BLOCK_DIAGRAM_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, TRUNK_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
 import { markedBlock, textFingerprint, withoutFence } from '../src/core/ai-exchange.js';
 import { notesFingerprint } from '../src/core/notes-prompt.js';
 
@@ -193,6 +193,28 @@ test('the example in the prompt draws clean, and each part is on its lists of co
       }
     }
   }
+});
+
+test('the wires of the trunk example have no jog: one straight trunk, and one bend to its middle', () => {
+  assert.ok(circuitPrompt(new Circuit(), { request: 'x' }).includes(TRUNK_EXAMPLE));
+  const circuit = new Circuit();
+  // The pins are where the prompt says: A.p (200,0), B.p (200,320), and C.q (0,80).
+  run(circuit, 'add nmos A --at 320 0', 'add nmos B --at 320 320', 'add resistor C --at 0 0 --rot 90',
+    ...TRUNK_EXAMPLE.replaceAll('.p', '.g').replaceAll('.q', '.b').split('\n'));
+  assert.deepEqual(['A.g', 'B.g', 'C.b'].map((pin) => { const [ref, term] = pin.split('.'); const { x, y } = circuit.getComponent(ref).terminalWorld(term); return [x, y]; }), [[200, 0], [200, 320], [0, 80]]);
+  assert.equal(circuit.nets.size, 1);
+  const [net] = circuit.nets.values();
+  const corners = new Set(net.paths().flat().map(({ x, y }) => `${x},${y}`));
+  assert.deepEqual([...corners].sort(), ['0,160', '0,80', '160,0', '160,160', '160,320', '200,0', '200,320']);
+});
+
+test('the prompt puts the supply and the ground of the outermost pins one cell from them', () => {
+  const prompt = circuitPrompt(new Circuit(), { request: 'x' });
+  const commands = [...prompt.matchAll(/rail M\d\.s (?:supply|ground)/g)].map(([text]) => text);
+  assert.deepEqual(commands, ['rail M1.s supply', 'rail M2.s ground']);
+  const circuit = new Circuit();
+  run(circuit, 'add pmos M1 --at 0 0', 'add nmos M2 --at 0 320', ...commands);
+  for (const net of circuit.nets.values()) assert.equal(net.paths()[0].reduce((sum, p, i, path) => sum + (i ? Math.abs(p.x - path[i - 1].x) + Math.abs(p.y - path[i - 1].y) : 0), 0), 40);
 });
 
 test('the system diagram in the prompt draws clean, with equal gaps, and the next prompt shows its sizes and arrowheads', () => {

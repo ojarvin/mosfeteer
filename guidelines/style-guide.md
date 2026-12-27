@@ -25,8 +25,9 @@ deliverable must also report clean in `eval`.
   right.
 - Rows and columns everywhere; every array, pair, and stack reads at a
   glance.
-- Supplies form a **straight horizontal line at the top**; grounds form a
-  straight horizontal line at the **bottom**.
+- Supplies form a **straight horizontal line at the top**, one cell above the
+  highest pin that needs one; grounds form a straight horizontal line at the
+  **bottom**, one cell below the lowest.
 - No overlaps, no stray long wires, no dangling terminals, no redundant
   parallel ground/supply runs. One device, one place, one purpose.
 - A successful schematic is **electrically correct, readable, editable, and
@@ -339,6 +340,13 @@ overlap.
 
 - All `supply` symbols go on one line — the **top rail**. All `ground`
   symbols go on one line — the **bottom rail**.
+- The outermost pins set the lines: the top rail is one cell above the
+  highest pin that needs a supply, the bottom rail one cell below the lowest
+  that needs a ground, and neither is farther away. `rail REF.TERM
+  supply|ground` (`v` and `g` over the pin) puts those symbols there.
+- A pin of a different row has its symbol on the same rail, on the pin's own
+  column with one straight wire. Where a part blocks that wire, the symbol
+  sits one cell from the pin instead.
 - Connect each supply or ground symbol directly to the intended local net.
   Symbols on the same visual rail remain independent: never wire two supplies
   together or two grounds together unless the topology explicitly requires it.
@@ -536,6 +544,13 @@ corresponding net branch.
 The router finds a legal route; these place it where a person would draw it.
 Check each route against them and correct it with `net <id> segment-move`.
 
+- **A wire leaves a pin along its lead.** It runs at least one cell away from
+  the body before it turns, and no route point sits on the pin's own column
+  (for a pin that points left or right) or row (for one that points up or
+  down). A point there makes the wire step out and back, a jog.
+- **Pins in line share one trunk.** Pins of one net on one column or row
+  that point the same way join each other first, by one straight line a cell
+  outside them. The other wires of the net join that trunk, not a pin.
 - **A tap joins a straight run at its middle.** A branch leaving a straight
   wire between two pins (a drain-to-drain run in a stack) joins it at the
   grid point midway between the pins, not next to either; the junction then
@@ -816,17 +831,18 @@ node src/cli/index.js <circuit> "connect M1.s M2.d --name N"
 the column by adding the next device one symbol height (160 for MOS)
 below.
 
-### Supplies on a rail, grounds on a rail
+### Supplies and grounds
 
 ```sh
-node src/cli/index.js <circuit> "add supply VDD --at 240 -320"
-node src/cli/index.js <circuit> "add supply VDD2 --at 720 -320"
-node src/cli/index.js <circuit> "add ground VSS --at 240 320"
-node src/cli/index.js <circuit> "add ground VSS2 --at 600 320"
+node src/cli/index.js <circuit> "rail M3.s supply"
+node src/cli/index.js <circuit> "rail M4.s supply"
+node src/cli/index.js <circuit> "rail M1.s ground"
+node src/cli/index.js <circuit> "rail M2.s ground"
 ```
 
-Both supplies sit on the same top rail line and both grounds on the same
-bottom rail line; there is **no net between them** — each icon connects to its
+M3 and M4 are the highest parts and M1 and M2 the lowest, so these set the top
+and the bottom rail. A pin on a different row has its symbol on the same rail
+(`add supply VDD3 --at X Y`, then `connect`). There is **no net between them** — each icon connects to its
 own local physical net. Do not add visible `VDD` or `VSS` text unless requested;
 the symbols provide that visual convention. If a visible rail name is requested,
 use one deliberate label rather than labeling every icon.

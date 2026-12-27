@@ -138,7 +138,8 @@ or view the editor itself.
    pin lands on another part's pin is joined to it: clear the spot first
    (`rm` the old part, or move it away) and check `nets` for stray nets.
 2. **Rails and ports.** `rail M9.s supply` / `rail M7.s ground` wires a
-   rail marker one cell out from a pin. Add each port one cell of wire from
+   rail marker one cell out from a pin: the outermost pins set the rails, and
+   the symbols of other rows go on the same line. Add each port one cell of wire from
    the pin it drives (`add input VINP --at X Y`); ports on the same side
    share one column, so an output tapped from a node lines up with the
    input port on its side (`style-guide.md` §8).
@@ -277,6 +278,8 @@ Before presenting the design:
   checked in a browser rendering;
 - every part's x is one of the columns and its y one of the rows (`list`;
   `style-guide.md` §2.3), and parts with the same function share a line;
+- every wire leaves its pin along the lead for a cell, with no jog, and pins
+  in line share one straight trunk;
 - every gate-sharing pair faces itself; ports sit one cell from their pins,
   same-side ports in one column; net labels follow `style-guide.md` §8.1;
 - the notes exist, start with the title and the `Author:` line, state every
