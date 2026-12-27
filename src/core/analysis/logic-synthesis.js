@@ -22,19 +22,23 @@ export const MAX_SYNTHESIS_INPUTS = 8;
 export const MAX_SYNTHESIS_OUTPUTS = 8;
 /** Up to this many inputs, the inputs are drawn as wired rails; more are
  *  joined to the gates by name. */
-const WIRED_INPUTS = 4;
+export const WIRED_INPUTS = 6;
 
 export const SYNTHESIS_STYLES = ['and-or', 'nand', 'or-and', 'nor'];
-export const SYNTHESIS_GATES = ['inverter', 'and', 'nand', 'or', 'nor'];
+export const SYNTHESIS_GATES = ['inverter', 'and', 'nand', 'or', 'nor', 'xor', 'xnor'];
 // A name, or a bus bit of one (`D[3]`, `D<3>`).
 const NAME = /^[A-Za-z][A-Za-z0-9_]*(?:\[\d+\]|<\d+>)?$/;
+
+/** A subscript typed with braces, as in an equation, without them: C_{IN} is C_IN. */
+const SUBSCRIPT = /^([A-Za-z][A-Za-z0-9]*)_\{([A-Za-z0-9]+)\}/;
 
 /**
  * Signal names typed as a list, with spaces or commas between them; a bus range
  * (`D[3:0]`, `D<3:0>`) is its bits, first to last (`D[3]` ... `D[0]`).
  */
 export function signalNames(text) {
-  return nameList(text).flatMap((name) => {
+  return nameList(text).flatMap((typed) => {
+    const name = typed.replace(SUBSCRIPT, '$1_$2');
     const bus = busBits(name);
     if (!bus?.range) return [name];
     const [open, close] = name.endsWith('>') ? ['<', '>'] : ['[', ']'];
@@ -118,31 +122,110 @@ function normalizeSynthesisOptions(options = {}) {
   return { style, gates, maxInputs };
 }
 
-const literalTex = (inputs) => ([k, v]) => (v ? logicNameTex(inputs[k]) : `\\overline{${logicNameTex(inputs[k])}}`);
+/** The exclusive OR of the inputs at `ks`, in TeX. */
+const parityTex = (ks, inputs) => ks.map((k) => logicNameTex(inputs[k])).join(' \\oplus ');
+
+/** A literal `[k, v]` in TeX: variable k is one input, or the exclusive OR of some (`vars[k]`). */
+const literalTex = (inputs, vars) => ([k, v]) => {
+  const tex = parityTex(vars[k], inputs);
+  if (!v) return `\\overline{${tex}}`;
+  return vars[k].length > 1 ? `(${tex})` : tex;
+};
 
 /** A sum of products, or a product of sums, in TeX. */
-function formTex(terms, pos, inputs) {
+function formTex(terms, pos, inputs, vars) {
   if (!terms.length) return pos ? '1' : '0';
   if (terms.some((term) => !term.length)) return pos ? '0' : '1';
-  const literal = literalTex(inputs);
+  const literal = literalTex(inputs, vars);
   if (!pos) return terms.map((term) => term.map(literal).join(' \\cdot ')).join(' + ');
   return terms.map((term) => (term.length > 1 && terms.length > 1 ? `(${term.map(literal).join(' + ')})` : term.map(literal).join(' + '))).join(' \\cdot ');
 }
 
 /**
- * One function minimized: `ones`, `zeros`, the rest free. A sum of products
+ * One function of `vars` minimized: `ones`, `zeros`, the rest free. A sum of products
  * covers the ones; a product of sums is the complement's sum of products,
- * each product a sum of complemented literals. Returns `{ terms, pos, tex }`.
+ * each product a sum of complemented literals. Returns `{ terms, pos, vars, tex }`.
  */
-function minimized(ones, zeros, n, pos, inputs) {
+function minimizedOver(ones, zeros, vars, pos, inputs) {
+  const n = vars.length;
   const all = Array.from({ length: 2 ** n }, (_, i) => i);
   const free = (taken) => all.filter((i) => !taken.has(i));
   if (!pos) {
     const terms = minimalCover(ones, free(new Set([...ones, ...zeros])), n);
-    return { terms, pos, tex: formTex(terms, pos, inputs) };
+    return { terms, pos, vars, tex: formTex(terms, pos, inputs, vars) };
   }
   const terms = minimalCover(zeros, free(new Set([...ones, ...zeros])), n).map((term) => term.map(([k, v]) => [k, 1 - v]));
-  return { terms, pos, tex: formTex(terms, pos, inputs) };
+  return { terms, pos, vars, tex: formTex(terms, pos, inputs, vars) };
+}
+
+/** What a form costs: the inputs of its gates, and its inverters. */
+function formCost({ terms, vars, parity = [] }) {
+  const literals = new Map(terms.flat().map((literal) => [literal.join(), literal]));
+  const gates = terms.reduce((sum, term) => sum + (term.length > 1 ? term.length : 0), terms.length > 1 ? terms.length : 0);
+  const made = [...literals.values()].reduce((sum, [k, v]) => sum + (vars[k].length > 1 ? vars[k].length : 1 - v), 0);
+  return gates + made + (parity.length ? parity.length + 1 : 0);
+}
+
+/**
+ * One function minimized, with exclusive ORs where they make it smaller.
+ * `values` has 1, 0, or null (free) for each row. Two tests find them, each
+ * of them exact:
+ * - An input that changes the output in each row leaves the function:
+ *   f = x XOR g, with g a function of the others (a sum, a parity).
+ * - Two inputs that count only as equal or different become one variable,
+ *   their exclusive OR (a comparison).
+ * Returns the form of minimizedOver, with `parity`: the inputs that the form
+ * is in an exclusive OR with.
+ */
+function minimized(values, pos, inputs, exclusive) {
+  const rowsOf = (table, wanted) => table.flatMap((v, i) => (v === wanted ? [i] : []));
+  const form = (table, vars, parity) => {
+    const inner = minimizedOver(rowsOf(table, 1), rowsOf(table, 0), vars, pos, inputs);
+    if (!parity.length) return inner;
+    const constant = !inner.terms.length ? +pos : inner.terms.some((term) => !term.length) ? +!pos : null;
+    const xs = parityTex(parity, inputs);
+    const lone = inner.terms.length === 1 && inner.terms[0].length === 1;
+    const tex = constant === 0 ? xs : constant === 1 ? `\\overline{${xs}}` : `${xs} \\oplus ${lone ? inner.tex : `(${inner.tex})`}`;
+    return { ...inner, parity, tex };
+  };
+  let best = form(values, inputs.map((_, k) => [k]), []);
+  if (!exclusive) return best;
+  // The table without variable k: `merge(row with 0, row with 1)` gives each value, undefined for no fit.
+  const without = (table, n, k, merge) => {
+    const bit = 2 ** (n - 1 - k);
+    const out = [];
+    for (let row = 0; row < table.length; row++) {
+      if (row & bit) continue;
+      const v = merge(row, row | bit);
+      if (v === undefined) return null;
+      out.push(v);
+    }
+    return out;
+  };
+  const same = (a, b) => (a === null ? b : b === null || a === b ? a : undefined);
+  const flip = (v) => (v === null ? null : 1 - v);
+  let state = { table: values, vars: inputs.map((_, k) => [k]), parity: [] };
+  const step = ({ table, vars, parity }) => {
+    const n = vars.length;
+    for (let k = 0; k < n; k++) {
+      const next = without(table, n, k, (zero, one) => same(table[zero], flip(table[one])));
+      if (next) return { table: next, vars: vars.filter((_, i) => i !== k), parity: [...parity, ...vars[k]] };
+    }
+    for (let j = 0; j < n; j++) {
+      for (let k = j + 1; k < n; k++) {
+        const bit = 2 ** (n - 1 - j);
+        // The row with x_k = 1 is the row with x_k = 0 and the other x_j.
+        const next = without(table, n, k, (zero, one) => same(table[zero], table[one ^ bit]));
+        if (next) return { table: next, vars: vars.map((v, i) => (i === j ? [...v, ...vars[k]] : v)).filter((_, i) => i !== k), parity };
+      }
+    }
+    return null;
+  };
+  while ((state = step(state))) {
+    const found = form(state.table, state.vars, [...state.parity].sort((a, b) => a - b));
+    if (formCost(found) < formCost(best)) best = found;
+  }
+  return best;
 }
 
 /** The gate network: hash-consed nodes, each built one time. */
@@ -226,22 +309,37 @@ class Network {
     throw new Error('no allowed gate combines signals: allow AND, NAND, OR, or NOR');
   }
 
-  literal([k, v]) {
-    return v ? this.inputs[k] : this.not(this.inputs[k]);
+  /** Exclusive OR of any number, or its complement: a gate, or a chain of them. */
+  xor(xs, inverted = false) {
+    if (xs.length === 1) return inverted ? this.not(xs[0]) : xs[0];
+    if (xs.length > this.maxInputs) return this.xor([this.xor(xs.slice(0, this.maxInputs)), ...xs.slice(this.maxInputs)], inverted);
+    const [op, other] = inverted ? ['xnor', 'xor'] : ['xor', 'xnor'];
+    return this.has(op) ? this.gate(op, xs) : this.not(this.gate(other, xs));
+  }
+
+  literal([k, v], vars) {
+    return this.xor(vars[k].map((input) => this.inputs[input]), !v);
   }
 
   /** One minimized function, built in `style`. */
-  build({ terms, pos }, style) {
+  build({ parity = [], ...form }, style) {
+    if (!parity.length) return this.buildForm(form, style);
+    const inner = this.buildForm(form, style);
+    const xs = parity.map((k) => this.inputs[k]);
+    return inner.kind === 'const' ? this.xor(xs, !!inner.value) : this.xor([...xs, inner]);
+  }
+
+  buildForm({ terms, pos, vars }, style) {
     if (!terms.length) return this.constant(pos ? 1 : 0);
     if (terms.some((term) => !term.length)) return this.constant(pos ? 0 : 1);
-    const inner = (term) => term.map((literal) => this.literal(literal));
+    const inner = (term) => term.map((literal) => this.literal(literal, vars));
     if (style === 'and-or') return this.or(terms.map((term) => this.and(inner(term))));
     if (style === 'or-and') return this.and(terms.map((term) => this.or(inner(term))));
     // NAND–NAND: f = NAND of the products' NANDs (a lone literal enters
     // complemented); NOR–NOR the dual on the sums.
     const [outer, sub] = style === 'nand' ? ['nand', 'nand'] : ['nor', 'nor'];
     if (terms.length === 1) return style === 'nand' ? this.and(inner(terms[0])) : this.or(inner(terms[0]));
-    return this.combine(outer, terms.map((term) => (term.length === 1 ? this.not(this.literal(term[0])) : this.combine(sub, inner(term)))));
+    return this.combine(outer, terms.map((term) => (term.length === 1 ? this.not(this.literal(term[0], vars)) : this.combine(sub, inner(term)))));
   }
 }
 
@@ -255,7 +353,7 @@ function simulate(network, row, n) {
       const args = node.args.map((arg) => values[arg.id]);
       const all = args.every(Boolean);
       const any = args.some(Boolean);
-      values.push({ inverter: 1 - args[0], buffer: args[0], and: +all, nand: +!all, or: +any, nor: +!any, tristate: args[0] }[node.op]);
+      values.push({ inverter: 1 - args[0], buffer: args[0], and: +all, nand: +!all, or: +any, nor: +!any, xor: args.reduce((a, b) => a ^ b, 0), xnor: 1 - args.reduce((a, b) => a ^ b, 0), tristate: args[0] }[node.op]);
     }
   }
   return values;
@@ -281,21 +379,21 @@ export function synthesizeLogic(rawSpec, rawOptions = {}) {
   if (only && !options.gates.includes(only)) return { ok: false, error: `${only.toUpperCase()}–${only.toUpperCase()} needs ${only.toUpperCase()} gates allowed` };
   const gates = only ? options.gates.filter((gate) => gate === only || gate === 'inverter') : options.gates;
   const network = new Network(inputs, { ...options, gates });
+  // An exclusive OR needs its gate, or the complement gate and one that inverts.
+  const exclusive = (gates.includes('xor') || gates.includes('xnor')) && ['inverter', 'nand', 'nor'].some((gate) => gates.includes(gate));
   const outputs = [];
   try {
     for (const output of spec.outputs) {
       const rows = [...output.values];
       const where = (wanted) => rows.flatMap((v, i) => (wanted.includes(v) ? [i] : []));
-      const ones = where(['1']);
-      const zeros = where(['0']);
       const floating = where(['Z']);
-      const data = minimized(ones, zeros, n, pos, inputs);
+      const data = minimized(rows.map((v) => ({ 0: 0, 1: 1 }[v] ?? null)), pos, inputs, exclusive);
       if (!floating.length) {
         outputs.push({ name: output.name, values: output.values, tex: data.tex, enableTex: null, node: network.build(data, options.style) });
         continue;
       }
       // Z in places: a tri-state buffer, enabled where the output is driven.
-      const enable = minimized(where(['0', '1', '-']), floating, n, pos, inputs);
+      const enable = minimized(rows.map((v) => +(v !== 'Z')), pos, inputs, exclusive);
       const node = network.gate('tristate', [network.build(data, options.style), network.build(enable, options.style)]);
       outputs.push({ name: output.name, values: output.values, tex: floating.length === rows.length ? null : data.tex, enableTex: enable.tex, node });
     }
@@ -312,6 +410,9 @@ export function synthesizeLogic(rawSpec, rawOptions = {}) {
       // A buffer after a tri-state is always driven: the output has a
       // tri-state of its own.
       output.node = network.add(`tristate:${output.name}`, { kind: 'gate', op: node.op, type: node.type, args: node.args });
+    } else if (node.op === 'inverter' && node.inverts.kind === 'input') {
+      // The complement of an input: an inverter of its own, and not a buffer after a shared one.
+      output.node = network.add(`inverter:${output.name}`, { kind: 'gate', op: 'inverter', type: 'inverter', args: node.args });
     } else if (node.kind !== 'gate' || node.inverts?.kind === 'input' || driven.has(node.id)) {
       output.node = network.add(`buffer:${output.name}`, { kind: 'gate', op: 'buffer', type: 'buffer', args: [node] });
     }
@@ -400,8 +501,52 @@ const pinOffsets = (node) => (node.op === 'tristate' || node.type === 'inverter'
 
 const pinsOf = (node) => (node.op === 'tristate' ? ['a', 'en'] : node.type === 'inverter' || node.type === 'buffer' ? ['a'] : ['a', 'b', 'c'].slice(0, node.args.length));
 
-/** The complement of an input, made in the header (rails, or stubs). */
-const complementOf = (node) => node.kind === 'gate' && node.inverts?.kind === 'input' ? node.inverts : null;
+/** The input that `node` is the complement of, or null: such a gate is in
+ *  the header, with a rail or stubs of its own. */
+const inputComplement = (node) => node.kind === 'gate' && node.inverts?.kind === 'input' ? node.inverts : null;
+
+/** The inverters of an input that one gate reads: each can stand before that gate. */
+function loneInverters(nodes) {
+  const reads = (node) => nodes.reduce((sum, other) => sum + (other.args || []).filter((arg) => arg === node).length, 0);
+  return new Set(nodes.filter((node) => node.op === 'inverter' && inputComplement(node) && reads(node) === 1));
+}
+
+/** How hard a drawing is to read: its bends and crossings, then the length of its wires in cells. */
+function wireCost(circuit) {
+  const flat = [];
+  const upright = [];
+  let bends = 0;
+  let length = 0;
+  for (const net of circuit.nets.values()) {
+    for (const path of net.paths()) {
+      bends += path.length - 2;
+      for (const seg of segmentsOf([path])) {
+        length += (Math.abs(seg.b.x - seg.a.x) + Math.abs(seg.b.y - seg.a.y)) / GRID;
+        (seg.a.y === seg.b.y ? flat : upright).push({ net, seg });
+      }
+    }
+  }
+  const between = (v, p, q) => v > Math.min(p, q) && v < Math.max(p, q);
+  const crossings = flat.reduce((sum, h) => sum + upright.filter((v) => v.net !== h.net && between(v.seg.a.x, h.seg.a.x, h.seg.b.x) && between(h.seg.a.y, v.seg.a.y, v.seg.b.y)).length, 0);
+  const names = [...circuit.labels.values()].filter((label) => label.netId).length;
+  return 4 * (bends + crossings) + length / 4 + 50 * names;
+}
+
+/** The wired mode with the clearest drawing: the inverters in a header above
+ *  the gates (rails), or each that one gate reads in line before it. */
+function clearestMode(circuit, result) {
+  if (!loneInverters(result.nodes).size) return 'rails';
+  const costs = ['rails', 'inline'].map((mode) => {
+    const trial = new circuit.constructor();
+    try {
+      layOut(trial, result, { x: 0, y: 0 }, mode, []);
+      return { mode, cost: wireCost(trial) };
+    } catch {
+      return { mode, cost: Infinity };
+    }
+  });
+  return costs[1].cost < costs[0].cost ? 'inline' : 'rails';
+}
 
 /**
  * Draw `result` (synthesizeLogic) into `circuit`, its top left at `at`
@@ -410,7 +555,7 @@ const complementOf = (node) => node.kind === 'gate' && node.inverts?.kind === 'i
  * that reads one is a stub named for it. A gate the router cannot reach is
  * joined by name; where even that finds no room, the inputs are joined by
  * name, then each connection. Returns `{ refs, mode }`: the parts added,
- * and 'rails', 'inputs', or 'names'. All or nothing: a name already in the
+ * and 'rails', 'inline', 'inputs', or 'names'. All or nothing: a name already in the
  * drawing leaves the drawing as it was and throws.
  */
 export function drawSynthesis(circuit, result, { at = null, wired = null, modes = null } = {}) {
@@ -430,11 +575,13 @@ export function drawSynthesis(circuit, result, { at = null, wired = null, modes 
   const labelsBefore = new Set(circuit.labels.keys());
   // Wired where the router finds room; else joined by name, the inputs
   // first, then each connection.
-  const tried = modes || [...(useRails ? ['rails'] : []), 'inputs', 'names'];
+  const best = useRails && !modes ? clearestMode(circuit, result) : null;
+  const tried = modes || [...(best === 'inline' ? ['inline'] : []), ...(useRails ? ['rails'] : []), 'inputs', 'names'];
   for (const [i, mode] of tried.entries()) {
     const added = [];
     try {
       layOut(circuit, result, origin, mode, added);
+      showSubscripts(circuit, added);
       return { refs: added, mode };
     } catch (err) {
       for (const ref of added.reverse()) if (circuit.components.has(ref)) circuit.removeComponent(ref);
@@ -446,8 +593,10 @@ export function drawSynthesis(circuit, result, { at = null, wired = null, modes 
 }
 
 function layOut(circuit, result, origin, mode, added) {
-  const useRails = mode === 'rails';
+  const useRails = mode !== 'inputs' && mode !== 'names';
   const nodes = result.nodes;
+  const inline = mode === 'inline' ? loneInverters(nodes) : new Set();
+  const complementOf = (node) => (inline.has(node) ? null : inputComplement(node));
   const ref = new Map(); // node id -> refdes
   const pos = new Map(); // node id -> { x, y } of the part's origin
   const place = (node, type, x, y, refdes = null) => {
@@ -672,10 +821,14 @@ function layOut(circuit, result, origin, mode, added) {
     }
     return turns.size;
   };
+  // An exclusive OR is a cell longer than the other gates.
+  const longer = (d) => (order.some((node) => depth.get(node.id) === d && (node.op === 'xor' || node.op === 'xnor')) ? GRID : 0);
+  // A constant on a pin has its ground or supply symbol before the gate.
+  const tied = (d) => (order.some((node) => depth.get(node.id) === d && node.args.some((arg) => arg.kind === 'const')) ? 3 * GRID : 0);
   const starts = [null, railsRight + 4 * GRID + 3 * GRID];
   for (let d = 2; d <= columns + 1; d++) {
     const turns = d <= columns ? turning(d) : result.outputs.filter((output) => portY.get(output.name) !== wantY.get(output.node.id)).length;
-    starts.push(starts[d - 1] + GATE + Math.max(GAP, (turns + 2) * GRID) + (useRails ? 0 : NAMED_GAP));
+    starts.push(starts[d - 1] + GATE + longer(d - 1) + Math.max(GAP, (turns + 2) * GRID) + tied(d) + (useRails ? 0 : NAMED_GAP));
   }
   // The first column's pins four cells past the rails: room for a ground or
   // a supply hung on one.
@@ -699,7 +852,7 @@ function layOut(circuit, result, origin, mode, added) {
     }
   } else {
     const tapRows = new Map(ordered.map((input) => [input.id, readers.get(input.id).filter(({ node }) => depth.get(node.id) === 1)
-      .map(({ node, pin }) => wantY.get(node.id) + pinOffsets(node)[pinsOf(node).indexOf(pin)])]));
+      .map(({ node, pin }) => wantY.get(node.id) + (pin === 'en' ? 3 * GRID : pinOffsets(node)[pinsOf(node).indexOf(pin)]))]));
     const allTaps = [...tapRows.values()].flat();
     // Two cells apart, as a gate's pins are: a port level with its own tap
     // runs straight on into the gate.
@@ -724,7 +877,7 @@ function layOut(circuit, result, origin, mode, added) {
 
   // The channel a wire into column d turns in: from two cells past the
   // column before's outputs to two cells before its inputs.
-  const channelBefore = (d) => [columnX(d - 1) + 5 * GRID, columnX(d) - 5 * GRID];
+  const channelBefore = (d) => [columnX(d - 1) + longer(d - 1) + 5 * GRID, columnX(d) - 5 * GRID];
   const terminal = (node) => `${ref.get(node.id)}.${node.kind === 'input' ? 'p' : 'y'}`;
   const pinPoint = (node, pin) => circuit.getComponent(ref.get(node.id)).terminalWorld(pin);
   const later = []; // connections left to the router
@@ -829,7 +982,7 @@ function layOut(circuit, result, origin, mode, added) {
   for (const output of result.outputs) {
     const term = `${output.name}.p`;
     if (!drawn) later.push([term, terminal(output.node)]);
-    else conns.push({ net: netOf(output.node), from: pinPoint(output.node, 'y'), pin: circuit.getComponent(output.name).terminalWorld('p'), term, target: output.name, source: ref.get(output.node.id), channel: [columnX(Math.max(columns, 1)) + 5 * GRID, outX - 2 * GRID], fallback: [term, terminal(output.node)] });
+    else conns.push({ net: netOf(output.node), from: pinPoint(output.node, 'y'), pin: circuit.getComponent(output.name).terminalWorld('p'), term, target: output.name, source: ref.get(output.node.id), channel: [columnX(Math.max(columns, 1)) + longer(Math.max(columns, 1)) + 5 * GRID, outX - 2 * GRID], fallback: [term, terminal(output.node)] });
   }
   const above = header ? headerBottom + 2 * GRID : origin.y;
   const placed = drawWires(circuit, nets, conns, { above });
@@ -887,6 +1040,17 @@ function joinByName(circuit, a, b, given = null) {
     }
   }
   if (!port) namedStub(circuit, a, name);
+}
+
+/** Name the ports with an underscore as the editor does: C_IN is the part CIN with the label C_{IN}. */
+function showSubscripts(circuit, added) {
+  for (const [i, name] of added.entries()) {
+    const [, base, low] = name.match(/^([A-Za-z][A-Za-z0-9]*)_([A-Za-z0-9]+)$/) || [];
+    if (!base || circuit.components.has(base + low)) continue;
+    const label = `${base}_{${low}}`;
+    added[i] = circuit.renameComponent(name, base + low, { displayLabel: label }).refdes;
+    for (const net of [...circuit.nets.values()]) if (net.name === name) circuit.renameNet(net, label);
+  }
 }
 
 /** The name that a port gives its net: its label (Y_{0} for Y0). */
@@ -1050,12 +1214,13 @@ function drawWires(circuit, nets, conns, { above }) {
 /** A rail from `y` (its port's row) to its farthest taps, and the taps. */
 function railPaths(paths, terms, x, y, taps, ref, pinPoint) {
   if (!taps.length) return;
-  const points = taps.map(({ node, pin }) => ({ term: `${ref.get(node.id)}.${pin}`, at: pinPoint(node, pin) }));
-  const ys = [y, ...points.map((p) => p.at.y)];
+  const points = taps.map(({ node, pin }) => ({ term: `${ref.get(node.id)}.${pin}`, at: pinPoint(node, pin), row: pinPoint(node, pin).y + (pin === 'en' ? GRID : 0) }));
+  const ys = [y, ...points.map((p) => p.row)];
   paths.push([{ x, y: Math.min(...ys) }, { x, y: Math.max(...ys) }]);
-  for (const { term, at: point } of points) {
+  for (const { term, at: point, row } of points) {
     terms.push(term);
-    paths.push([{ x, y: point.y }, point]);
+    // The enable of a tri-state is below it: its wire comes up into the pin.
+    paths.push(row === point.y ? [{ x, y: row }, point] : [{ x, y: row }, { x: point.x, y: row }, point]);
   }
 }
 

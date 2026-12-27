@@ -606,3 +606,22 @@ export function validateWiring(net) {
   }
   return errors;
 }
+
+/** A drawing's grid edges, one per cell step, as a set of keys. */
+export function unitEdges(paths) {
+  const out = new Set();
+  for (const path of paths || []) {
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1];
+      const b = path[i];
+      if (a.x !== b.x && a.y !== b.y) return null;
+      const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
+      for (let k = 0; k < n; k++) {
+        const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
+        const q = { x: a.x + ((b.x - a.x) * (k + 1)) / n, y: a.y + ((b.y - a.y) * (k + 1)) / n };
+        out.add(p.x < q.x || (p.x === q.x && p.y < q.y) ? `${p.x},${p.y}|${q.x},${q.y}` : `${q.x},${q.y}|${p.x},${p.y}`);
+      }
+    }
+  }
+  return out;
+}

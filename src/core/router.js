@@ -578,7 +578,7 @@ export function steinerBranches(terminals, env = { rects: [], pins: new Map(), w
   const k = unique.length;
   if (k <= 1) return [];
   if (k === 2) {
-    const path = smartRoute(unique[0], unique[1], env);
+    const path = smartRoute(unique[0], unique[1], env) ?? wireAround(unique[0], unique[1], env);
     return path && path.length >= 2 ? centreJogs([path], env) : [];
   }
   const canceled = () => env?.signal?.aborted || env?.canceled?.() === true;
@@ -605,6 +605,42 @@ export function steinerBranches(terminals, env = { rects: [], pins: new Map(), w
     return reduceBranches(paths, unique, false, { prune: true });
   }
   return centreJogs(branchesFromSegments(centreRungs(straightenBars(centreBars(tree.segs, tree.graph, env), tree.graph, env), tree.graph, env), tree.graph, pts, env), env);
+}
+
+/** How far from its pins, and from the box of the two, a wire around goes, in cells. */
+const AROUND_PIN = 6;
+const AROUND_ROOM = 12;
+
+/**
+ * The wire between two pins that no usual shape can join: out from one pin,
+ * along a free row (or column), and back to the other pin, with four bends.
+ * The two feedback wires between two rows of gates cross each other so.
+ * Null for no safe way.
+ */
+function wireAround(from, to, env) {
+  let best = null;
+  let bestScore = null;
+  const axes = [['x', 'y'], ['y', 'x']];
+  for (const [along, across] of axes) {
+    const low = Math.min(from[across], to[across]) - AROUND_ROOM * GRID;
+    const high = Math.max(from[across], to[across]) + AROUND_ROOM * GRID;
+    const at = (a, c) => ({ [along]: a, [across]: c });
+    for (let out = -AROUND_PIN; out <= AROUND_PIN; out++) {
+      const a = from[along] + out * GRID;
+      if (!out || !hardSafe([from, at(a, from[across])], env)) continue;
+      for (let back = -AROUND_PIN; back <= AROUND_PIN; back++) {
+        const b = to[along] + back * GRID;
+        if (!back || !hardSafe([at(b, to[across]), to], env)) continue;
+        for (let c = low; c <= high; c += GRID) {
+          const path = [{ ...from }, at(a, from[across]), at(a, c), at(b, c), at(b, to[across]), { ...to }];
+          if (c === from[across] || c === to[across] || a === b || !hardSafe(path, env)) continue;
+          const score = scoreCandidate(path, env);
+          if (!best || cmpScore(score, bestScore) < 0) [best, bestScore] = [path, score];
+        }
+      }
+    }
+  }
+  return best;
 }
 
 /**

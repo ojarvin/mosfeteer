@@ -29,7 +29,7 @@ const STYLES = [
   ['or-and', 'OR–AND (product of sums)'],
   ['nor', 'NOR–NOR'],
 ];
-const GATE_NAMES = { inverter: 'Inverter', and: 'AND', nand: 'NAND', or: 'OR', nor: 'NOR' };
+const GATE_NAMES = { inverter: 'Inverter', and: 'AND', nand: 'NAND', or: 'OR', nor: 'NOR', xor: 'XOR', xnor: 'XNOR' };
 // A cell steps through these on a click.
 const CYCLE = ['0', '1', 'Z', '-'];
 
@@ -304,7 +304,7 @@ export function installLogicSynthesisUi() {
       row('Style', 'synthesis-style', style),
       row('Most inputs', 'synthesis-fan-in', fanIn),
       el('div', { class: 'signal-flow-source wide-field' }, [el('span', { class: 'signal-flow-source-name', text: 'Allowed' }), gates]),
-      el('p', { class: 'field-hint', text: 'If an output is equal to an input or to a constant, a buffer drives it. If an output is Z in some rows, a tri-state buffer drives it.' }),
+      el('p', { class: 'field-hint', text: 'If an output is equal to an input or to a constant, a buffer drives it. NAND–NAND and NOR–NOR do not use XOR and XNOR. If an output is Z in some rows, a tri-state buffer drives it.' }),
     ]),
     el('h3', { class: 'logic-title', text: 'Truth table' }),
     el('div', { class: 'synthesis-table' }),

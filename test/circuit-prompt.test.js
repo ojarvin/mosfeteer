@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
+import { analyzeLogic } from '../src/core/analysis/logic.js';
 import { symbolTypeNames } from '../src/core/components/index.js';
-import { BLOCK_DIAGRAM_EXAMPLE, CROSS_EXAMPLE, OPAMP_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, TRANSISTOR_EXAMPLE, X_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
+import { BLOCK_DIAGRAM_EXAMPLE, CROSS_EXAMPLE, LOGIC_EXAMPLE, OPAMP_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, TRANSISTOR_EXAMPLE, X_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
 import { markedBlock, textFingerprint, withoutFence } from '../src/core/ai-exchange.js';
 import { notesFingerprint } from '../src/core/notes-prompt.js';
 
@@ -321,6 +322,36 @@ test('the prompt has only the commands that draw, and the commands of a subject 
   assert.ok(heads('Make a full adder from its truth table.').includes('synthesize'));
   // The prompt of an empty design stays short: the user pays for each token.
   assert.ok(circuitPrompt(new Circuit(), { request: 'Draw an OTA.' }).length < 30000);
+  for (const request of ['Draw a 3-bit counter.', 'Draw a full adder.', 'Draw a block diagram of a receiver.']) assert.ok(circuitPrompt(new Circuit(), { request }).length < 22000, request);
+});
+
+test('the prompt has the rules of the kinds of drawing that the request or the drawing has, and all of them if none is named', () => {
+  const has = (request, circuit = new Circuit()) => {
+    const prompt = circuitPrompt(circuit, { request });
+    return { circuit: prompt.includes('### Op-amps and feedback'), logic: prompt.includes('## Logic circuits'), blocks: prompt.includes('## System diagrams') };
+  };
+  const all = { circuit: true, logic: true, blocks: true };
+  for (const request of ['Draw a 3-bit counter with D flip-flops.', 'Draw a full adder.', 'Draw a phase-frequency detector.', 'Draw an XOR gate.']) assert.deepEqual(has(request), { circuit: false, logic: true, blocks: false }, request);
+  for (const request of ['Draw a two-stage op-amp.', 'Draw an OTA.', 'Draw a gate bias circuit with PMOS transistors.']) assert.deepEqual(has(request), { circuit: true, logic: false, blocks: true }, request);
+  assert.deepEqual(has('Draw a signal flow diagram of a biquad.'), { circuit: false, logic: false, blocks: true });
+  assert.deepEqual(has('Draw something nice.'), all);
+  assert.deepEqual(has('Draw a CMOS NAND gate.'), all);
+  // The parts of the drawing count too.
+  const gates = new Circuit();
+  run(gates, 'add dff FF1 --at 0 0');
+  assert.deepEqual(has('Add one more.', gates), { circuit: false, logic: true, blocks: false });
+});
+
+test('the logic example draws clean, with the chain on straight wires', () => {
+  const prompt = circuitPrompt(new Circuit(), { request: 'Draw a counter.' });
+  assert.ok(prompt.includes(LOGIC_EXAMPLE));
+  const circuit = new Circuit();
+  run(circuit, ...LOGIC_EXAMPLE.split('\n').filter((line) => !line.startsWith('#')));
+  assert.deepEqual(evaluate(circuit).issues, []);
+  const wire = circuit.netOfTerminal({ comp: 'U1', term: 'y' });
+  assert.equal(wire.paths()[0].length, 2);
+  assert.equal(analyzeLogic(circuit).ok, true);
+  assert.match(runCommand(new Circuit(), prompt.match(/synthesize logic A B C S=\d+ CO=\d+/)[0]).text, /S = A ⊕ B ⊕ C/);
 });
 
 test('the prompt has each part type, with the pins that the part has', () => {

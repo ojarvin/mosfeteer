@@ -4,7 +4,7 @@ import { Circuit, componentNameIdentity, NET_HIGHLIGHT_COLORS, referenceMarkerNa
 import { GRID, onGrid } from '../src/core/grid.js';
 import { segThroughInterior } from '../src/core/router.js';
 import { svgString } from '../src/core/render.js';
-import { runCommand } from '../src/core/commands.js';
+import { evaluate, runCommand } from '../src/core/commands.js';
 import { moveWireRun } from '../src/core/wireedit.js';
 
 test('parseTermRef parses REFDES.TERM and rejects malformed', () => {
@@ -1564,23 +1564,109 @@ test('managed reciprocal diagonal nets infer a cross-coupled pair with protected
   assert.equal([...c.components.values()].filter((x) => x.type === 'solder').length, 0);
 });
 
+function assertOrthogonal(net) {
+  for (const path of net.paths()) for (let i = 1; i < path.length; i++) assert.ok(path[i].x === path[i - 1].x || path[i].y === path[i - 1].y);
+}
+
+/** Two rows of gates, the lower one the mirror image of the upper one. */
+function gateRows(c, columns, gap = 400) {
+  columns.forEach(([type, x], i) => {
+    c.addComponent(type, { refdes: `T${i + 1}`, x, y: 0 });
+    c.addComponent(type, { refdes: `B${i + 1}`, x, y: gap, mirrorY: true });
+    for (const row of ['T', 'B']) if (i) c.connect(`${row}${i}.y`, `${row}${i + 1}.a`);
+  });
+}
+
+/** The two feedback nets are mirror images with one diagonal each, and Design Check is clean. */
+function assertCrossed(c, nets, center) {
+  const [a, b] = nets.map((net) => net.paths().flatMap((path) => path.slice(1).map((q, i) => [path[i], q])).filter(([p, q]) => p.x !== q.x && p.y !== q.y));
+  assert.equal(a.length, 1);
+  assert.equal(b.length, 1);
+  const ends = (pair, flip) => pair.map((p) => `${p.x},${flip ? 2 * center - p.y : p.y}`).sort();
+  assert.deepEqual(ends(a[0], true), ends(b[0], false));
+  assert.deepEqual(evaluate(c).issues.filter((issue) => issue.kind !== 'unconnected-terminal'), []);
+}
+
+test('the feedback of two mirrored gates to each other is an X: a latch, with its ports first or last, and wired in the editor', () => {
+  for (const type of ['nand2_gate', 'nor2_gate']) {
+    const c = new Circuit();
+    gateRows(c, [[type, 0]]);
+    const first = c.connect('T1.y', 'B1.b');
+    const second = c.connect('B1.y', 'T1.b');
+    assertCrossed(c, [first, second], 200);
+    assert.equal(c.netOfTerminal('T1.y'), first, 'the net stays the same net');
+    assert.equal(c.netOfTerminal('T1.b'), second);
+  }
+  const ported = new Circuit();
+  gateRows(ported, [['nor2_gate', 0]]);
+  for (const line of ['port T1.a input R', 'port B1.a input S', 'port T1.y output Q', 'port B1.y output P', 'connect T1.y B1.b', 'connect B1.y T1.b']) runCommand(ported, line);
+  assertCrossed(ported, [ported.netOfTerminal('T1.y'), ported.netOfTerminal('B1.y')], 200);
+  assert.deepEqual([ported.netOfTerminal('B1.b').name, ported.netOfTerminal('T1.b').name], ['Q', 'P']);
+  // The feedback leaves in the middle of a net of three pins.
+  const tapped = new Circuit();
+  gateRows(tapped, [['nand2_gate', 0], ['inverter', 480]], 480);
+  for (const [refdes, y] of [['T3', 0], ['B3', 480]]) tapped.addComponent('inverter', { refdes, x: 960, y, mirrorY: y > 0 });
+  runCommand(tapped, 'connect T2.y T3.a B1.b');
+  runCommand(tapped, 'connect B2.y B3.a T1.b');
+  assertCrossed(tapped, [tapped.netOfTerminal('T2.y'), tapped.netOfTerminal('B2.y')], 240);
+  // Two inverters: the input and the output are on one row.
+  const inverters = new Circuit();
+  gateRows(inverters, [['inverter', 0]]);
+  for (const line of ['port T1.y output Q', 'port B1.y output P', 'connect T1.y B1.a', 'connect B1.y T1.a']) runCommand(inverters, line);
+  assertCrossed(inverters, [inverters.netOfTerminal('T1.y'), inverters.netOfTerminal('B1.y')], 200);
+  const clicked = new Circuit();
+  gateRows(clicked, [['nand2_gate', 0]]);
+  clicked.wireTo('T1.y', clicked.getComponent('B1').terminalWorld('b'));
+  clicked.wireTo('T1.b', clicked.getComponent('B1').terminalWorld('y'));
+  assertCrossed(clicked, [clicked.netOfTerminal('T1.y'), clicked.netOfTerminal('B1.y')], 200);
+});
+
+test('a long feedback has a small X in the middle; a pair that is no mirror image, or a wire that the user shaped, keeps its wires', () => {
+  const c = new Circuit();
+  gateRows(c, [['nand2_gate', 0], ['inverter', 480], ['inverter', 960]], 560);
+  const nets = [c.connect('T3.y', 'B1.b'), c.connect('B3.y', 'T1.b')];
+  assertCrossed(c, nets, 280);
+  const [[p, q]] = nets[0].paths().flatMap((path) => path.slice(1).map((end, i) => [path[i], end])).filter(([a, b]) => a.x !== b.x && a.y !== b.y);
+  assert.equal(Math.abs(p.x - q.x), Math.abs(p.y - q.y), 'at 45 degrees');
+  assert.ok(Math.abs((p.x + q.x) / 2 - 480) <= 40);
+
+  // The lower gates are one cell to the side: around, with four bends.
+  const beside = new Circuit();
+  gateRows(beside, [['nand2_gate', 0]], 560);
+  beside.moveComponent('B1', 40, 560);
+  beside.connect('T1.y', 'B1.b');
+  const around = beside.connect('B1.y', 'T1.b');
+  assertOrthogonal(around);
+  assert.equal(around.paths()[0].length, 6);
+  assert.deepEqual(evaluate(beside).issues.filter((issue) => issue.kind !== 'unconnected-terminal'), []);
+
+  const shaped = new Circuit();
+  gateRows(shaped, [['nand2_gate', 0]], 560);
+  const drawn = shaped.wireTo('T1.y', shaped.getComponent('B1').terminalWorld('b'), [{ x: 320, y: 0 }, { x: 320, y: 200 }, { x: -240, y: 200 }, { x: -240, y: 520 }]);
+  const before = JSON.stringify(drawn.paths());
+  shaped.connect('B1.y', 'T1.b');
+  assert.equal(JSON.stringify(shaped.netOfTerminal('T1.y').paths()), before);
+});
+
 test('cross-coupling inference rejects unmirrored component transforms', () => {
   const c = new Circuit();
   c.addComponent('nmos', { refdes: 'M1', x: 120, y: 0, mirrorX: false, mirrorY: false });
   c.addComponent('nmos', { refdes: 'M2', x: 520, y: 0, mirrorX: false, mirrorY: false });
   c.connect('M1.d', 'M2.s');
-  assert.throws(() => c.connect('M1.s', 'M2.d'), /no clear route for the wire/);
-  assert.equal(c.netOfTerminal('M1.s'), null);
-  assert.equal(c.netOfTerminal('M2.d'), null);
+  const net = c.connect('M1.s', 'M2.d');
+  assert.ok(!net.allowDiagonal, 'the wire goes around, and no diagonal is a guess');
+  assertOrthogonal(net);
+  assert.deepEqual(evaluate(c).issues.filter((issue) => issue.severity === 'error' && issue.kind !== 'unconnected-terminal'), []);
 });
 
 test('cross-coupling inference rejects already routed multi-terminal structures', () => {
   const c = new Circuit();
   mirroredMosPair(c);
   c.connect('M1.d', 'M2.s', 'M1.g');
-  assert.throws(() => c.connect('M1.s', 'M2.d'), /no clear route for the wire/);
-  assert.equal(c.netOfTerminal('M1.s'), null);
-  assert.equal(c.netOfTerminal('M2.d'), null);
+  const net = c.connect('M1.s', 'M2.d');
+  assert.ok(!net.allowDiagonal, 'the wire goes around, and no diagonal is a guess');
+  assertOrthogonal(net);
+  assert.deepEqual(evaluate(c).issues.filter((issue) => issue.severity === 'error' && issue.kind !== 'unconnected-terminal'), []);
 });
 
 test('cross-coupling inference requires exactly one candidate', () => {

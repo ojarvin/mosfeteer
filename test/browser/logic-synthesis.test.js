@@ -37,10 +37,10 @@ describe('logic synthesis', { skip: browserSkip() }, () => {
     await h.evaluate(`(() => { const cell = document.querySelector('.synthesis-cell[data-output="0"][data-row="2"]'); cell.focus(); cell.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true })); })()`);
     assert.equal(await cellValues(), '0110');
     assert.equal(await h.evaluate(`document.activeElement.dataset.row`), '3');
-    // A XOR B, a sum of two products with a complement in each.
+    // A XOR B is one gate.
     await h.until(`document.querySelectorAll('.synthesis-expression .mo, .synthesis-expression mo').length > 0`);
     assert.equal(await h.evaluate(`document.querySelectorAll('.synthesis-expression').length`), 1);
-    assert.match(await h.evaluate(`document.querySelector('.synthesis-gates').textContent`), /2 inverters, 2 AND2, 1 OR2/);
+    assert.match(await h.evaluate(`document.querySelector('.synthesis-gates').textContent`), /1 XOR2/);
   });
 
   test('another input keeps the table: each row takes the row with the same inputs', async () => {

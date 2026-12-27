@@ -185,7 +185,7 @@ const FLAG_ARITY = {
   'unit-c': 1,
 };
 
-const SYNTHESIZE_USAGE = 'usage: synthesize logic IN ... OUT=VALUES ... [--style and-or|nand|or-and|nor] [--gates inverter,and,nand,or,nor] [--max-inputs 2|3] [--at X Y] [--print]';
+const SYNTHESIZE_USAGE = 'usage: synthesize logic IN ... OUT=VALUES ... [--style and-or|nand|or-and|nor] [--gates inverter,and,nand,or,nor,xor,xnor] [--max-inputs 2|3] [--at X Y] [--print]';
 
 /** Split a command line into array honoring double-quoted strings. */
 export function splitArgs(line) {
@@ -1155,7 +1155,8 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const synthesized = synthesizeLogic(spec, options);
     if (!synthesized.ok) throw new Error(synthesized.error);
     // The bar over a bus bit's name, its bit left bare: D̅[0].
-    const plain = (tex) => plainTexText(tex.replace(/\\cdot/g, '·').replace(/\\overline\{((?:\\mathrm\{[^{}]*\}|[^{}])*)\[(\d+)\]\}/g, '\\overline{$1}[$2]'));
+    // A bar over an exclusive OR is a word: a line over each letter is hard to read.
+    const plain = (tex) => plainTexText(tex.replace(/\\overline\{((?:[^{}]|\{[^{}]*\})*\\oplus(?:[^{}]|\{[^{}]*\})*)\}/g, 'NOT($1)').replace(/\\cdot/g, '·').replace(/\\oplus/g, '⊕').replace(/\\overline\{((?:\\mathrm\{[^{}]*\}|[^{}])*)\[(\d+)\]\}/g, '\\overline{$1}[$2]'));
     const lines = synthesized.outputs.map((output) => `${output.name} = ${output.tex ? plain(output.tex) : 'Z'}${output.enableTex ? `, driven when ${plain(output.enableTex)}` : ''}`);
     const summary = gateSummary(synthesized);
     const listing = { outputs: synthesized.outputs.map(({ name, tex, enableTex }) => ({ name, tex, enableTex })), gates: synthesized.gateCount };

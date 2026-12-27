@@ -55,6 +55,10 @@ Candidate paths are ordered by:
    signal-flow part counting three cells more (`roomScore`),
 7. bends near the route's midpoint, then crossings with existing wires.
 
+When no usual shape is safe, a wire between two pins goes out from one pin,
+along a free row or column, and back to the other, with four bends
+(`wireAround`).
+
 Around block-diagram and signal-flow parts (`roomyType` in
 `components/categories.js`) a wire may also leave a pin two cells before it
 bends, so among routes with as few bends a short detour buys two cells of
@@ -83,7 +87,10 @@ through a label costs two cells for each cell of it, and a wire keeps two cells 
 short detour gives that (`BESIDE_WIRE_COST`). `cross` draws two mirrored nets
 that change sides as an X on their center line (`drawMirroredCross`,
 `src/core/cross-coupling.js`): up to four cells wide and high, clear of
-bodies, pins, and other wires, and at most twice as wide as high where one fits. A bar of the tree with legs off
+bodies, pins, and other wires, and at most twice as wide as high where one fits. The feedback of two mirrored
+gates to each other becomes the same X on its own, when `connect` or `wireTo`
+completes it (`crossNetFeedback`, `crossPinFeedback`); a wire that the user
+shaped, or no room for the X, leaves the wires as they are. A bar of the tree with legs off
 both its sides, each running straight to a pin, then slides to halfway between
 those pins (`centreBars`), so a tail node under a pair is a tee whose bar sits
 halfway between the sources and the tail drain. A fresh layout routes between

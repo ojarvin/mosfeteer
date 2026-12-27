@@ -88,6 +88,9 @@ export function logicNameTex(name) {
   // D<3>), an italic letter not leaning into its bracket.
   const bit = text.match(/^([A-Za-z][A-Za-z0-9_]*)[[<](\d+)[\]>]$/);
   if (bit) return `\\mathrm{${bit[1]}}[${bit[2]}]`;
+  // An underscore starts a subscript: C_IN is C with IN below it.
+  const low = text.match(/^([A-Za-z]+)_([A-Za-z0-9]+)$/);
+  if (low) return `${low[1].length === 1 ? low[1] : `\\mathrm{${low[1]}}`}_{${low[2]}}`;
   const word = text.match(/^([A-Za-z]+)(\d*)$/);
   if (word) {
     const [, letters, digits] = word;

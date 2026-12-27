@@ -15,10 +15,11 @@ import { roomyType } from './components/categories.js';
 import { SOURCE_WAVEFORMS, WAVEFORM_TYPES } from './components/current.js';
 import { netUnroutedPins } from './unrouted-pins.js';
 import { balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute } from './router.js';
+import { crossNetFeedback, crossPinFeedback } from './cross-coupling.js';
 import { collapseCollinear } from './wireedit.js';
 import { busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } from './bus.js';
 import { DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth } from './style.js';
-import { cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, validateWiring, wireSegments } from './wiring.js';
+import { cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, unitEdges, validateWiring, wireSegments } from './wiring.js';
 import { arrowheadEnds, arrowheadOf, bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } from './line-style.js';
 import { SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } from './beats.js';
 import { TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines } from './transfer-function.js';
@@ -1379,7 +1380,7 @@ function normalizeSynthesisValues(raw) {
   });
   if (!inputs.length && !outputs.length) return null;
   const styles = ['and-or', 'nand', 'or-and', 'nor'];
-  const gates = ['inverter', 'and', 'nand', 'or', 'nor'];
+  const gates = ['inverter', 'and', 'nand', 'or', 'nor', 'xor', 'xnor'];
   return {
     inputs,
     outputs,
@@ -3213,25 +3214,6 @@ class LabelMap extends Map {
     this.version += 1;
     super.clear();
   }
-}
-
-/** A drawing's grid edges, one per cell step, as a set of keys. */
-function unitEdges(paths) {
-  const out = new Set();
-  for (const path of paths || []) {
-    for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1];
-      const b = path[i];
-      if (a.x !== b.x && a.y !== b.y) return null;
-      const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
-      for (let k = 0; k < n; k++) {
-        const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
-        const q = { x: a.x + ((b.x - a.x) * (k + 1)) / n, y: a.y + ((b.y - a.y) * (k + 1)) / n };
-        out.add(p.x < q.x || (p.x === q.x && p.y < q.y) ? `${p.x},${p.y}|${q.x},${q.y}` : `${q.x},${q.y}|${p.x},${p.y}`);
-      }
-    }
-  }
-  return out;
 }
 
 function sameEdges(a, b) {
@@ -6343,7 +6325,7 @@ export class Circuit {
     this._syncAnalysisAttributes(net);
     this._syncInterfacePinLabels(net, { enforceName: true });
     if (!settle) return;
-    this._inferCrossCoupling(new Set([net]));
+    this._drawCrossings(net);
     this.syncJunctionSolders();
   }
 
@@ -6551,7 +6533,7 @@ export class Circuit {
     const addedNew = okRefs.some((r) => !involved.has(`${r.comp}.${r.term}`));
     if (addedNew && net.terminals.length >= 2) {
       try {
-        if (this.rerouteNet(net, 'refresh') === false) throw new Error('there is no clear route for the wire. Move a part to make room.');
+        if (this.rerouteNet(net, 'refresh') === false && !crossNetFeedback(this, net)) throw new Error('there is no clear route for the wire. Move a part to make room.');
       } catch (err) {
         this._restoreNetTopology(topology);
         throw err;
@@ -7167,6 +7149,12 @@ export class Circuit {
     return true;
   }
 
+  /** The X of a pair that `net` completes: of two transistors, or of the
+   *  feedback of two gates. */
+  _drawCrossings(net) {
+    if (!this._inferCrossCoupling(new Set([net]))) crossNetFeedback(this, net);
+  }
+
   /**
    * Commit one literal direct wire. `startRef` and `endRef` are terminal refs
    * (or `{x,y}` free points); `points` are intermediate points. Each point is
@@ -7315,11 +7303,17 @@ export class Circuit {
       }
     }
     const newPath = allowDiagonal
-      ? diagonalDraftPath(this, [srcPos, ...waypoints, P], env)
+      ? diagonalDraftPath(this, [srcPos, ...waypoints, P], env) ??
+        // The last leg can go along a wire of the net that it joins.
+        (targetNet && !mergingExisting ? diagonalDraftPath(this, [srcPos, ...waypoints, P], this._netEnv(targetNet.id)) : null)
       : waypoints.length
       ? clonePath([srcPos, ...waypoints, P])
       : routed || direct;
-    if (!newPath) throw new Error('there is no clear route for the wire. Move a part to make room.');
+    if (!newPath) {
+      const crossed = crossPinFeedback(this, term, P);
+      if (crossed) return crossed;
+      throw new Error('there is no clear route for the wire. Move a part to make room.');
+    }
 
     // With `freshJoin` (the editor's clicks and strokes), a pin wired to a
     // pin of a small net that is still the router's own drawing, by a leg
@@ -7392,7 +7386,7 @@ export class Circuit {
     if (relay) this.rerouteNet(net, 'refresh');
     this._syncReferenceMarkerNetName(net);
     this._syncInterfacePinLabels(net, { enforceName: true });
-    this._inferCrossCoupling(new Set([net]));
+    this._drawCrossings(net);
     this.syncJunctionSolders();
     return net;
   }
@@ -7400,19 +7394,22 @@ export class Circuit {
   /** Whether a net's drawing is the router's own: plain orthogonal wire
    *  that a fresh layout of its pins draws (for two pins, also the editor's
    *  centred route between them, either way round). */
-  _routerMade(net) {
+  _routerMade(net, without = [net.id]) {
     // An arrowhead goes with its pin to a new layout.
     const styled = Object.values(net.wireStyles).some((style) => Object.keys(style).some((key) => key !== 'arrowhead'));
     if (net.allowDiagonal || styled || net.terminals.length < 2) return false;
     const anchors = net.terminalWorlds().filter(Boolean);
     if (anchors.length !== net.terminals.length) return false;
     const drawn = unitEdges(net.paths());
-    const env = this._netEnv(net.id);
-    const candidates = anchors.length === 2
-      ? [smartRoute(anchors[0], anchors[1], env), smartRoute(anchors[0], anchors[1], { ...env, preferMidpoint: true }),
-        smartRoute(anchors[1], anchors[0], { ...env, preferMidpoint: true })].filter(Boolean).map((path) => [path])
-      : [steinerBranches(anchors, env)];
+    const env = this._netEnv(new Set(without));
+    const candidates = anchors.length === 2 ? this._pairRoutes(...anchors, env).map((path) => [path]) : [steinerBranches(anchors, env)];
     return candidates.some((paths) => sameEdges(unitEdges(paths), drawn));
+  }
+
+  /** Each wire that the router or the editor's draft gives between two pins. */
+  _pairRoutes(from, to, env) {
+    return [smartRoute(from, to, env), smartRoute(from, to, { ...env, preferMidpoint: true }),
+      smartRoute(to, from, { ...env, preferMidpoint: true }), ...steinerBranches([from, to], env)].filter(Boolean);
   }
 
   /** Whether a leg from `from` to `to` through `waypoints` is the route the
@@ -7519,7 +7516,7 @@ export class Circuit {
     else this._joinGrownBranches(net);
     this._syncReferenceMarkerNetName(net);
     this._syncInterfacePinLabels(net, { enforceName: true });
-    this._inferCrossCoupling(new Set([net]));
+    this._drawCrossings(net);
     this.syncJunctionSolders();
     return net;
   }
@@ -7996,7 +7993,7 @@ export class Circuit {
     net.terminals.push(r);
     this._syncReferenceMarkerNetName(net);
     this._syncInterfacePinLabels(net, { enforceName: true });
-    this._inferCrossCoupling(new Set([net]));
+    this._drawCrossings(net);
     this.syncJunctionSolders();
     return net;
   }

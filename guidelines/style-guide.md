@@ -494,6 +494,9 @@ For a visually balanced NOR latch or similar cross-coupled gate pair:
   as 4 by 2, so the rows keep their usual pitch. It refuses
   when there is no room: put the rows farther apart. From a gate, the X starts
   at the end of the gate wire, with no vertical step;
+- `connect`, and a wire drawn in the editor, make this X too when the second
+  feedback wire of two mirrored gates completes the pair. Feedback over some
+  gates (a non-overlapping clock generator) gets a square X in the middle;
 - if a deliberate diagonal fixed span is required, keep it in open space,
   symmetric, and free of solder dots at crossings. Add junction dots only
   where a feedback branch joins its own output wire;

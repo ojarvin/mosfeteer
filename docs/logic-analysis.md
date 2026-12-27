@@ -117,17 +117,21 @@ table, as minimized gates drawn with their ports.
 - **Equations**: each output minimized by the same Quine–McCluskey, the –
   rows free. An output that is Z in some rows is a tri-state buffer: its
   enable is 1 in the rows that are not Z, its data free in those that are.
+  With XOR or XNOR allowed (AND–OR and OR–AND styles), an input that flips
+  the output in every row is taken out as `x ⊕ g`, and two inputs that count
+  only as equal or different become one variable, their exclusive OR; the
+  form is used when its gates have fewer inputs (`minimized`, `formCost`).
 - **Style**: AND–OR (sum of products), NAND–NAND, OR–AND (product of sums,
   the complement's sum of products), or NOR–NOR. NAND–NAND and NOR–NOR use
   that gate alone, inverters if allowed.
-- **Gates**: the allowed gates (inverter, AND, NAND, OR, NOR) and the most
+- **Gates**: the allowed gates (inverter, AND, NAND, OR, NOR, XOR, XNOR) and the most
   inputs a gate has (2 or 3). A gate not allowed is made from the others
   (AND as NOT NAND, as NOR of the complements, ...); a complement with no
   inverter is a NAND or NOR with its inputs tied; more inputs than a gate
   has fold into the fewest gates. Products shared by outputs are built once.
-  An output that is an input, its complement, a constant (a ground or a
-  supply on the pin), or another output's signal is a buffer, so each
-  output port has a net of its own.
+  An output that is an input, a constant (a ground or a supply on the pin),
+  or another output's signal is a buffer, and one that is an input's
+  complement an inverter, so each output port has a net of its own.
 - **Check**: the gates are simulated over every row against the table
   before anything is drawn; the logic mode reads a drawing back as the
   table that drew it.
@@ -150,11 +154,14 @@ table, as minimized gates drawn with their ports.
   (the gates furthest right first); the rest take the nearest level, above
   or below, that passes the gates right of theirs a cell from each and
   from its name.
-  - Up to 4 inputs, each input and its complement is a rail that the first
+  - Up to 6 inputs (`WIRED_INPUTS`), each input and its complement is a rail that the first
     column taps. With no complement gates, the input ports stand beside the
     rails, two cells apart from the highest tapped row down, each on a row no rail left of
     its own is tapped on; with them, the ports and complement gates are a
-    header above the gates. Past 4 inputs, a stub named for the input on
+    header above the gates. A complement that one gate reads can stand in
+    line before that gate instead: both are drawn on a trial circuit, and
+    the one with fewer bends, crossings, and less wire is used
+    (`clearestMode`). Past 6 inputs, a stub named for the input on
     each gate input.
   - The wires are drawn, not routed: from a rail along a free row; from a
     gate's output straight when level, else turning once in a free channel
@@ -172,7 +179,8 @@ table, as minimized gates drawn with their ports.
   square brackets (`\mathrm{D}[3]`), any other as the logic mode writes it.
 - **The command**: `synthesize logic D[1:0] T[2:0]=0001,0011,0111`: the
   inputs by name, each output `NAME=VALUES`, a bus output a value string
-  per bit separated by commas.
+  per bit separated by commas. A subscript in braces (`C_{IN}`) is `C_IN`,
+  and the port shows it as a subscript.
 - **Annotate… → Table** puts the truth table on the drawing as the logic
   mode does (Z as Z, – as a dash; up to 64 rows and 16 columns), **Annotate…
   → Equations** the checked equations, each whole in one column as the

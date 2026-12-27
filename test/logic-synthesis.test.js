@@ -94,11 +94,20 @@ test('allowed gates and the fan-in shape the gates: wide products as trees, the 
   assert.ok(!noAnd.nodes.some((node) => /^and\d/.test(node.type)));
 });
 
-test('more than four inputs join the gates by name', () => {
-  const { circuit } = drawn(WIDE, { style: 'nand' });
-  assertMatches(circuit, WIDE);
-  const names = [...circuit.labels.values()].filter((label) => label.netId).map((label) => label.text);
-  assert.ok(names.includes('B') && names.includes('D'), names.join(' '));
+test('up to six inputs are wires; more join the gates by name', () => {
+  const names = (circuit) => [...circuit.labels.values()].filter((label) => label.netId).map((label) => label.text);
+  const mux = { inputs: ['S1', 'S0', 'D0', 'D1', 'D2', 'D3'], outputs: [{ name: 'Y', values: Array.from({ length: 64 }, (_, row) => String((row >> (3 - (row >> 4))) & 1)).join('') }] };
+  assert.deepEqual(names(drawn(mux).circuit), []);
+  const all = { inputs: ['A', 'B', 'C', 'D', 'E', 'F', 'G'], outputs: [{ name: 'Y', values: `${'0'.repeat(127)}1` }] };
+  const { circuit } = drawn(all, { style: 'nand' });
+  assertMatches(circuit, all);
+  assert.ok(names(circuit).includes('B') && names(circuit).includes('D'), names(circuit).join(' '));
+});
+
+test('a port with an underscore in its name shows a subscript', () => {
+  const { circuit } = drawn({ inputs: ['A', 'C_IN'], outputs: [{ name: 'C_OUT', values: '0001' }] });
+  assert.deepEqual([...circuit.components.values()].filter((part) => /put$/.test(part.type)).map((part) => circuit.labelOf(part.refdes).text), ['A', 'C_{IN}', 'C_{OUT}']);
+  assert.match(synthesizeLogic({ inputs: ['A', 'C_IN'], outputs: [{ name: 'Y', values: '0001' }] }).outputs[0].tex, /C_\{IN\}/);
 });
 
 test('a spec or option it cannot use is refused with a reason', () => {
@@ -134,7 +143,9 @@ test('synthesize logic: prints, draws, and refuses', () => {
   const circuit = new Circuit();
   const printed = runCommand(circuit, 'synthesize logic A,B Y=0110 --print');
   assert.equal(printed.mutated, false);
-  assert.match(printed.text, /^Y = A · B̅ \+ A̅ · B$/m);
+  assert.match(printed.text, /^Y = A ⊕ B$/m);
+  assert.match(runCommand(circuit, 'synthesize logic A,B Y=0110 --gates inverter,and,or --print').text, /^Y = A · B̅ \+ A̅ · B$/m);
+  assert.match(runCommand(circuit, 'synthesize logic A1 A0 B1 B0 EQ=1000010000100001 --print').text, /^EQ = NOT\(A1 ⊕ B1\) · NOT\(A0 ⊕ B0\)$/m);
   assert.equal(circuit.components.size, 0);
   const done = runCommand(circuit, 'synthesize logic A,B,EN Y=Z0Z1Z1Z0 --style nand --gates nand --max-inputs 2');
   assert.equal(done.mutated, true);
@@ -143,7 +154,7 @@ test('synthesize logic: prints, draws, and refuses', () => {
   assert.ok([...circuit.components.values()].every((part) => !/_gate$/.test(part.type) || part.type === 'nand2_gate'));
   assert.throws(() => runCommand(circuit, 'synthesize logic A Y'), /NAME=VALUES/);
   assert.throws(() => runCommand(circuit, 'synthesize logic A Y=01 --style xor'), /--style is/);
-  assert.throws(() => runCommand(new Circuit(), 'synthesize logic A Y=01 --gates xor'), /--gates/);
+  assert.throws(() => runCommand(new Circuit(), 'synthesize logic A Y=01 --gates majority'), /--gates/);
 });
 
 test('the synthesis table is saved with the design', () => {
@@ -159,6 +170,7 @@ test('names are a list by spaces or commas; a bus range is its bits, shown as th
   assert.deepEqual(signalNames('EN D[2:0] Q<0:1>'), ['EN', 'D[2]', 'D[1]', 'D[0]', 'Q<0>', 'Q<1>']);
   assert.equal(compactNames(['EN', 'D[2]', 'D[1]', 'D[0]', 'Q<0>', 'Q<1>', 'R[4]']), 'EN D[2:0] Q<0:1> R[4]');
   assert.equal(compactNames(['D[3]', 'D[1]']), 'D[3] D[1]');
+  assert.deepEqual(signalNames('C_{IN} Q_{A}[1:0]'), ['C_IN', 'Q_A[1]', 'Q_A[0]'], 'a subscript in braces is the same name');
 });
 
 test('a bus in and out: a port per bit, read back by the analysis', () => {
@@ -178,7 +190,7 @@ test('synthesize logic takes the inputs by spaces, and a bus output as a value s
   const done = runCommand(circuit, 'synthesize logic D<1:0> T<2:0>=0001,0011,0111');
   assert.match(done.text, /^T<1> = D\[1\]$/m);
   assertMatches(circuit, { inputs: ['D<1>', 'D<0>'], outputs: [{ name: 'T<2>', values: '0001' }, { name: 'T<1>', values: '0011' }, { name: 'T<0>', values: '0111' }] });
-  assert.match(runCommand(new Circuit(), 'synthesize logic D[1:0] Q[1:0]=0001,0110 --print').text, /D̅\[0\]/);
+  assert.match(runCommand(new Circuit(), 'synthesize logic D[1:0] Q[1:0]=0001,0010 --print').text, /D̅\[0\]/);
   assert.throws(() => runCommand(new Circuit(), 'synthesize logic A Q[1:0]=01'), /2 bits take 2 value strings/);
 });
 
@@ -209,5 +221,48 @@ test('the products are the fewest, also where the largest product first is not',
       const value = cover.some((product) => product.every(([k, v]) => ((row >> (3 - k)) & 1) === v));
       assert.equal(value, rows.includes(row), `${bits} row ${row}`);
     }
+  }
+});
+
+const gateTypes = (result) => result.nodes.filter((node) => node.kind === 'gate').map((node) => node.type).sort();
+
+test('exclusive ORs: a sum, a parity, a comparison, and a part of a function', () => {
+  const cases = [
+    [FULL_ADDER, ['and2_gate', 'and2_gate', 'and2_gate', 'or3_gate', 'xor3_gate']],
+    [{ inputs: ['A', 'B', 'C', 'D'], outputs: [{ name: 'P', values: '0110100110010110' }] }, ['xor2_gate', 'xor3_gate']],
+    [{ inputs: ['A', 'B', 'C', 'D'], outputs: [{ name: 'EQ', values: '1000010000100001' }] }, ['and2_gate', 'xnor2_gate', 'xnor2_gate']],
+    [{ inputs: ['A', 'B', 'C'], outputs: [{ name: 'Y', values: '01101010' }] }, ['or2_gate', 'xor2_gate']],
+  ];
+  for (const [spec, types] of cases) {
+    const { result, circuit } = drawn(spec);
+    assert.deepEqual(gateTypes(result), types);
+    assertMatches(circuit, spec);
+    // The styles of one gate, and a list without them, keep their gates.
+    for (const options of [{ style: 'nand' }, { style: 'nor' }, { gates: ['inverter', 'and', 'or'] }]) {
+      assert.ok(!gateTypes(synthesizeLogic(spec, options)).some((type) => /^xn?or/.test(type)), JSON.stringify(options));
+    }
+  }
+  // A saved list of gates has no exclusive OR that the design did not allow.
+  const saved = Circuit.fromJSON({ ...new Circuit().toJSON(), analysisValues: { synthesis: { inputs: ['A'], outputs: [{ name: 'Y', values: '01' }], gates: ['inverter', 'and', 'nand', 'or', 'nor'] } } });
+  assert.deepEqual(saved.analysisValues.synthesis.gates, ['inverter', 'and', 'nand', 'or', 'nor']);
+});
+
+test('an output that is the complement of an input is one inverter', () => {
+  const { result, circuit } = drawn({ inputs: ['A'], outputs: [{ name: 'Y', values: '10' }] });
+  assert.deepEqual(gateTypes(result), ['inverter']);
+  assertMatches(circuit, { inputs: ['A'], outputs: [{ name: 'Y', values: '10' }] });
+});
+
+test('an inverter that one gate reads is level with that gate, and a tri-state has a wire to its enable', () => {
+  const mux = drawn({ inputs: ['S', 'A', 'B'], outputs: [{ name: 'Y', values: '00110101' }] }).circuit;
+  const inverter = [...mux.components.values()].find((part) => part.type === 'inverter');
+  const net = mux.netOfTerminal({ comp: inverter.refdes, term: 'y' });
+  assert.equal(net.paths().length, 1);
+  assert.equal(net.paths()[0].length, 2, 'one straight wire');
+  for (const spec of [{ inputs: ['EN', 'A'], outputs: [{ name: 'Y', values: 'ZZ01' }] }, { inputs: ['A', 'B'], outputs: [{ name: 'Y', values: '11Z1' }] }]) {
+    const { circuit } = drawn(spec);
+    assertMatches(circuit, spec);
+    assert.deepEqual(runCommand(circuit, 'eval').json.issues.filter((issue) => issue.severity === 'error'), []);
+    assert.equal([...circuit.labels.values()].filter((label) => label.netId).length, 0, 'wires, and no net names');
   }
 });

@@ -259,12 +259,16 @@ a part, arranges, or tidies. The answer is a script of `runCommand` lines.
   request, the rules, how to draw by subject (the grid, the turn and mirror of a
   part, and the placement rules of `guidelines/style-guide.md` in short), how to draw a block
   diagram (a gain's coefficient is its value, an input's sign is a
-  `polarity` command and never a label),
+  `polarity` command and never a label), how to draw gates and flip-flops
+  (the layout rules of the synthesis tool, and `synthesize logic` for a
+  circuit of gates only),
   each part type with its pins and body at the origin (types with the same
   shape share a line), the drawing with
   the place of each part, pin, wire, and label, each block's value and
   negative inputs (none for an empty design),
-  the part of `commandHelp()` that draws, and the form of the answer. The
+  the part of `commandHelp()` that draws, the sections of the kinds of
+  drawing that the request or the drawing has (`KINDS`: transistors and
+  op-amps, logic, block diagrams; all of them when none is named), and the form of the answer. The
   commands of a special subject (timing, beats, plots, logic, stacks) are
   there only when the request names it (`SUBJECT_COMMANDS`), and the notes
   and their syntax only when the design has notes or the request asks for
