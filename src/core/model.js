@@ -1829,7 +1829,8 @@ export class LabelInstance {
     // A net's name can be math as any label's text: wholly in TeX
     // ($V_{\mathrm{out}}$), or words and inline TeX mixed.
     if (this.netId) return isTexSource(this.text) || hasInlineMath(this.text);
-    return this._math || (!this.owner && this.kind === 'label' && (isTexSource(this._text) || hasInlineMath(this._text)));
+    // The name of a part is math when all of it is, for example $\overline{UP}$.
+    return this._math || (this.kind === 'label' && (isTexSource(this._text) || (!this.owner && hasInlineMath(this._text))));
   }
 
   set math(value) {

@@ -17,6 +17,7 @@ import { GRID } from './grid.js';
 import { Circuit } from './model.js';
 import { normalizeNotes } from './notes.js';
 import { hasPinArrowhead } from './pin-arrowheads.js';
+import { clearNewLabels } from './tidy.js';
 import { isCoefficientBlock, isTransferFunction } from './transfer-function.js';
 import { checkNotesAnswer, NOTES_SYNTAX, notesFingerprint, notesOfBlock } from './notes-prompt.js';
 
@@ -263,11 +264,12 @@ ${CROSS_EXAMPLE}
 - An op-amp that controls transistors is at the left of them, on the same row: its y is the y of the transistors, and its x is ${12 * GRID} units from the first column. These transistors have their gates to the op-amp, without --mirrorX.
 - The path from the input to an op-amp is one horizontal row. All parts in series are on that row and horizontal: resistors, switches, and also capacitors. That row is ${GRID} units from the center of the op-amp, on the line of the input pin that it goes to.
 - The input with the feedback is on the side where the feedback wire goes. If that wire goes above the op-amp, add the op-amp with --mirrorY: im is then above ip.
-- Feedback paths are at equal distances: the nearest wire or part is 3 cells from the row of the input, and each next path is 3 cells farther out. Two op-amps in one column are ${16 * GRID} units apart in y, with the feedback of the upper one above it and that of the lower one below it.
+- Feedback paths are at equal distances: the nearest wire or part is 3 cells from the row of the input, and each next path is 3 cells farther out. Two op-amps in one column are ${16 * GRID} units apart in y, with the feedback of the upper one above it and that of the lower one below it. A feedback part is horizontal and in the column of its op-amp. Between two op-amps, it is ${6 * GRID} units from the center of its op-amp, because its name needs the space.
+- Do not use --mirrorY on a vertical two-pin part: it swaps the two ends.
 
 ### Names, sizes, and values
 
-- Write all names with markup, V_{OUT} and not VOUT: the drawing shows the subscript. In the commands after that, use the letters and digits only: a part I_{BIAS} has the pin IBIAS.a. Name an internal net with connect --name only if the request names it.
+- Write all names with markup, V_{OUT} and not VOUT: the drawing shows the subscript. A signal that is active low has a bar, in math: $\\overline{UP}$. In the commands after that, use the letters and digits only: a part I_{BIAS} has the pin IBIAS.a. Name an internal net with connect --name only if the request names it.
 - Give sizes and values only if the request has them. Matched devices have one unit size, and the multiplier sets the ratio. Hide the sizes and show a table: size M1,M2 10u/1u x4 hide, then partstable.
 - Show the clock phase of a switch as its value, in math: add switch_open S1 --at X Y --value $\\varphi_1$. Use $\\varphi_1$ and $\\varphi_2$ for two phases, with \\varphi and not \\phi.
 - No label, wire, or part is on top of another.
@@ -481,6 +483,7 @@ export function trialCircuitAnswer(circuit, read, { io = {}, designs = null } = 
   }
   // The AI gets all refused lines in one message, not one for each answer.
   if (refused.length) return { ok: false, circuit: trial, changed, error: refused[0], problems: refused.slice(1, 1 + MAX_CHECK_PROBLEMS) };
+  clearNewLabels(trial, new Set(circuit.labels.keys()));
   const problems = [];
   if (read.id !== circuitFingerprint(circuit)) problems.push(read.id ? 'The answer is for a different drawing: the drawing changed after you copied the prompt, or the prompt was from a different design.' : 'The answer does not say which drawing it is for.');
   const before = checkProblems(circuit);

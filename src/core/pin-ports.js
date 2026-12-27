@@ -41,9 +41,9 @@ const out = (from, d, length) => ({ x: from.x + d.x * length, y: from.y + d.y * 
 function portBoxes(at, side, name) {
   const d = SIDES[side];
   const end = out(at, d, BODY);
-  const width = 0.5 * GRID * (name.replace(/[_{}$\\]/g, '').length + 1);
+  const width = 0.5 * GRID * (name.replace(/\\[A-Za-z]+|[_{}$\\]/g, '').length + 1);
   const text = d.y
-    ? { x: at.x - width / 2, y: d.y < 0 ? end.y - GRID : end.y, w: width, h: GRID }
+    ? { x: at.x - width / 2, y: d.y < 0 ? end.y - 1.25 * GRID : end.y, w: width, h: 1.25 * GRID }
     : { x: d.x < 0 ? end.x - width : end.x, y: at.y - HALF, w: width, h: 2 * HALF };
   return [strip(out(at, d, GRID / 4), end, HALF * 0.9), text];
 }

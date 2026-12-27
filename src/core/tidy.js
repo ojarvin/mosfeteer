@@ -112,6 +112,14 @@ export function placeLabelClear(circuit, label, { reach = null } = {}) {
   return true;
 }
 
+/** Move the labels that touch a part or another label and that are not in
+ *  `keep` (a set of label ids), for example the labels that a script added.
+ *  A label that only crosses a wire stays. Returns the count. */
+export function clearNewLabels(circuit, keep) {
+  const others = textLabels(circuit);
+  return others.filter((label) => !keep.has(label.id) && labelCrowding(circuit, label, others) === 2 && placeLabelClear(circuit, label)).length;
+}
+
 /** Lay managed `nets` out fresh from their terminals; a net that cannot be
  *  routed keeps its drawing. Protected (fixed) nets are left alone, and so is
  *  authored diagonal wire: in a net that has some, only the orthogonal

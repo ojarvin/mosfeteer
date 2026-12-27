@@ -274,7 +274,9 @@ a part, arranges, or tidies. The answer is a script of `runCommand` lines.
   lines skipped, and optional complete notes in a NOTES block. Commands
   that read or write files (`load`, `save`, `svg`, `report`, `history`,
   `sketch`, `notes load`) are refused before anything runs.
-- **The trial** (`trialCircuitAnswer`) runs the script on a copy. The
+- **The trial** (`trialCircuitAnswer`) runs the script on a copy. A new
+  label that touches a part or a label moves to the nearest clear place
+  (`clearNewLabels`, tidy.js); Apply does the same. The
   commands that fail refuse it, and the answer has the line of each. The
   problems do not refuse it: a fingerprint of a different drawing (`circuitFingerprint`:
   parts, nets, labels), Design Check problems that the drawing did not

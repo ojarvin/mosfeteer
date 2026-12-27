@@ -996,6 +996,8 @@ function notesCommand(circuit, action, raw) {
 /** Whether a part name carries markup (I_{BIAS}, R_{D}): its refdes is
  *  then its plain form and the markup its label. */
 const hasNameMarkup = (name) => componentNameIdentity(name) !== String(name);
+/** The label of a name with markup. A TeX command shows as TeX only in math. */
+const nameLabel = (name) => (/\\[A-Za-z]/.test(name) && !name.includes('$') ? `$${name}$` : name);
 
 /** `add --inputs`: only a multiplexer takes it. */
 function addInputs(type, value) {
@@ -1287,7 +1289,9 @@ function dispatch(circuit, cmd, pos, flags, io) {
     });
     if (size) c.setBlockSize(size);
     // A name with markup (I_{BIAS}) is the label; its plain form the refdes.
-    if (refdes && hasNameMarkup(refdes)) circuit.renameComponent(c.refdes, c.refdes, { displayLabel: refdes });
+    // The label of a switch is its phase, and not its name.
+    const showsValue = !!c.value && circuit.labelOf(c.refdes)?.text === c.value;
+    if (refdes && hasNameMarkup(refdes) && !showsValue) circuit.renameComponent(c.refdes, c.refdes, { displayLabel: nameLabel(refdes) });
     const terms = c.worldTerminals().map((t) => `${t.name}=${pp(t.x, t.y)}`);
     const m = `${c.transform.mirrorX ? 'X' : ''}${c.transform.mirrorY ? 'Y' : ''}`;
     const text = `added ${c.refdes} (${type}) at ${pp(c.transform.x, c.transform.y)} rot=${c.transform.rotation}${m ? ` mir(${m})` : ''}; terminals ${terms.join(' ')}`;
@@ -1506,7 +1510,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const newName = pos[1];
     if (!newName || pos.length > 2) throw new Error('usage: rename REFDES NEW (NEW can carry markup: I_{BIAS})');
     // A name with markup is the label; its plain form the refdes.
-    const renamed = circuit.renameComponent(c.refdes, newName, hasNameMarkup(newName) ? { displayLabel: newName } : {});
+    const renamed = circuit.renameComponent(c.refdes, newName, hasNameMarkup(newName) ? { displayLabel: nameLabel(newName) } : {});
     const label = circuit.labelOf(renamed.refdes)?.text;
     return result(`renamed ${pos[0]} -> ${renamed.refdes}${label && label !== renamed.refdes ? ` (label ${label})` : ''}`, { from: pos[0], to: renamed.refdes, label: label ?? null }, true);
   }
@@ -1770,7 +1774,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
       const { stubs } = addTerminalStubs(circuit, [ref.comp], { terms: [`${ref.comp}.${ref.term}`], names: { [`${ref.comp}.${ref.term}`]: name } });
       return result(`${same} is already a port, so ${ref.comp}.${ref.term} has a short wire with that name`, { stubs }, true);
     }
-    const port = addPinPort(circuit, ref, type, name, { side, displayLabel: hasNameMarkup(name) ? name : null });
+    const port = addPinPort(circuit, ref, type, name, { side, displayLabel: hasNameMarkup(name) ? nameLabel(name) : null });
     const { x, y } = port.transform;
     return result(`${port.refdes} (${type}) on ${ref.comp}.${ref.term} at ${pp(x, y)}`, { refdes: port.refdes, x, y }, true);
   }

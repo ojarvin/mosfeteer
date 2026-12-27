@@ -21037,6 +21037,7 @@ let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
 let normalizeNotes; __bind(() => { ({ normalizeNotes } = __require("src/core/notes.js")); });
 let hasPinArrowhead; __bind(() => { ({ hasPinArrowhead } = __require("src/core/pin-arrowheads.js")); });
+let clearNewLabels; __bind(() => { ({ clearNewLabels } = __require("src/core/tidy.js")); });
 let isCoefficientBlock, isTransferFunction; __bind(() => { ({ isCoefficientBlock, isTransferFunction } = __require("src/core/transfer-function.js")); });
 let checkNotesAnswer, NOTES_SYNTAX, notesFingerprint, notesOfBlock; __bind(() => { ({ checkNotesAnswer, NOTES_SYNTAX, notesFingerprint, notesOfBlock } = __require("src/core/notes-prompt.js")); });
 const MAX_SCRIPT_LINES = 2000;
@@ -21246,11 +21247,12 @@ ${CROSS_EXAMPLE}
 - An op-amp that controls transistors is at the left of them, on the same row: its y is the y of the transistors, and its x is ${12 * GRID} units from the first column. These transistors have their gates to the op-amp, without --mirrorX.
 - The path from the input to an op-amp is one horizontal row. All parts in series are on that row and horizontal: resistors, switches, and also capacitors. That row is ${GRID} units from the center of the op-amp, on the line of the input pin that it goes to.
 - The input with the feedback is on the side where the feedback wire goes. If that wire goes above the op-amp, add the op-amp with --mirrorY: im is then above ip.
-- Feedback paths are at equal distances: the nearest wire or part is 3 cells from the row of the input, and each next path is 3 cells farther out. Two op-amps in one column are ${16 * GRID} units apart in y, with the feedback of the upper one above it and that of the lower one below it.
+- Feedback paths are at equal distances: the nearest wire or part is 3 cells from the row of the input, and each next path is 3 cells farther out. Two op-amps in one column are ${16 * GRID} units apart in y, with the feedback of the upper one above it and that of the lower one below it. A feedback part is horizontal and in the column of its op-amp. Between two op-amps, it is ${6 * GRID} units from the center of its op-amp, because its name needs the space.
+- Do not use --mirrorY on a vertical two-pin part: it swaps the two ends.
 
 ### Names, sizes, and values
 
-- Write all names with markup, V_{OUT} and not VOUT: the drawing shows the subscript. In the commands after that, use the letters and digits only: a part I_{BIAS} has the pin IBIAS.a. Name an internal net with connect --name only if the request names it.
+- Write all names with markup, V_{OUT} and not VOUT: the drawing shows the subscript. A signal that is active low has a bar, in math: $\\overline{UP}$. In the commands after that, use the letters and digits only: a part I_{BIAS} has the pin IBIAS.a. Name an internal net with connect --name only if the request names it.
 - Give sizes and values only if the request has them. Matched devices have one unit size, and the multiplier sets the ratio. Hide the sizes and show a table: size M1,M2 10u/1u x4 hide, then partstable.
 - Show the clock phase of a switch as its value, in math: add switch_open S1 --at X Y --value $\\varphi_1$. Use $\\varphi_1$ and $\\varphi_2$ for two phases, with \\varphi and not \\phi.
 - No label, wire, or part is on top of another.
@@ -21426,6 +21428,7 @@ refused.push(`Line ${line} "${text}": ${err.message || err}`);
 }
 }
 if (refused.length) return { ok: false, circuit: trial, changed, error: refused[0], problems: refused.slice(1, 1 + MAX_CHECK_PROBLEMS) };
+clearNewLabels(trial, new Set(circuit.labels.keys()));
 const problems = [];
 if (read.id !== circuitFingerprint(circuit)) problems.push(read.id ? 'The answer is for a different drawing: the drawing changed after you copied the prompt, or the prompt was from a different design.' : 'The answer does not say which drawing it is for.');
 const before = checkProblems(circuit);
@@ -22380,6 +22383,7 @@ const lines = circuit.notes ? circuit.notes.split('\n').length : 0;
 return { text: circuit.notes ? `notes: ${lines} line${lines === 1 ? '' : 's'}` : '(no notes)', json: { notes: circuit.notes }, mutated: circuit.notes !== before };
 }
 const hasNameMarkup = (name) => componentNameIdentity(name) !== String(name);
+const nameLabel = (name) => (/\\[A-Za-z]/.test(name) && !name.includes('$') ? `$${name}$` : name);
 function addInputs(type, value) {
 if (type !== 'mux') throw new Error(`--inputs is for a multiplexer (mux), not ${type}`);
 return muxInputCount(value);
@@ -22649,7 +22653,8 @@ value: flags.value ? (type === 'block' ? blockCaption(flags.value[0]) : flags.va
 inputs: flags.inputs ? addInputs(type, flags.inputs[0]) : undefined,
 });
 if (size) c.setBlockSize(size);
-if (refdes && hasNameMarkup(refdes)) circuit.renameComponent(c.refdes, c.refdes, { displayLabel: refdes });
+const showsValue = !!c.value && circuit.labelOf(c.refdes)?.text === c.value;
+if (refdes && hasNameMarkup(refdes) && !showsValue) circuit.renameComponent(c.refdes, c.refdes, { displayLabel: nameLabel(refdes) });
 const terms = c.worldTerminals().map((t) => `${t.name}=${pp(t.x, t.y)}`);
 const m = `${c.transform.mirrorX ? 'X' : ''}${c.transform.mirrorY ? 'Y' : ''}`;
 const text = `added ${c.refdes} (${type}) at ${pp(c.transform.x, c.transform.y)} rot=${c.transform.rotation}${m ? ` mir(${m})` : ''}; terminals ${terms.join(' ')}`;
@@ -22854,7 +22859,7 @@ if (cmd === 'rename') {
 const c = circuit.getComponent(pos[0]);
 const newName = pos[1];
 if (!newName || pos.length > 2) throw new Error('usage: rename REFDES NEW (NEW can carry markup: I_{BIAS})');
-const renamed = circuit.renameComponent(c.refdes, newName, hasNameMarkup(newName) ? { displayLabel: newName } : {});
+const renamed = circuit.renameComponent(c.refdes, newName, hasNameMarkup(newName) ? { displayLabel: nameLabel(newName) } : {});
 const label = circuit.labelOf(renamed.refdes)?.text;
 return result(`renamed ${pos[0]} -> ${renamed.refdes}${label && label !== renamed.refdes ? ` (label ${label})` : ''}`, { from: pos[0], to: renamed.refdes, label: label ?? null }, true);
 }
@@ -23108,7 +23113,7 @@ if (PIN_PORT_TYPES.includes(circuit.components.get(same)?.type) && !circuit.netO
 const { stubs } = addTerminalStubs(circuit, [ref.comp], { terms: [`${ref.comp}.${ref.term}`], names: { [`${ref.comp}.${ref.term}`]: name } });
 return result(`${same} is already a port, so ${ref.comp}.${ref.term} has a short wire with that name`, { stubs }, true);
 }
-const port = addPinPort(circuit, ref, type, name, { side, displayLabel: hasNameMarkup(name) ? name : null });
+const port = addPinPort(circuit, ref, type, name, { side, displayLabel: hasNameMarkup(name) ? nameLabel(name) : null });
 const { x, y } = port.transform;
 return result(`${port.refdes} (${type}) on ${ref.comp}.${ref.term} at ${pp(x, y)}`, { refdes: port.refdes, x, y }, true);
 }
@@ -30057,7 +30062,7 @@ this.netSide = this.netId && ['above', 'below', 'left', 'right'].includes(opts.n
 }
 get math() {
 if (this.netId) return isTexSource(this.text) || hasInlineMath(this.text);
-return this._math || (!this.owner && this.kind === 'label' && (isTexSource(this._text) || hasInlineMath(this._text)));
+return this._math || (this.kind === 'label' && (isTexSource(this._text) || (!this.owner && hasInlineMath(this._text))));
 }
 set math(value) {
 this._math = !!value;
@@ -37546,9 +37551,9 @@ const out = (from, d, length) => ({ x: from.x + d.x * length, y: from.y + d.y * 
 function portBoxes(at, side, name) {
 const d = SIDES[side];
 const end = out(at, d, BODY);
-const width = 0.5 * GRID * (name.replace(/[_{}$\\]/g, '').length + 1);
+const width = 0.5 * GRID * (name.replace(/\\[A-Za-z]+|[_{}$\\]/g, '').length + 1);
 const text = d.y
-? { x: at.x - width / 2, y: d.y < 0 ? end.y - GRID : end.y, w: width, h: GRID }
+? { x: at.x - width / 2, y: d.y < 0 ? end.y - 1.25 * GRID : end.y, w: width, h: 1.25 * GRID }
 : { x: d.x < 0 ? end.x - width : end.x, y: at.y - HALF, w: width, h: 2 * HALF };
 return [strip(out(at, d, GRID / 4), end, HALF * 0.9), text];
 }
@@ -45377,6 +45382,7 @@ __exports.TEX_SPACES = TEX_SPACES;
 
 __modules["src/core/tidy.js"] = function (__require, __exports) {
 __exports.placeLabelClear = placeLabelClear;
+__exports.clearNewLabels = clearNewLabels;
 __exports.snapComponentToGrid = snapComponentToGrid;
 __exports.issueFix = issueFix;
 __exports.fixAllIssues = fixAllIssues;
@@ -45467,6 +45473,10 @@ if (best?.crowding === 0) break;
 if (!best) return false;
 restorePlace(circuit, label, best.place);
 return true;
+}
+function clearNewLabels(circuit, keep) {
+const others = textLabels(circuit);
+return others.filter((label) => !keep.has(label.id) && labelCrowding(circuit, label, others) === 2 && placeLabelClear(circuit, label)).length;
 }
 function rerouteFresh(circuit, netIds) {
 const done = [];
@@ -48273,6 +48283,7 @@ __modules["src/web/ai-dialog.js"] = function (__require, __exports) {
 __exports.openAiDialog = openAiDialog;
 __exports.installAiDialog = installAiDialog;
 let circuitCorrectionPrompt, circuitPrompt, readCircuitAnswer, trialCircuitAnswer; __bind(() => { ({ circuitCorrectionPrompt, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } = __require("src/core/circuit-prompt.js")); });
+let clearNewLabels; __bind(() => { ({ clearNewLabels } = __require("src/core/tidy.js")); });
 let runCommand; __bind(() => { ({ runCommand } = __require("src/core/commands.js")); });
 let checkNotes, notesCheckCount; __bind(() => { ({ checkNotes, notesCheckCount } = __require("src/core/notes-check.js")); });
 let notesDiff, textWithChanges, wordDiff; __bind(() => { ({ notesDiff, textWithChanges, wordDiff } = __require("src/core/notes-diff.js")); });
@@ -48316,6 +48327,7 @@ const designNames = () => workspaceDesigns().map((doc) => doc.name);
 const partCount = (circuit) => [...circuit.components.values()].filter((part) => part.type !== 'solder' && !part.figure).length;
 function applyScript(commands, notes) {
 const before = snapshot();
+const labels = new Set(editor.circuit.labels.keys());
 for (const { line: at, text } of commands) {
 try {
 runCommand(editor.circuit, text);
@@ -48325,6 +48337,7 @@ render();
 return `Line ${at} "${text}": ${err.message || err}`;
 }
 }
+clearNewLabels(editor.circuit, labels);
 if (notes !== null) editor.circuit.notes = notes;
 recordHistoryEntry(before);
 markModelChanged();

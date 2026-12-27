@@ -57,3 +57,24 @@ test('a second port of one name is a short wire with the name of the first', () 
   assert.equal([...circuit.components.values()].filter((part) => part.type === 'input').length, 1);
   assert.equal(circuit.netOfTerminal('M2.g').name, circuit.netOfTerminal('M1.g').name);
 });
+
+test('a name with a TeX command shows as math, and a switch keeps its phase as its label', () => {
+  const circuit = draw('add nmos M1 --at 0 0', 'port M1.g input \\overline{UP}', 'add switch_open S_{1} --at 0 400 --value $\\varphi_1$');
+  const port = [...circuit.components.values()].find((part) => part.type === 'input');
+  assert.equal(circuit.labelOf(port.refdes).text, '$\\overline{UP}$');
+  assert.equal(circuit.labelOf(port.refdes).math, true);
+  assert.equal(circuit.labelOf('S1').text, '$\\varphi_1$');
+});
+
+test('the name of a port keeps clear of a wire that crosses the wire of the gates', () => {
+  const circuit = draw('add nmos M7 --at -240 640 --mirrorX', 'add nmos M8 --at 240 640', 'add nmos M9 --at -240 960 --mirrorX', 'add nmos M10 --at 240 960', 'connect M9.g M10.g',
+    'connect M7.d --at 0 960 --via -240,480;0,480', 'connect M7.g M8.g', 'port M7.g input V_{B3}');
+  const ink = circuit.labelOf('VB3').inkRect();
+  for (const path of circuit.netOfTerminal('M7.d').paths()) {
+    for (let i = 1; i < path.length; i++) {
+      const [a, b] = [path[i - 1], path[i]];
+      const apart = Math.max(a.x, b.x) <= ink.x || Math.min(a.x, b.x) >= ink.x + ink.w || Math.max(a.y, b.y) <= ink.y || Math.min(a.y, b.y) >= ink.y + ink.h;
+      assert.ok(apart, `${a.x},${a.y} ${b.x},${b.y} over ${JSON.stringify(ink)}`);
+    }
+  }
+});

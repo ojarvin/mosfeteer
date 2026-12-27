@@ -10,6 +10,7 @@
  */
 
 import { circuitCorrectionPrompt, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../core/circuit-prompt.js';
+import { clearNewLabels } from '../core/tidy.js';
 import { runCommand } from '../core/commands.js';
 import { checkNotes, notesCheckCount } from '../core/notes-check.js';
 import { notesDiff, textWithChanges, wordDiff } from '../core/notes-diff.js';
@@ -77,6 +78,7 @@ const partCount = (circuit) => [...circuit.components.values()].filter((part) =>
  */
 function applyScript(commands, notes) {
   const before = snapshot();
+  const labels = new Set(editor.circuit.labels.keys());
   for (const { line: at, text } of commands) {
     try {
       runCommand(editor.circuit, text);
@@ -86,6 +88,7 @@ function applyScript(commands, notes) {
       return `Line ${at} "${text}": ${err.message || err}`;
     }
   }
+  clearNewLabels(editor.circuit, labels);
   if (notes !== null) editor.circuit.notes = notes;
   recordHistoryEntry(before);
   markModelChanged();

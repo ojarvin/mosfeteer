@@ -163,9 +163,10 @@ test('a trial names the first command that fails, a different drawing, and new D
   assert.match(two.error, /^Line 1 .*R9/);
   assert.equal(two.problems.length, 1);
   assert.match(two.problems[0], /^Line 3 .*R7/);
-  // A text is named by its words, not by its id.
-  const covered = trialCircuitAnswer(circuit, readCircuitAnswer(answer(circuitFingerprint(circuit), ['add resistor R8 --at 800 0', 'add capacitor C8 --at 800 -40'])));
-  assert.ok(covered.problems.some((problem) => /the text "R_\{8\}"/.test(problem)), covered.problems.join('\n'));
+  // A text is named by its words, not by its id. A name of the drawing does not move for a new part.
+  const name = circuit.labelOf('R1').anchorWorld();
+  const covered = trialCircuitAnswer(circuit, readCircuitAnswer(answer(circuitFingerprint(circuit), [`add capacitor C8 --at ${name.x} ${name.y}`])));
+  assert.ok(covered.problems.some((problem) => /the text "R_\{1\}"/.test(problem)), covered.problems.join('\n'));
   const other = trialCircuitAnswer(circuit, readCircuitAnswer(answer('0123abcd', ['add resistor R2 --at 0 240'])));
   assert.equal(other.ok, true);
   assert.match(other.problems[0], /for a different drawing/);
@@ -344,4 +345,16 @@ test('the prompt has each part type, with the pins that the part has', () => {
     if (reset) { pins += ` ${reset.slice(1).toUpperCase()}(0,120)`; body = body.replace('(80,80)', '(80,120)'); }
     assert.deepEqual({ pins, body }, shape(type), type);
   }
+});
+
+test('a new name on an op-amp moves clear of it, and the labels of the drawing stay', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add opamp A9 --at 0 -800', 'add resistor R9 --at 0 -640');
+  const place = circuit.labelOf('R9').anchorWorld();
+  const text = answer(circuitFingerprint(circuit), ['add opamp A1 --at 0 0', 'add resistor R_{1A} --at 0 160']);
+  const tried = trialCircuitAnswer(circuit, readCircuitAnswer(text));
+  assert.equal(tried.ok, true);
+  assert.deepEqual(tried.problems.filter((problem) => /overlap/.test(problem)), []);
+  assert.equal(tried.circuit.components.get('A1').inkTouches(tried.circuit.labelOf('R1A').inkRect()), false);
+  assert.deepEqual(tried.circuit.labelOf('R9').anchorWorld(), place);
 });
