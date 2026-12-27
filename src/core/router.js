@@ -617,7 +617,7 @@ const AROUND_ROOM = 12;
  * The two feedback wires between two rows of gates cross each other so.
  * Null for no safe way.
  */
-function wireAround(from, to, env) {
+export function wireAround(from, to, env) {
   let best = null;
   let bestScore = null;
   const axes = [['x', 'y'], ['y', 'x']];

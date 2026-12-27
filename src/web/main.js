@@ -36,7 +36,7 @@ import { snapshotCircuit } from './snapshot-circuit.js';
 import { snap, GRID } from '../core/grid.js';
 import { applyTransform, distanceToSegment, rectsOverlap, transformRect } from '../core/geometry.js';
 import { TRANSFER_FUNCTION_TYPES } from '../core/transfer-function.js';
-import { smartRoute } from '../core/router.js';
+import { smartRoute, wireAround } from '../core/router.js';
 import { wireRunAt } from '../core/wireedit.js';
 import { managedEndpointMeta as coreManagedEndpointMeta, managedWireBreaks, moveManagedWireRun as coreMoveManagedWireRun } from '../core/wire-move.js';
 import { crossNetOverlaps, pointOnPath } from '../core/wiring.js';
@@ -2891,6 +2891,7 @@ export function draftRoutePath(draft, to = cursor) {
     if (net.paths().some((path) => pointOnPath(endpoints.at(-1), path))) excludedNets.add(net.id);
   }
   const env = circuit._netEnv(excludedNets);
+  const atPin = !!draft.source.refdes && env.pins.has(`${endpoints.at(-1).x},${endpoints.at(-1).y}`);
   // Diagonal drafts use the model's own geometry: literal legs between clicked
   // points, auto-routed legs at pins.
   if (allowDiagonal) return diagonalDraftPath(circuit, endpoints, env) || undefined;
@@ -2899,7 +2900,7 @@ export function draftRoutePath(draft, to = cursor) {
   for (let i = 1; i < endpoints.length; i++) {
     // Keep the interactive suggestion centered when several safe orthogonal
     // channels are otherwise equivalent; Enter commits this same path.
-    let leg = route(endpoints[i - 1], endpoints[i]);
+    let leg = route(endpoints[i - 1], endpoints[i]) ?? (atPin && endpoints.length === 2 ? wireAround(...endpoints, env) : null);
     if (!leg) return undefined;
     if (draft.flipCorner && i === endpoints.length - 1) leg = flippedCornerLeg(leg, route) || leg;
     for (const point of leg.slice(1)) path.push({ ...point });

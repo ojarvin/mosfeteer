@@ -88,8 +88,8 @@ short detour gives that (`BESIDE_WIRE_COST`). `cross` draws two mirrored nets
 that change sides as an X on their center line (`drawMirroredCross`,
 `src/core/cross-coupling.js`): up to four cells wide and high, clear of
 bodies, pins, and other wires, and at most twice as wide as high where one fits. The feedback of two mirrored
-gates to each other becomes the same X on its own, when `connect` or `wireTo`
-completes it (`crossNetFeedback`, `crossPinFeedback`); a wire that the user
+gates to each other becomes the same X on its own, when `connect`, `wireTo`, or a
+wire of the editor completes it (`crossNetFeedback`, `crossPinFeedback`); a wire that the user
 shaped, or no room for the X, leaves the wires as they are. A bar of the tree with legs off
 both its sides, each running straight to a pin, then slides to halfway between
 those pins (`centreBars`), so a tail node under a pair is a tee whose bar sits

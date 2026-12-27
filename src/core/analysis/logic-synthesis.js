@@ -333,6 +333,10 @@ class Network {
     if (!terms.length) return this.constant(pos ? 1 : 0);
     if (terms.some((term) => !term.length)) return this.constant(pos ? 0 : 1);
     const inner = (term) => term.map((literal) => this.literal(literal, vars));
+    // The gates go down the drawing in the order of the inputs: a multiplexer
+    // has the gate of D0 at the top.
+    const last = (term) => Math.max(...term.map(([k]) => k));
+    terms = [...terms].sort((p, q) => last(p) - last(q));
     if (style === 'and-or') return this.or(terms.map((term) => this.and(inner(term))));
     if (style === 'or-and') return this.and(terms.map((term) => this.or(inner(term))));
     // NAND–NAND: f = NAND of the products' NANDs (a lone literal enters
@@ -461,6 +465,10 @@ const GAP = 3 * GRID; // the least wire between columns
 const NAMED_GAP = 4 * GRID; // and room for named stubs
 const RAIL = 2 * GRID; // between rails
 
+/** Each order of `list`. */
+const permutations = (list) => (list.length < 2 ? [list]
+  : list.flatMap((item, i) => permutations([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [item, ...rest])));
+
 /**
  * A gate's inputs in pin order, top to bottom: the order that turns the
  * fewest wires (a gate's output level with its pin runs straight), then
@@ -471,12 +479,7 @@ const RAIL = 2 * GRID; // between rails
 function pinOrder(node, levelOf, y) {
   if (node.op === 'tristate' || node.args.length < 2) return node.args;
   const offsets = pinOffsets(node);
-  const orders = [];
-  const permute = (rest, done) => {
-    if (!rest.length) orders.push(done);
-    rest.forEach((arg, i) => permute([...rest.slice(0, i), ...rest.slice(i + 1)], [...done, arg]));
-  };
-  permute(node.args, []);
+  const orders = permutations(node.args);
   const cost = (args) => {
     let turns = 0;
     let crossings = 0;
@@ -512,40 +515,46 @@ function loneInverters(nodes) {
 }
 
 /** How hard a drawing is to read: its bends and crossings, then the length of its wires in cells. */
-function wireCost(circuit) {
+function wireCost(circuit, inputs) {
   const flat = [];
   const upright = [];
   let bends = 0;
   let length = 0;
   for (const net of circuit.nets.values()) {
+    // A corner is where one flat and one upright wire end, in one path or two.
+    const corners = new Map();
     for (const path of net.paths()) {
-      bends += path.length - 2;
       for (const seg of segmentsOf([path])) {
         length += (Math.abs(seg.b.x - seg.a.x) + Math.abs(seg.b.y - seg.a.y)) / GRID;
         (seg.a.y === seg.b.y ? flat : upright).push({ net, seg });
+        for (const p of [seg.a, seg.b]) corners.set(`${p.x},${p.y}`, (corners.get(`${p.x},${p.y}`) || '') + (seg.a.y === seg.b.y ? 'h' : 'v'));
       }
     }
+    bends += [...corners.values()].filter((ends) => ends === 'hv' || ends === 'vh').length;
   }
   const between = (v, p, q) => v > Math.min(p, q) && v < Math.max(p, q);
   const crossings = flat.reduce((sum, h) => sum + upright.filter((v) => v.net !== h.net && between(v.seg.a.x, h.seg.a.x, h.seg.b.x) && between(h.seg.a.y, v.seg.a.y, v.seg.b.y)).length, 0);
   const names = [...circuit.labels.values()].filter((label) => label.netId).length;
-  return 4 * (bends + crossings) + length / 4 + 50 * names;
+  // Input ports that are not in the order of their names in the list.
+  const ports = [...circuit.components.values()].filter((part) => part.type === 'input');
+  const swaps = ports.reduce((sum, a) => sum + inputs.slice(inputs.indexOf(a.refdes) + 1).filter((b) => circuit.getComponent(b).y < a.y).length, 0);
+  return 4 * (bends + crossings) + length / 4 + 50 * names + 2 * swaps;
 }
 
-/** The wired mode with the clearest drawing: the inverters in a header above
- *  the gates (rails), or each that one gate reads in line before it. */
-function clearestMode(circuit, result) {
-  if (!loneInverters(result.nodes).size) return 'rails';
-  const costs = ['rails', 'inline'].map((mode) => {
+/** The wired layouts, the clearest drawing first: the inverters in a header
+ *  above the gates (rails), or each that one gate reads in line before it;
+ *  and the other inputs beside the gates that read them, or in one list. */
+function clearestLayouts(circuit, result) {
+  const modes = loneInverters(result.nodes).size ? ['rails', 'inline'] : ['rails'];
+  return modes.flatMap((mode) => ['ordered', 'nearest', false].map((beside) => {
     const trial = new circuit.constructor();
     try {
-      layOut(trial, result, { x: 0, y: 0 }, mode, []);
-      return { mode, cost: wireCost(trial) };
+      layOut(trial, result, { x: 0, y: 0 }, mode, [], beside);
+      return { mode, beside, cost: wireCost(trial, result.inputs) };
     } catch {
-      return { mode, cost: Infinity };
+      return { mode, beside, cost: Infinity };
     }
-  });
-  return costs[1].cost < costs[0].cost ? 'inline' : 'rails';
+  })).sort((a, b) => a.cost - b.cost);
 }
 
 /**
@@ -575,12 +584,11 @@ export function drawSynthesis(circuit, result, { at = null, wired = null, modes 
   const labelsBefore = new Set(circuit.labels.keys());
   // Wired where the router finds room; else joined by name, the inputs
   // first, then each connection.
-  const best = useRails && !modes ? clearestMode(circuit, result) : null;
-  const tried = modes || [...(best === 'inline' ? ['inline'] : []), ...(useRails ? ['rails'] : []), 'inputs', 'names'];
-  for (const [i, mode] of tried.entries()) {
+  const tried = modes ? modes.map((mode) => ({ mode })) : [...(useRails ? clearestLayouts(circuit, result) : []), { mode: 'inputs' }, { mode: 'names' }];
+  for (const [i, { mode, beside }] of tried.entries()) {
     const added = [];
     try {
-      layOut(circuit, result, origin, mode, added);
+      layOut(circuit, result, origin, mode, added, beside);
       showSubscripts(circuit, added);
       return { refs: added, mode };
     } catch (err) {
@@ -592,7 +600,41 @@ export function drawSynthesis(circuit, result, { at = null, wired = null, modes 
   }
 }
 
-function layOut(circuit, result, origin, mode, added) {
+/** The level of each input beside the gates: that of a pin it feeds, two
+ *  cells from the next port; else the nearest free row. `taken` are the rows
+ *  of the other inputs' wires. The wire of an input that no gate of the first
+ *  column reads goes past the first column, clear of its `gates`. `inOrder` keeps each input below the one that
+ *  is before it in the list. */
+function placeBeside(sides, { taken, gates, top, inOrder }) {
+  const levels = new Map();
+  const apart = (y) => [...levels.values()].every((other) => Math.abs(other - y) >= 2 * GRID);
+  // The input with the fewest pins has the fewest levels to use. At a gate
+  // with three pins, the middle one is first: the other two go to its sides.
+  const beside = ({ input, taps }) => sides.filter((side) => side.input !== input && side.taps.some((y) => taps.some((own) => Math.abs(own - y) < 2 * GRID))).length;
+  const queue = inOrder ? sides : [...sides].sort((p, q) => p.taps.length - q.taps.length || beside(q) - beside(p) || p.input.k - q.input.k);
+  for (const { input, taps, near } of queue) {
+    const floor = inOrder ? Math.max(top, ...levels.values()) : top;
+    const others = new Set([...taken, ...sides.filter((side) => side.input !== input).flatMap((side) => side.taps)]);
+    const wanted = taps.length ? taps : near.length ? near : [Math.max(floor, 0)];
+    const free = (y) => y >= floor && apart(y) && !others.has(y) &&
+      (taps.length || gates.every((gate) => y >= gate + 3 * GRID || y <= gate - 5 * GRID));
+    let level = [...wanted].sort((p, q) => p - q).find(free);
+    for (let step = GRID; level === undefined; step += GRID) level = wanted.flatMap((y) => [y - step, y + step]).find(free);
+    levels.set(input.id, level);
+  }
+  return levels;
+}
+
+/** The rails `[{ input, y, taps }]` from left to right, in the order with the fewest crossings. */
+function railOrder(rails) {
+  const crosses = ({ y, taps }, row) => row > Math.min(y, ...taps) && row < Math.max(y, ...taps);
+  // The left one's taps cross the right one, and the right one's port wire crosses the left one.
+  const pair = (left, right) => left.taps.filter((row) => crosses(right, row)).length + (crosses(left, right.y) ? 1 : 0);
+  const cost = (list) => list.reduce((sum, right, j) => sum + list.slice(0, j).reduce((part, left) => part + pair(left, right), 0), 0);
+  return permutations(rails).map((list) => ({ list, cost: cost(list) })).reduce((best, one) => (one.cost < best.cost ? one : best)).list;
+}
+
+function layOut(circuit, result, origin, mode, added, beside = false) {
   const useRails = mode !== 'inputs' && mode !== 'names';
   const nodes = result.nodes;
   const inline = mode === 'inline' ? loneInverters(nodes) : new Set();
@@ -633,7 +675,11 @@ function layOut(circuit, result, origin, mode, added) {
   // Across: the input ports, the rails (each input, then its complement
   // past the complement gates), then the gate columns, then the output ports.
   const ordered = [...inputs].sort((a, b) => a.k - b.k);
-  const trueRails = useRails ? ordered.filter(tapped) : [];
+  // An input with no complement gate stands beside the gates, level with a
+  // pin that it feeds; its rail, if it has one, is the nearest to the gates.
+  const sides = beside ? ordered.filter((input) => !complementFor.has(input.id)) : [];
+  const listed = ordered.filter((input) => !sides.includes(input));
+  const trueRails = useRails ? listed.filter(tapped) : [];
   const complementRails = useRails ? ordered.filter((input) => complementFor.has(input.id) && tapped(complementFor.get(input.id))) : [];
   const portX = origin.x + 2 * GRID;
   const trueX = new Map(trueRails.map((input, i) => [input.id, portX + 2 * GRID + i * RAIL]));
@@ -641,7 +687,7 @@ function layOut(circuit, result, origin, mode, added) {
   const invX = lastTrue + 2 * GRID + 3 * GRID;
   const complementX = new Map(complementRails.map((input, i) => [complementFor.get(input.id).id, invX + 3 * GRID + 3 * GRID + i * RAIL]));
   // By name, the gates start past the header, room for the stubs' names.
-  const railsRight = useRails
+  let railsRight = useRails
     ? Math.max(lastTrue, ...complementX.values(), complements.length ? invX + 3 * GRID : lastTrue)
     : (complements.length ? invX + 3 * GRID + 8 * GRID : portX + 2 * GRID);
   const columns = Math.max(0, ...depth.values());
@@ -651,10 +697,10 @@ function layOut(circuit, result, origin, mode, added) {
   // A header row three cells below the one above it, past a complement
   // gate's name: four cells to a row with a gate, six from one to another.
   const headerY = [];
-  for (const [i, input] of ordered.entries()) {
+  for (const [i, input] of listed.entries()) {
     if (!i) { headerY.push(origin.y); continue; }
     const gate = complementFor.has(input.id);
-    const before = complementFor.has(ordered[i - 1].id);
+    const before = complementFor.has(listed[i - 1].id);
     headerY.push(headerY[i - 1] + (gate ? (before ? 6 : 4) : 3) * GRID);
   }
   const headerBottom = headerY.at(-1) ?? origin.y;
@@ -671,9 +717,11 @@ function layOut(circuit, result, origin, mode, added) {
   const offsetOf = new Map();
   let rows = 0;
   const order = [];
+  // The first gate that is made for a node, which the inputs put in order.
+  const lead = (node) => (node.op ? Math.min(node.id, ...node.args.filter((arg) => arg.op && !isRail(arg)).map(lead)) : node.id);
   const visit = (node) => {
     if (isRail(node) || node.kind === 'const' || rowOf.has(node.id)) return;
-    for (const arg of node.args) visit(arg);
+    for (const arg of [...node.args].sort((p, q) => lead(p) - lead(q))) visit(arg);
     // An output's buffer takes a row of its own: what it buffers runs on
     // to another output, or is a rail.
     const placed = node.op === 'buffer' ? [] : node.args.filter((arg) => rowOf.has(arg.id));
@@ -825,6 +873,26 @@ function layOut(circuit, result, origin, mode, added) {
   const longer = (d) => (order.some((node) => depth.get(node.id) === d && (node.op === 'xor' || node.op === 'xnor')) ? GRID : 0);
   // A constant on a pin has its ground or supply symbol before the gate.
   const tied = (d) => (order.some((node) => depth.get(node.id) === d && node.args.some((arg) => arg.kind === 'const')) ? 3 * GRID : 0);
+  // The rows of the pins that an input feeds, in the first column or in the later ones.
+  const tapsOf = (input, first) => {
+    const taps = [];
+    for (const node of order.filter((n) => (depth.get(n.id) === 1) === first)) {
+      const args = pinOrder(node, (arg) => (wantY.has(arg.id) ? wantY.get(arg.id) : null), wantY.get(node.id));
+      args.forEach((arg, i) => { if (arg === input) taps.push(wantY.get(node.id) + (pinsOf(node)[i] === 'en' ? 3 * GRID : pinOffsets(node)[i])); });
+    }
+    return taps;
+  };
+  const firstTaps = (input) => tapsOf(input, true);
+  const firstGates = order.filter((node) => depth.get(node.id) === 1).map((node) => wantY.get(node.id));
+  const sideY = placeBeside(sides.map((input) => ({ input, taps: firstTaps(input), near: tapsOf(input, false) })),
+    { taken: new Set(listed.flatMap(firstTaps)), gates: firstGates, top: header ? headerBottom + 3 * GRID : -Infinity, inOrder: beside === 'ordered' });
+  // An input level with the one pin that it feeds needs no rail.
+  const straight = (input) => readers.get(input.id).length === 1 && firstTaps(input)[0] === sideY.get(input.id);
+  for (const input of sides.filter(straight)) trueX.set(input.id, portX + 2 * GRID);
+  const sideRails = railOrder(sides.filter((input) => tapped(input) && !straight(input)).map((input) => ({ input, y: sideY.get(input.id), taps: firstTaps(input) })));
+  const besideX = listed.length ? railsRight + RAIL : portX + 2 * GRID;
+  sideRails.forEach(({ input }, i) => trueX.set(input.id, besideX + i * RAIL));
+  if (sideRails.length) railsRight = besideX + (sideRails.length - 1) * RAIL;
   const starts = [null, railsRight + 4 * GRID + 3 * GRID];
   for (let d = 2; d <= columns + 1; d++) {
     const turns = d <= columns ? turning(d) : result.outputs.filter((output) => portY.get(output.name) !== wantY.get(output.node.id)).length;
@@ -843,22 +911,23 @@ function layOut(circuit, result, origin, mode, added) {
   // Input ports: in the header, a row each beside its complement gate; else
   // from the highest row a rail is tapped on down, each on a row no rail
   // left of its own is tapped on, nor ends on.
+  for (const input of sides) place(input, 'input', portX, sideY.get(input.id), input.name);
   if (header) {
-    for (const [row, input] of ordered.entries()) {
+    for (const [row, input] of listed.entries()) {
       const y = headerY[row];
       place(input, 'input', portX, y, input.name);
       const complement = complementFor.get(input.id);
       if (complement) place(complement, complement.type, invX, y);
     }
   } else {
-    const tapRows = new Map(ordered.map((input) => [input.id, readers.get(input.id).filter(({ node }) => depth.get(node.id) === 1)
+    const tapRows = new Map(listed.map((input) => [input.id, readers.get(input.id).filter(({ node }) => depth.get(node.id) === 1)
       .map(({ node, pin }) => wantY.get(node.id) + (pin === 'en' ? 3 * GRID : pinOffsets(node)[pinsOf(node).indexOf(pin)]))]));
     const allTaps = [...tapRows.values()].flat();
     // Two cells apart, as a gate's pins are: a port level with its own tap
     // runs straight on into the gate.
     let y = allTaps.length ? Math.min(...allTaps) : top;
     const spans = [];
-    for (const input of ordered) {
+    for (const input of listed) {
       const blocked = (at) => spans.some(({ rows: taken, ends }) => taken.includes(at) || ends.includes(at));
       while (blocked(y)) y += GRID;
       place(input, 'input', portX, y, input.name);

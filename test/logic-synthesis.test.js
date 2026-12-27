@@ -254,7 +254,7 @@ test('an output that is the complement of an input is one inverter', () => {
 });
 
 test('an inverter that one gate reads is level with that gate, and a tri-state has a wire to its enable', () => {
-  const mux = drawn({ inputs: ['S', 'A', 'B'], outputs: [{ name: 'Y', values: '00110101' }] }).circuit;
+  const mux = drawn({ inputs: ['S', 'A'], outputs: [{ name: 'Y', values: '0100' }] }).circuit;
   const inverter = [...mux.components.values()].find((part) => part.type === 'inverter');
   const net = mux.netOfTerminal({ comp: inverter.refdes, term: 'y' });
   assert.equal(net.paths().length, 1);
@@ -264,5 +264,18 @@ test('an inverter that one gate reads is level with that gate, and a tri-state h
     assertMatches(circuit, spec);
     assert.deepEqual(runCommand(circuit, 'eval').json.issues.filter((issue) => issue.severity === 'error'), []);
     assert.equal([...circuit.labels.values()].filter((label) => label.netId).length, 0, 'wires, and no net names');
+  }
+});
+
+test('an input with no inverter stands level with its gate, and the inputs are in order', () => {
+  const at = (circuit, ref) => circuit.netOfTerminal(ref).paths();
+  const names = ['S1', 'S0', 'D0', 'D1', 'D2', 'D3'];
+  const values = Array.from({ length: 64 }, (_, row) => (row >> (3 - (row >> 4))) & 1).join('');
+  const mux = drawn({ inputs: names, outputs: [{ name: 'Y', values }] }).circuit;
+  for (const name of names.slice(2)) assert.equal(new Set(at(mux, `${name}.p`).flat().map((p) => p.y)).size, 1, `${name} has one straight wire`);
+  const adder = drawn(FULL_ADDER).circuit;
+  for (const [circuit, list] of [[mux, names], [adder, ['A', 'B', 'C']]]) {
+    const rows = list.map((name) => circuit.getComponent(name).y);
+    assert.deepEqual(rows, [...rows].sort((p, q) => p - q));
   }
 });

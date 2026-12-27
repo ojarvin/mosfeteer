@@ -5705,6 +5705,8 @@ buildForm({ terms, pos, vars }, style) {
 if (!terms.length) return this.constant(pos ? 1 : 0);
 if (terms.some((term) => !term.length)) return this.constant(pos ? 0 : 1);
 const inner = (term) => term.map((literal) => this.literal(literal, vars));
+const last = (term) => Math.max(...term.map(([k]) => k));
+terms = [...terms].sort((p, q) => last(p) - last(q));
 if (style === 'and-or') return this.or(terms.map((term) => this.and(inner(term))));
 if (style === 'or-and') return this.and(terms.map((term) => this.or(inner(term))));
 const [outer, sub] = style === 'nand' ? ['nand', 'nand'] : ['nor', 'nor'];
@@ -5802,15 +5804,12 @@ const GATE = 6 * GRID;
 const GAP = 3 * GRID;
 const NAMED_GAP = 4 * GRID;
 const RAIL = 2 * GRID;
+const permutations = (list) => (list.length < 2 ? [list]
+: list.flatMap((item, i) => permutations([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [item, ...rest])));
 function pinOrder(node, levelOf, y) {
 if (node.op === 'tristate' || node.args.length < 2) return node.args;
 const offsets = pinOffsets(node);
-const orders = [];
-const permute = (rest, done) => {
-if (!rest.length) orders.push(done);
-rest.forEach((arg, i) => permute([...rest.slice(0, i), ...rest.slice(i + 1)], [...done, arg]));
-};
-permute(node.args, []);
+const orders = permutations(node.args);
 const cost = (args) => {
 let turns = 0;
 let crossings = 0;
@@ -5836,37 +5835,40 @@ function loneInverters(nodes) {
 const reads = (node) => nodes.reduce((sum, other) => sum + (other.args || []).filter((arg) => arg === node).length, 0);
 return new Set(nodes.filter((node) => node.op === 'inverter' && inputComplement(node) && reads(node) === 1));
 }
-function wireCost(circuit) {
+function wireCost(circuit, inputs) {
 const flat = [];
 const upright = [];
 let bends = 0;
 let length = 0;
 for (const net of circuit.nets.values()) {
+const corners = new Map();
 for (const path of net.paths()) {
-bends += path.length - 2;
 for (const seg of segmentsOf([path])) {
 length += (Math.abs(seg.b.x - seg.a.x) + Math.abs(seg.b.y - seg.a.y)) / GRID;
 (seg.a.y === seg.b.y ? flat : upright).push({ net, seg });
+for (const p of [seg.a, seg.b]) corners.set(`${p.x},${p.y}`, (corners.get(`${p.x},${p.y}`) || '') + (seg.a.y === seg.b.y ? 'h' : 'v'));
 }
 }
+bends += [...corners.values()].filter((ends) => ends === 'hv' || ends === 'vh').length;
 }
 const between = (v, p, q) => v > Math.min(p, q) && v < Math.max(p, q);
 const crossings = flat.reduce((sum, h) => sum + upright.filter((v) => v.net !== h.net && between(v.seg.a.x, h.seg.a.x, h.seg.b.x) && between(h.seg.a.y, v.seg.a.y, v.seg.b.y)).length, 0);
 const names = [...circuit.labels.values()].filter((label) => label.netId).length;
-return 4 * (bends + crossings) + length / 4 + 50 * names;
+const ports = [...circuit.components.values()].filter((part) => part.type === 'input');
+const swaps = ports.reduce((sum, a) => sum + inputs.slice(inputs.indexOf(a.refdes) + 1).filter((b) => circuit.getComponent(b).y < a.y).length, 0);
+return 4 * (bends + crossings) + length / 4 + 50 * names + 2 * swaps;
 }
-function clearestMode(circuit, result) {
-if (!loneInverters(result.nodes).size) return 'rails';
-const costs = ['rails', 'inline'].map((mode) => {
+function clearestLayouts(circuit, result) {
+const modes = loneInverters(result.nodes).size ? ['rails', 'inline'] : ['rails'];
+return modes.flatMap((mode) => ['ordered', 'nearest', false].map((beside) => {
 const trial = new circuit.constructor();
 try {
-layOut(trial, result, { x: 0, y: 0 }, mode, []);
-return { mode, cost: wireCost(trial) };
+layOut(trial, result, { x: 0, y: 0 }, mode, [], beside);
+return { mode, beside, cost: wireCost(trial, result.inputs) };
 } catch {
-return { mode, cost: Infinity };
+return { mode, beside, cost: Infinity };
 }
-});
-return costs[1].cost < costs[0].cost ? 'inline' : 'rails';
+})).sort((a, b) => a.cost - b.cost);
 }
 function drawSynthesis(circuit, result, { at = null, wired = null, modes = null } = {}) {
 if (!result?.ok) throw new Error(result?.error || 'nothing synthesized');
@@ -5883,12 +5885,11 @@ return { x: ceilGrid(box.x + box.w) + 8 * GRID, y: snap(box.y) };
 })();
 const netsBefore = new Set(circuit.nets.keys());
 const labelsBefore = new Set(circuit.labels.keys());
-const best = useRails && !modes ? clearestMode(circuit, result) : null;
-const tried = modes || [...(best === 'inline' ? ['inline'] : []), ...(useRails ? ['rails'] : []), 'inputs', 'names'];
-for (const [i, mode] of tried.entries()) {
+const tried = modes ? modes.map((mode) => ({ mode })) : [...(useRails ? clearestLayouts(circuit, result) : []), { mode: 'inputs' }, { mode: 'names' }];
+for (const [i, { mode, beside }] of tried.entries()) {
 const added = [];
 try {
-layOut(circuit, result, origin, mode, added);
+layOut(circuit, result, origin, mode, added, beside);
 showSubscripts(circuit, added);
 return { refs: added, mode };
 } catch (err) {
@@ -5899,7 +5900,30 @@ if (i === tried.length - 1) throw err;
 }
 }
 }
-function layOut(circuit, result, origin, mode, added) {
+function placeBeside(sides, { taken, gates, top, inOrder }) {
+const levels = new Map();
+const apart = (y) => [...levels.values()].every((other) => Math.abs(other - y) >= 2 * GRID);
+const beside = ({ input, taps }) => sides.filter((side) => side.input !== input && side.taps.some((y) => taps.some((own) => Math.abs(own - y) < 2 * GRID))).length;
+const queue = inOrder ? sides : [...sides].sort((p, q) => p.taps.length - q.taps.length || beside(q) - beside(p) || p.input.k - q.input.k);
+for (const { input, taps, near } of queue) {
+const floor = inOrder ? Math.max(top, ...levels.values()) : top;
+const others = new Set([...taken, ...sides.filter((side) => side.input !== input).flatMap((side) => side.taps)]);
+const wanted = taps.length ? taps : near.length ? near : [Math.max(floor, 0)];
+const free = (y) => y >= floor && apart(y) && !others.has(y) &&
+(taps.length || gates.every((gate) => y >= gate + 3 * GRID || y <= gate - 5 * GRID));
+let level = [...wanted].sort((p, q) => p - q).find(free);
+for (let step = GRID; level === undefined; step += GRID) level = wanted.flatMap((y) => [y - step, y + step]).find(free);
+levels.set(input.id, level);
+}
+return levels;
+}
+function railOrder(rails) {
+const crosses = ({ y, taps }, row) => row > Math.min(y, ...taps) && row < Math.max(y, ...taps);
+const pair = (left, right) => left.taps.filter((row) => crosses(right, row)).length + (crosses(left, right.y) ? 1 : 0);
+const cost = (list) => list.reduce((sum, right, j) => sum + list.slice(0, j).reduce((part, left) => part + pair(left, right), 0), 0);
+return permutations(rails).map((list) => ({ list, cost: cost(list) })).reduce((best, one) => (one.cost < best.cost ? one : best)).list;
+}
+function layOut(circuit, result, origin, mode, added, beside = false) {
 const useRails = mode !== 'inputs' && mode !== 'names';
 const nodes = result.nodes;
 const inline = mode === 'inline' ? loneInverters(nodes) : new Set();
@@ -5933,23 +5957,25 @@ for (const node of body) depthOf(node);
 const deepest = Math.max(0, ...body.filter((node) => node.op !== 'tristate').map(depthOf));
 for (const node of body) if (node.op === 'tristate') depth.set(node.id, deepest + 1);
 const ordered = [...inputs].sort((a, b) => a.k - b.k);
-const trueRails = useRails ? ordered.filter(tapped) : [];
+const sides = beside ? ordered.filter((input) => !complementFor.has(input.id)) : [];
+const listed = ordered.filter((input) => !sides.includes(input));
+const trueRails = useRails ? listed.filter(tapped) : [];
 const complementRails = useRails ? ordered.filter((input) => complementFor.has(input.id) && tapped(complementFor.get(input.id))) : [];
 const portX = origin.x + 2 * GRID;
 const trueX = new Map(trueRails.map((input, i) => [input.id, portX + 2 * GRID + i * RAIL]));
 const lastTrue = trueRails.length ? portX + 2 * GRID + (trueRails.length - 1) * RAIL : portX;
 const invX = lastTrue + 2 * GRID + 3 * GRID;
 const complementX = new Map(complementRails.map((input, i) => [complementFor.get(input.id).id, invX + 3 * GRID + 3 * GRID + i * RAIL]));
-const railsRight = useRails
+let railsRight = useRails
 ? Math.max(lastTrue, ...complementX.values(), complements.length ? invX + 3 * GRID : lastTrue)
 : (complements.length ? invX + 3 * GRID + 8 * GRID : portX + 2 * GRID);
 const columns = Math.max(0, ...depth.values());
 const header = complements.length > 0 || !useRails;
 const headerY = [];
-for (const [i, input] of ordered.entries()) {
+for (const [i, input] of listed.entries()) {
 if (!i) { headerY.push(origin.y); continue; }
 const gate = complementFor.has(input.id);
-const before = complementFor.has(ordered[i - 1].id);
+const before = complementFor.has(listed[i - 1].id);
 headerY.push(headerY[i - 1] + (gate ? (before ? 6 : 4) : 3) * GRID);
 }
 const headerBottom = headerY.at(-1) ?? origin.y;
@@ -5959,9 +5985,10 @@ const rowOf = new Map();
 const offsetOf = new Map();
 let rows = 0;
 const order = [];
+const lead = (node) => (node.op ? Math.min(node.id, ...node.args.filter((arg) => arg.op && !isRail(arg)).map(lead)) : node.id);
 const visit = (node) => {
 if (isRail(node) || node.kind === 'const' || rowOf.has(node.id)) return;
-for (const arg of node.args) visit(arg);
+for (const arg of [...node.args].sort((p, q) => lead(p) - lead(q))) visit(arg);
 const placed = node.op === 'buffer' ? [] : node.args.filter((arg) => rowOf.has(arg.id));
 if (!placed.length) {
 rowOf.set(node.id, rows++);
@@ -6082,6 +6109,24 @@ return turns.size;
 };
 const longer = (d) => (order.some((node) => depth.get(node.id) === d && (node.op === 'xor' || node.op === 'xnor')) ? GRID : 0);
 const tied = (d) => (order.some((node) => depth.get(node.id) === d && node.args.some((arg) => arg.kind === 'const')) ? 3 * GRID : 0);
+const tapsOf = (input, first) => {
+const taps = [];
+for (const node of order.filter((n) => (depth.get(n.id) === 1) === first)) {
+const args = pinOrder(node, (arg) => (wantY.has(arg.id) ? wantY.get(arg.id) : null), wantY.get(node.id));
+args.forEach((arg, i) => { if (arg === input) taps.push(wantY.get(node.id) + (pinsOf(node)[i] === 'en' ? 3 * GRID : pinOffsets(node)[i])); });
+}
+return taps;
+};
+const firstTaps = (input) => tapsOf(input, true);
+const firstGates = order.filter((node) => depth.get(node.id) === 1).map((node) => wantY.get(node.id));
+const sideY = placeBeside(sides.map((input) => ({ input, taps: firstTaps(input), near: tapsOf(input, false) })),
+{ taken: new Set(listed.flatMap(firstTaps)), gates: firstGates, top: header ? headerBottom + 3 * GRID : -Infinity, inOrder: beside === 'ordered' });
+const straight = (input) => readers.get(input.id).length === 1 && firstTaps(input)[0] === sideY.get(input.id);
+for (const input of sides.filter(straight)) trueX.set(input.id, portX + 2 * GRID);
+const sideRails = railOrder(sides.filter((input) => tapped(input) && !straight(input)).map((input) => ({ input, y: sideY.get(input.id), taps: firstTaps(input) })));
+const besideX = listed.length ? railsRight + RAIL : portX + 2 * GRID;
+sideRails.forEach(({ input }, i) => trueX.set(input.id, besideX + i * RAIL));
+if (sideRails.length) railsRight = besideX + (sideRails.length - 1) * RAIL;
 const starts = [null, railsRight + 4 * GRID + 3 * GRID];
 for (let d = 2; d <= columns + 1; d++) {
 const turns = d <= columns ? turning(d) : result.outputs.filter((output) => portY.get(output.name) !== wantY.get(output.node.id)).length;
@@ -6092,20 +6137,21 @@ for (const node of order) place(node, node.type, columnX(depth.get(node.id)), wa
 const argsOf = new Map(order.map((node) => [node.id, pinOrder(node, (arg) => (wantY.has(arg.id) ? wantY.get(arg.id) : null), wantY.get(node.id))]));
 for (const list of readers.values()) list.length = 0;
 for (const node of order) for (const [i, arg] of argsOf.get(node.id).entries()) readers.get(arg.id).push({ node, pin: pinsOf(node)[i] });
+for (const input of sides) place(input, 'input', portX, sideY.get(input.id), input.name);
 if (header) {
-for (const [row, input] of ordered.entries()) {
+for (const [row, input] of listed.entries()) {
 const y = headerY[row];
 place(input, 'input', portX, y, input.name);
 const complement = complementFor.get(input.id);
 if (complement) place(complement, complement.type, invX, y);
 }
 } else {
-const tapRows = new Map(ordered.map((input) => [input.id, readers.get(input.id).filter(({ node }) => depth.get(node.id) === 1)
+const tapRows = new Map(listed.map((input) => [input.id, readers.get(input.id).filter(({ node }) => depth.get(node.id) === 1)
 .map(({ node, pin }) => wantY.get(node.id) + (pin === 'en' ? 3 * GRID : pinOffsets(node)[pinsOf(node).indexOf(pin)]))]));
 const allTaps = [...tapRows.values()].flat();
 let y = allTaps.length ? Math.min(...allTaps) : top;
 const spans = [];
-for (const input of ordered) {
+for (const input of listed) {
 const blocked = (at) => spans.some(({ rows: taken, ends }) => taken.includes(at) || ends.includes(at));
 while (blocked(y)) y += GRID;
 place(input, 'input', portX, y, input.name);
@@ -25924,7 +25970,9 @@ const GATE = /_gate$|^(?:inverter|buffer|tristate_)/;
 function mirrorGate(circuit, part, axis, center) {
 const image = (p) => ({ ...p, [axis]: 2 * center - p[axis] });
 const pins = part.terminalDefs.map((t) => [t.name, image(part.terminalWorld(t.name))]);
-return [...circuit.components.values()].find((other) => other !== part && other.type === part.type && pins.every(([name, at]) => samePoint(other.terminalWorld(name), at)));
+const input = (name) => name !== 'y' && name !== 'en';
+return [...circuit.components.values()].find((other) => other !== part && other.type === part.type && pins.every(([name, at]) =>
+other.terminalDefs.some((t) => (t.name === name || (input(t.name) && input(name))) && samePoint(other.terminalWorld(t.name), at))));
 }
 function reciprocalFeedback(circuit, from, to) {
 const [gate, reader] = [from, to].map(({ comp }) => circuit.components.get(comp));
@@ -25936,11 +25984,11 @@ const body = gate.terminalWorld('a')[along];
 if (p[along] === body || Math.sign(p[along] - body) !== Math.sign(p[along] - q[along])) continue;
 for (const other of circuit.components.values()) {
 if (other === reader || other.type !== reader.type) continue;
-const image = other.terminalWorld(to.term);
-const center = (image[axis] + q[axis]) / 2;
-if (image[along] !== q[along] || Math.sign(p[axis] - center) !== -Math.sign(q[axis] - center)) continue;
-const source = mirrorGate(circuit, reader, axis, center) === other && mirrorGate(circuit, gate, axis, center);
-const refs = source && [{ comp: source.refdes, term: 'y' }, { comp: other.refdes, term: to.term }, from, to];
+const center = (other.terminalWorld('y')[axis] + reader.terminalWorld('y')[axis]) / 2;
+if (Math.sign(p[axis] - center) !== -Math.sign(q[axis] - center) || mirrorGate(circuit, reader, axis, center) !== other) continue;
+const pin = other.terminalDefs.find((t) => samePoint(other.terminalWorld(t.name), { ...q, [axis]: 2 * center - q[axis] }));
+const source = mirrorGate(circuit, gate, axis, center);
+const refs = source && [{ comp: source.refdes, term: 'y' }, { comp: other.refdes, term: pin.name }, from, to];
 const first = refs && circuit.netOfTerminal(refs[0]);
 if (first && first === circuit.netOfTerminal(refs[1])) return { first, refs };
 }
@@ -29074,7 +29122,7 @@ let MUX_MAX_INPUTS, MUX_MIN_INPUTS, muxSymbol; __bind(() => { ({ MUX_MAX_INPUTS,
 let roomyType; __bind(() => { ({ roomyType } = __require("src/core/components/categories.js")); });
 let SOURCE_WAVEFORMS, WAVEFORM_TYPES; __bind(() => { ({ SOURCE_WAVEFORMS, WAVEFORM_TYPES } = __require("src/core/components/current.js")); });
 let netUnroutedPins; __bind(() => { ({ netUnroutedPins } = __require("src/core/unrouted-pins.js")); });
-let balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute; __bind(() => { ({ balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute } = __require("src/core/router.js")); });
+let balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute, wireAround; __bind(() => { ({ balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute, wireAround } = __require("src/core/router.js")); });
 let crossNetFeedback, crossPinFeedback; __bind(() => { ({ crossNetFeedback, crossPinFeedback } = __require("src/core/cross-coupling.js")); });
 let collapseCollinear; __bind(() => { ({ collapseCollinear } = __require("src/core/wireedit.js")); });
 let busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect; __bind(() => { ({ busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } = __require("src/core/bus.js")); });
@@ -34740,7 +34788,7 @@ return candidates.some((paths) => sameEdges(unitEdges(paths), drawn));
 }
 _pairRoutes(from, to, env) {
 return [smartRoute(from, to, env), smartRoute(from, to, { ...env, preferMidpoint: true }),
-smartRoute(to, from, { ...env, preferMidpoint: true }), ...steinerBranches([from, to], env)].filter(Boolean);
+smartRoute(to, from, { ...env, preferMidpoint: true }), wireAround(from, to, env), ...steinerBranches([from, to], env)].filter(Boolean);
 }
 _legRouterMade(from, to, waypoints, nets) {
 if (!waypoints.length) return true;
@@ -41750,6 +41798,7 @@ __modules["src/core/router.js"] = function (__require, __exports) {
 __exports.autoRoute = autoRoute;
 __exports.gateBodyCrossingAllowed = gateBodyCrossingAllowed;
 __exports.steinerBranches = steinerBranches;
+__exports.wireAround = wireAround;
 __exports.steinerRoute = steinerRoute;
 __exports.balancedCrossCoupling = balancedCrossCoupling;
 __exports.segmentsCross = segmentsCross;
@@ -74902,7 +74951,7 @@ let snapshotCircuit; __bind(() => { ({ snapshotCircuit } = __require("src/web/sn
 let snap, GRID; __bind(() => { ({ snap, GRID } = __require("src/core/grid.js")); });
 let applyTransform, distanceToSegment, rectsOverlap, transformRect; __bind(() => { ({ applyTransform, distanceToSegment, rectsOverlap, transformRect } = __require("src/core/geometry.js")); });
 let TRANSFER_FUNCTION_TYPES; __bind(() => { ({ TRANSFER_FUNCTION_TYPES } = __require("src/core/transfer-function.js")); });
-let smartRoute; __bind(() => { ({ smartRoute } = __require("src/core/router.js")); });
+let smartRoute, wireAround; __bind(() => { ({ smartRoute, wireAround } = __require("src/core/router.js")); });
 let wireRunAt; __bind(() => { ({ wireRunAt } = __require("src/core/wireedit.js")); });
 let coreManagedEndpointMeta, managedWireBreaks, coreMoveManagedWireRun; __bind(() => { ({ managedEndpointMeta: coreManagedEndpointMeta, managedWireBreaks, moveManagedWireRun: coreMoveManagedWireRun } = __require("src/core/wire-move.js")); });
 let crossNetOverlaps, pointOnPath; __bind(() => { ({ crossNetOverlaps, pointOnPath } = __require("src/core/wiring.js")); });
@@ -77101,11 +77150,12 @@ if (isOpenEnd(endpoints.at(-1), net.id)) continue;
 if (net.paths().some((path) => pointOnPath(endpoints.at(-1), path))) excludedNets.add(net.id);
 }
 const env = circuit._netEnv(excludedNets);
+const atPin = !!draft.source.refdes && env.pins.has(`${endpoints.at(-1).x},${endpoints.at(-1).y}`);
 if (allowDiagonal) return diagonalDraftPath(circuit, endpoints, env) || undefined;
 const path = [endpoints[0]];
 const route = (a, b) => smartRoute(a, b, { ...env, allowDiagonal: false, preferMidpoint: true });
 for (let i = 1; i < endpoints.length; i++) {
-let leg = route(endpoints[i - 1], endpoints[i]);
+let leg = route(endpoints[i - 1], endpoints[i]) ?? (atPin && endpoints.length === 2 ? wireAround(...endpoints, env) : null);
 if (!leg) return undefined;
 if (draft.flipCorner && i === endpoints.length - 1) leg = flippedCornerLeg(leg, route) || leg;
 for (const point of leg.slice(1)) path.push({ ...point });

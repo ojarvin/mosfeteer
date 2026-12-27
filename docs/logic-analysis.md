@@ -155,13 +155,17 @@ table, as minimized gates drawn with their ports.
   or below, that passes the gates right of theirs a cell from each and
   from its name.
   - Up to 6 inputs (`WIRED_INPUTS`), each input and its complement is a rail that the first
-    column taps. With no complement gates, the input ports stand beside the
-    rails, two cells apart from the highest tapped row down, each on a row no rail left of
-    its own is tapped on; with them, the ports and complement gates are a
-    header above the gates. A complement that one gate reads can stand in
-    line before that gate instead: both are drawn on a trial circuit, and
-    the one with fewer bends, crossings, and less wire is used
-    (`clearestMode`). Past 6 inputs, a stub named for the input on
+    column taps. An input with a complement gate is in a header above the
+    gates, with that gate. Each other input stands beside the gates, level
+    with a pin that it feeds and two cells from the next port
+    (`placeBeside`), with its rail nearest to the gates; one that feeds one
+    pin runs straight to it. A complement that one gate reads can stand in
+    line before that gate. The layouts (complements in a header or in line;
+    ports in the order of the inputs, at the nearest pins, or in one list)
+    are drawn on trial circuits, and the one with the fewest bends and
+    crossings, the least wire, and the inputs in order is used
+    (`clearestLayouts`). The gates go down in the order of the inputs they
+    read last, so a multiplexer has the gate of D0 at the top. Past 6 inputs, a stub named for the input on
     each gate input.
   - The wires are drawn, not routed: from a rail along a free row; from a
     gate's output straight when level, else turning once in a free channel

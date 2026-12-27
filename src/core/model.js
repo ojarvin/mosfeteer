@@ -14,7 +14,7 @@ import { MUX_MAX_INPUTS, MUX_MIN_INPUTS, muxSymbol } from './components/mux.js';
 import { roomyType } from './components/categories.js';
 import { SOURCE_WAVEFORMS, WAVEFORM_TYPES } from './components/current.js';
 import { netUnroutedPins } from './unrouted-pins.js';
-import { balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute } from './router.js';
+import { balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute, wireAround } from './router.js';
 import { crossNetFeedback, crossPinFeedback } from './cross-coupling.js';
 import { collapseCollinear } from './wireedit.js';
 import { busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } from './bus.js';
@@ -7409,7 +7409,7 @@ export class Circuit {
   /** Each wire that the router or the editor's draft gives between two pins. */
   _pairRoutes(from, to, env) {
     return [smartRoute(from, to, env), smartRoute(from, to, { ...env, preferMidpoint: true }),
-      smartRoute(to, from, { ...env, preferMidpoint: true }), ...steinerBranches([from, to], env)].filter(Boolean);
+      smartRoute(to, from, { ...env, preferMidpoint: true }), wireAround(from, to, env), ...steinerBranches([from, to], env)].filter(Boolean);
   }
 
   /** Whether a leg from `from` to `to` through `waypoints` is the route the

@@ -1489,3 +1489,26 @@ test('on a phone the answers of the save question are in one row', async () => {
     await h.stop();
   }
 });
+
+test('taps on the pins of two gates draw the feedback of a latch as an X, from each end', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tap, tapAt, world } = helpers(h);
+    const pin = async (x, y) => tapAt(await world(x, y));
+    for (const second of [[[-120, 360], [120, 0]], [[120, 0], [-120, 360]]]) {
+      await h.evaluate(`window.__run('clear'); window.__run('add nand2_gate U1 --at 0 0'); window.__run('add nand2_gate U2 --at 0 400 --mirrorY')`);
+      await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+      await tap('#btn-mode-wire');
+      await pin(-120, 40);
+      await pin(120, 400);
+      for (const [x, y] of second) await pin(x, y);
+      const diagonals = await h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.nets.values()].map((net) => net.paths().flatMap((path) => path.slice(1).filter((q, i) => q.x !== path[i].x && q.y !== path[i].y)).length))`);
+      assert.deepEqual(diagonals, [1, 1]);
+      await tap('#btn-mode-select');
+    }
+  } finally {
+    await h.stop();
+  }
+});

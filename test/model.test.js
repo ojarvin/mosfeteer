@@ -1597,6 +1597,11 @@ test('the feedback of two mirrored gates to each other is an X: a latch, with it
     assert.equal(c.netOfTerminal('T1.y'), first, 'the net stays the same net');
     assert.equal(c.netOfTerminal('T1.b'), second);
   }
+  // The inputs of a gate are equal: the lower gate has no mirror here.
+  const turned = new Circuit();
+  runCommand(turned, 'add nand2_gate T1 --at 0 0');
+  runCommand(turned, 'add nand2_gate B1 --at 0 400');
+  assertCrossed(turned, [turned.connect('B1.y', 'T1.b'), turned.connect('T1.y', 'B1.a')], 200);
   const ported = new Circuit();
   gateRows(ported, [['nor2_gate', 0]]);
   for (const line of ['port T1.a input R', 'port B1.a input S', 'port T1.y output Q', 'port B1.y output P', 'connect T1.y B1.b', 'connect B1.y T1.b']) runCommand(ported, line);

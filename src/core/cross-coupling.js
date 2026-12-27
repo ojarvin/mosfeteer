@@ -157,11 +157,14 @@ export function drawMirroredCross(circuit, refs) {
 const GATE = /_gate$|^(?:inverter|buffer|tristate_)/;
 
 /** The gate that is the mirror image of `part` about y = `center` (or x, by
- *  `axis`): the same type, each pin on the other side. */
+ *  `axis`): the same type, the output and each input on the other side. The
+ *  inputs of a gate are equal, so their names do not have to agree. */
 function mirrorGate(circuit, part, axis, center) {
   const image = (p) => ({ ...p, [axis]: 2 * center - p[axis] });
   const pins = part.terminalDefs.map((t) => [t.name, image(part.terminalWorld(t.name))]);
-  return [...circuit.components.values()].find((other) => other !== part && other.type === part.type && pins.every(([name, at]) => samePoint(other.terminalWorld(name), at)));
+  const input = (name) => name !== 'y' && name !== 'en';
+  return [...circuit.components.values()].find((other) => other !== part && other.type === part.type && pins.every(([name, at]) =>
+    other.terminalDefs.some((t) => (t.name === name || (input(t.name) && input(name))) && samePoint(other.terminalWorld(t.name), at))));
 }
 
 /** The feedback from the output `from` to the input `to` ({ comp, term }), and
@@ -179,11 +182,11 @@ function reciprocalFeedback(circuit, from, to) {
     // The gate at the other side with the same input shows the center line.
     for (const other of circuit.components.values()) {
       if (other === reader || other.type !== reader.type) continue;
-      const image = other.terminalWorld(to.term);
-      const center = (image[axis] + q[axis]) / 2;
-      if (image[along] !== q[along] || Math.sign(p[axis] - center) !== -Math.sign(q[axis] - center)) continue;
-      const source = mirrorGate(circuit, reader, axis, center) === other && mirrorGate(circuit, gate, axis, center);
-      const refs = source && [{ comp: source.refdes, term: 'y' }, { comp: other.refdes, term: to.term }, from, to];
+      const center = (other.terminalWorld('y')[axis] + reader.terminalWorld('y')[axis]) / 2;
+      if (Math.sign(p[axis] - center) !== -Math.sign(q[axis] - center) || mirrorGate(circuit, reader, axis, center) !== other) continue;
+      const pin = other.terminalDefs.find((t) => samePoint(other.terminalWorld(t.name), { ...q, [axis]: 2 * center - q[axis] }));
+      const source = mirrorGate(circuit, gate, axis, center);
+      const refs = source && [{ comp: source.refdes, term: 'y' }, { comp: other.refdes, term: pin.name }, from, to];
       const first = refs && circuit.netOfTerminal(refs[0]);
       if (first && first === circuit.netOfTerminal(refs[1])) return { first, refs };
     }
