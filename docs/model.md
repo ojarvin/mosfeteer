@@ -12,6 +12,14 @@ encode them exactly.
   horizontal and vertical mirrors use world axes. A component's
   `defaultMirrorX/Y` applies only when the corresponding option is omitted.
   The `add` command's `--mirrorX/Y` mirrors the part from that default.
+- `add` takes a place beside a part instead of `--at` (`relativePlace`,
+  `src/core/relative-place.js`): `--right-of`, `--left-of`, `--above`, and
+  `--below REF` leave equal gaps between the drawn edges and line up the pins
+  that face each other (`--pin` names one); `REF.PIN` is the column of a
+  branch after that pin; `--row` and `--column` take a part's line, or the
+  middle of two. It sets the place one time: the part does not follow later.
+  `connect` takes the name of a block for its pin that makes the wire straight
+  (`facingPins`).
 - The CLI must omit mirror flags unless the user explicitly supplied them, so
   symbol defaults (notably PMOS source-up and outward-facing output ports)
   remain effective.

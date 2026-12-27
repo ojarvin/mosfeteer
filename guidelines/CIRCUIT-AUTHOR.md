@@ -130,7 +130,9 @@ or view the editor itself.
 1. **Placement.** State the topology and signal names, then write the list
    of columns (x) and of rows (y) and give every part one of each
    (`style-guide.md` §2.3; in a block diagram, equal gaps of 4 cells between drawn edges).
-   Place every part with explicit `--at` on the 40-grid: PMOS rows above NMOS rows,
+   Place blocks and gates beside each other (`add gain A1 --right-of H1`): the
+   gaps are then equal and the wires straight.
+   Place each part of a transistor circuit with `--at` on the 40-grid: PMOS rows above NMOS rows,
    stacks in columns, matched pairs mirrored on one centerline, gate pairs
    facing each other, the bias generator left of the signal path with its
    reference branch leftmost (`style-guide.md` §2, §4, §4.5e). Read `list`
@@ -302,7 +304,7 @@ what changes.
 `help` is the full, current command list. The commands an author uses most:
 
 ```text
-add TYPE [REF] --at X Y [--rot D] [--mirrorX] [--mirrorY] [--value V]
+add TYPE [REF] --at X Y | --right-of|--left-of|--above|--below REF[.PIN] [--gap N] [--pin P] [--row REF] [--column REF] [--rot D] [--mirrorX] [--mirrorY] [--value V]
 move REF X Y | rotate REF [D] | mirror REF x|y | rename REF NEW | rm REF | swap REF TYPE
 connect REF.T REF.T ... [--name N] | connect REF.T --at X Y --via X,Y;... | disconnect REF.T | cross A1 A2 B1 B2
 rail REF.T ground|supply|vcm | port REF.T input|output NAME [--side S] | stubs REF ... | net ID name|label|add|drop|rm ...

@@ -42,10 +42,12 @@ import { addBoxAround } from './wrap-box.js';
 import { STACK_DEFAULT, stackError } from './box-stack.js';
 import { addPartsTable, partsTableParts } from './parts-table.js';
 import { RENUMBER_ORDERS, renumberParts } from './renumber.js';
+import { drawingHints } from './drawing-quality.js';
 import { swapCandidates, swapComponentType } from './swap.js';
 import { PIN_RAIL_TYPES, addPinRail } from './pin-rails.js';
 import { PIN_PORT_SIDES, PIN_PORT_TYPES, addPinPort } from './pin-ports.js';
 import { fixAllIssues, tidySelection } from './tidy.js';
+import { LOGIC_GAP, PLACE_FLAGS, PLACE_GAP, TAP_DISTANCE, facingPins, relativePlace } from './relative-place.js';
 import { applyArrangement, arrangementCandidates } from './arrange.js';
 import { builtInDrawings, cellPatterns } from './arrange-builtins.js';
 import { arrangeFigures, figureBounds, listFigures, plotKey } from './figures.js';
@@ -152,6 +154,14 @@ const FLAG_ARITY = {
   decimal: 1,
   'no-header': 0,
   size: 2,
+  'right-of': 1,
+  'left-of': 1,
+  above: 1,
+  below: 1,
+  row: 1,
+  column: 1,
+  pin: 1,
+  gap: 1,
   xscale: 1,
   yscale: 1,
   scale: 1,
@@ -550,6 +560,10 @@ export function commandHelp() {
     '  help | version',
     '  clear                          - Start an empty circuit.',
     '  add <type> [refdes] [--at X Y] [--rot D] [--mirrorX] [--mirrorY] [--value V] [--inputs N] [--size W H]',
+    '                                  Instead of --at: [--right-of|--left-of|--above|--below REF[.PIN]] [--gap CELLS] [--pin P] [--row REF] [--column REF]',
+    `                                  --right-of H1 leaves ${PLACE_GAP} empty cells between the drawn edges (${LOGIC_GAP} between logic parts), and puts the pins that face each other on one line.`,
+    '                                  --pin P puts pin P of the new part on that line. --row A1 or --column A1 takes the y or the x of A1, and --row A1,A2 the middle of the two.',
+    `                                  --above H1.out puts the part in the column of a branch, ${TAP_DISTANCE / GRID} cells after the pin H1.out.`,
     '                                  --mirrorX swaps left and right, and --mirrorY swaps top and bottom, from how the part is drawn without them.',
     `                                  --size is for a block: each side is a multiple of ${2 * GRID} units. In the --value of a block, \\n starts a new line.`,
     '                                  types: ' + symbolTypeNames.join(' '),
@@ -590,6 +604,7 @@ export function commandHelp() {
     '  supplybar on|off <refdes> ...  - Join supply bars with aligned neighbors on the same rail. This changes only the drawing.',
     '  supplybar name <NAME|-> <refdes> ... - Give one name to all supplies of a bar. - removes the name.',
     '  connect REF.TERM REF.TERM ... [--name N] [--explain]  (alias wire)',
+    '                                   For a block, the name is sufficient: connect B1 B2 finds the pins that make the wire straight.',
     '  connect REF.TERM --at X Y [--via X,Y;X,Y...] - Draw a wire from the pin through the --via points to X Y.',
     '                                   X Y can be a pin, or a point on a wire. On a wire, the new wire joins that net.',
     '  cross A1 A2 B1 B2             - Connect A1 to A2 and B1 to B2 with an X on the center line.',
@@ -736,7 +751,7 @@ export function commandHelp() {
     '    --input NET --output NET --reference NET --ac-ground NET,...',
     '    --device-region REF=triode,... --ignore-body-effect --gmro-large',
     '    --ignore-channel-length-modulation --dominant-pole',
-    '  explain eval                   - Show the check results in groups, with hints to repair them.',
+    '  explain eval                   - Show the check results in groups, with hints to repair them and to make the drawing easier to read.',
     '  explain connect REF.TERM REF.TERM - Test a route without a change. Show the path, the bends, and the pin escapes.',
     '  switch REF|PHASE open|closed   - Show a switch, and all switches of its phase, as open or closed.',
     '  value <switch> PHASE           - Set the phase (the control signal) that a switch shows as its label.',
@@ -1242,11 +1257,13 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const subject = pos.shift() || 'eval';
     if (subject === 'eval' || subject === 'check') {
       const explanation = diagnosticExplanation(evaluate(circuit));
+      explanation.hints = drawingHints(circuit).map(({ message }) => message);
       const lines = [explanation.summary];
       for (const group of explanation.groups) {
         lines.push(`${group.kind} (${group.count}): ${group.hint}`);
         for (const issue of group.issues) lines.push(`  ${issue.message}`);
       }
+      if (explanation.hints.length) lines.push('To make the drawing easier to read:', ...explanation.hints.map((hint) => `  ${hint}`));
       return result(lines.join('\n'), explanation, false);
     }
     if (subject === 'connect' || subject === 'route') {
@@ -1276,10 +1293,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     // mirrors before the turn: a quarter turn exchanges its two axes.
     const quarter = Math.round(rotation / 90) % 2 !== 0;
     const [flipX, flipY] = quarter ? [flags.mirrorY, flags.mirrorX] : [flags.mirrorX, flags.mirrorY];
-    const c = circuit.addComponent(type, {
-      refdes,
-      x,
-      y,
+    const options = {
       rotation,
       // Without a flag, the symbol's own default applies (an output port has
       // mirrorX, a pmos has mirrorY). A flag mirrors the part from there.
@@ -1287,7 +1301,13 @@ function dispatch(circuit, cmd, pos, flags, io) {
       mirrorY: flipY ? !getSymbol(type)?.defaultMirrorY : undefined,
       value: flags.value ? (type === 'block' ? blockCaption(flags.value[0]) : flags.value[0]) : undefined,
       inputs: flags.inputs ? addInputs(type, flags.inputs[0]) : undefined,
-    });
+    };
+    if (PLACE_FLAGS.some((flag) => flags[flag]) || flags.pin) {
+      const draft = new Circuit().addComponent(type, { ...options, x: 0, y: 0 });
+      if (size) draft.setBlockSize(size);
+      ({ x, y } = relativePlace(circuit, draft, flags));
+    }
+    const c = circuit.addComponent(type, { ...options, refdes, x, y });
     if (size) c.setBlockSize(size);
     // A name with markup (I_{BIAS}) is the label; its plain form the refdes.
     // The label of a switch is its phase, and not its name.
@@ -1547,6 +1567,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
   }
   if (cmd === 'connect' || cmd === 'wire') {
     if (pos.length < 2) throw new Error('usage: connect REF.TERM REF.TERM [...] | connect REF.TERM --at X Y [--via X,Y;...]');
+    pos = facingPins(circuit, pos);
     const explanation = flags.explain ? routeExplanation(circuit, pos.slice(0, 2)) : null;
     const directions = pos.slice(1).map((ref) => wireDirection(circuit, pos[0], ref));
     const net = connectPins(circuit, pos.map((ref) => circuit.resolveTerm(ref)));

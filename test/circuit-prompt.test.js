@@ -129,6 +129,7 @@ test('an answer gives its commands with their line numbers, and its notes when t
   assert.deepEqual(read, {
     ok: true,
     commands: [{ line: 2, text: 'add supply VDD --at 0 -160' }, { line: 4, text: 'connect R1.a VDD.p' }],
+    connections: [],
     id: '0123abcd',
     notes: { notes: '# Amp', id: 'aaaabbbb' },
   });
@@ -199,7 +200,7 @@ test('for a block diagram, the prompt tells how to set a gain and an input sign,
   const empty = new Circuit();
   const prompt = circuitPrompt(empty, { request: 'Draw a first-order modulator.' });
   assert.match(prompt, /## Block diagrams\n/);
-  assert.match(prompt, /add gain A1 --at X Y --value a_1/);
+  assert.match(prompt, /add gain A1 --right-of H1 --value a_1/);
   assert.match(prompt, /polarity S1 s -/);
   assert.match(prompt, /Never write a minus sign as a label/);
   const script = ['add input U --at 0 0', 'add signal_sum S1 --at 400 0', 'add tf_z H1 --at 800 0 --value "tf([0 1], [1 -1])"', 'add gain A1 --at 1200 0 --value a_1', 'add output V --at 1600 0',
@@ -230,24 +231,17 @@ test('polarity sets and shows the signs of connected inputs, and refuses what ha
   assert.throws(() => runCommand(circuit, 'polarity U p -'), /Only signal_sum and signal_multiply/);
 });
 
-test('the example in the prompt draws clean, and each part is on its lists of columns and rows', () => {
+test('the block diagram in the prompt draws clean, with equal gaps and room for each wire', () => {
   const prompt = circuitPrompt(new Circuit(), { request: 'x' });
   assert.ok(prompt.includes(BLOCK_DIAGRAM_EXAMPLE));
-  const lines = BLOCK_DIAGRAM_EXAMPLE.split('\n');
-  const listed = (name) => [...lines.find((line) => line.startsWith(`# ${name}:`)).matchAll(/(?:: |\| )(-?\d+)/g)].map((m) => Number(m[1]));
-  const [columns, taps, rows] = ['columns', 'taps', 'rows'].map(listed);
   const circuit = new Circuit();
-  run(circuit, ...lines.filter((line) => !line.startsWith('#')));
+  run(circuit, ...BLOCK_DIAGRAM_EXAMPLE.split('\n'));
   assert.deepEqual(evaluate(circuit).issues, []);
   const parts = [...circuit.components.values()].filter((part) => part.type !== 'solder');
-  for (const { refdes, transform: { x, y } } of parts) {
-    assert.ok([...columns, ...taps].includes(x), `${refdes} is in a column`);
-    assert.ok(rows.includes(y), `${refdes} is in a row`);
-  }
   // The gap between the drawn edges on the main row is four cells, rounded up to the grid.
-  const half = { input: 0, gain: 60, signal_sum: 40, tf_z: 120 };
+  const half = { input: 0, gain: 60, signal_sum: 40, tf_z: 120, quantizer: 80, output: 0 };
   const main = parts.filter((part) => part.transform.y === 0).sort((a, b) => a.transform.x - b.transform.x);
-  assert.equal(main.length, 6);
+  assert.equal(main.length, 9);
   for (let i = 1; i < main.length; i += 1) {
     const [a, b] = [main[i - 1], main[i]];
     const gap = b.transform.x - half[b.type] - a.transform.x - half[a.type];
@@ -321,8 +315,8 @@ test('the prompt has only the commands that draw, and the commands of a subject 
   assert.ok(heads('Add beats for the two phases.').includes('beat'));
   assert.ok(heads('Make a full adder from its truth table.').includes('synthesize'));
   // The prompt of an empty design stays short: the user pays for each token.
-  assert.ok(circuitPrompt(new Circuit(), { request: 'Draw an OTA.' }).length < 30000);
-  for (const request of ['Draw a 3-bit counter.', 'Draw a full adder.', 'Draw a block diagram of a receiver.']) assert.ok(circuitPrompt(new Circuit(), { request }).length < 22000, request);
+  assert.ok(circuitPrompt(new Circuit(), { request: 'Draw an OTA.' }).length < 25000);
+  for (const request of ['Draw a 3-bit counter.', 'Draw a full adder.', 'Draw a block diagram of a receiver.']) assert.ok(circuitPrompt(new Circuit(), { request }).length < 18500, request);
 });
 
 test('the prompt has the rules of the kinds of drawing that the request or the drawing has, and all of them if none is named', () => {
@@ -332,10 +326,12 @@ test('the prompt has the rules of the kinds of drawing that the request or the d
   };
   const all = { circuit: true, logic: true, blocks: true };
   for (const request of ['Draw a 3-bit counter with D flip-flops.', 'Draw a full adder.', 'Draw a phase-frequency detector.', 'Draw an XOR gate.']) assert.deepEqual(has(request), { circuit: false, logic: true, blocks: false }, request);
-  for (const request of ['Draw a two-stage op-amp.', 'Draw an OTA.', 'Draw a gate bias circuit with PMOS transistors.']) assert.deepEqual(has(request), { circuit: true, logic: false, blocks: true }, request);
+  for (const request of ['Draw a two-stage op-amp.', 'Draw an OTA.', 'Draw a gate bias circuit with PMOS transistors.']) assert.deepEqual(has(request), { circuit: true, logic: false, blocks: false }, request);
+  assert.deepEqual(has('Draw a switched-capacitor integrator.'), { circuit: true, logic: false, blocks: false });
+  assert.deepEqual(has('Draw a block diagram of a bandgap and an amplifier.'), { circuit: true, logic: false, blocks: true });
   assert.deepEqual(has('Draw a signal flow diagram of a biquad.'), { circuit: false, logic: false, blocks: true });
   assert.deepEqual(has('Draw something nice.'), all);
-  assert.deepEqual(has('Draw a CMOS NAND gate.'), all);
+  assert.deepEqual(has('Draw a CMOS NAND gate.'), { ...all, blocks: false });
   // The parts of the drawing count too.
   const gates = new Circuit();
   run(gates, 'add dff FF1 --at 0 0');
@@ -388,4 +384,13 @@ test('a new name on an op-amp moves clear of it, and the labels of the drawing s
   assert.deepEqual(tried.problems.filter((problem) => /overlap/.test(problem)), []);
   assert.equal(tried.circuit.components.get('A1').inkTouches(tried.circuit.labelOf('R1A').inkRect()), false);
   assert.deepEqual(tried.circuit.labelOf('R9').anchorWorld(), place);
+});
+
+test('a refused answer also gets the hints, and a port without room gets a second way', () => {
+  const circuit = new Circuit();
+  const script = ['add nmos M1 --at 0 0', 'add resistor C1 --at -160 0', 'add nmos M2 --at 480 40', 'port M1.g input V_{IN}'];
+  const answer = trialCircuitAnswer(circuit, readCircuitAnswer([`%%% COMMANDS ${circuitFingerprint(circuit)}`, ...script, '%%% END'].join('\n')));
+  assert.equal(answer.ok, false);
+  assert.match(answer.error, /no room for a port.*before the `connect` commands/);
+  assert.match(answer.problems.join('\n'), /M1 and M2 are almost on one row/);
 });

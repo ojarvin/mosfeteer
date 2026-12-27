@@ -905,7 +905,9 @@ node src/cli/index.js <circuit> eval
 - `gridViolations` — origin or terminal off the 40-grid
 - `wireThroughBBoxes` — a wire runs through a body interior
 
-`eval --json` gives the machine-readable report.
+`eval --json` gives the machine-readable report. `explain eval` also lists what
+makes a correct drawing hard to read: wires through texts, parts almost in
+line, small steps, many bends, and nets that cross two times. Correct these too.
 
 `eval` reports electrical connectivity and wire geometry separately from label
 placement. Check also reports label/component and label/label overlaps; label

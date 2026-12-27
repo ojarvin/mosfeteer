@@ -257,7 +257,8 @@ a part, arranges, or tidies. The answer is a script of `runCommand` lines.
 
 - **The prompt** (`circuitPrompt`, `src/core/circuit-prompt.js`): the
   request, the rules, how to draw by subject (the grid, the turn and mirror of a
-  part, and the placement rules of `guidelines/style-guide.md` in short), how to draw a block
+  part, and the placement rules of `guidelines/style-guide.md` in short: lists of
+  columns and rows for a circuit, places beside other parts for blocks and gates), how to draw a block
   diagram (a gain's coefficient is its value, an input's sign is a
   `polarity` command and never a label), how to draw gates and flip-flops
   (the layout rules of the synthesis tool, and `synthesize logic` for a
@@ -268,7 +269,8 @@ a part, arranges, or tidies. The answer is a script of `runCommand` lines.
   negative inputs (none for an empty design),
   the part of `commandHelp()` that draws, the sections of the kinds of
   drawing that the request or the drawing has (`KINDS`: transistors and
-  op-amps, logic, block diagrams; all of them when none is named), and the form of the answer. The
+  op-amps, logic, block diagrams; all of them when none is named, and no
+  block diagrams for a filter or an integrator of transistors or op-amps), and the form of the answer. The
   commands of a special subject (timing, beats, plots, logic, stacks) are
   there only when the request names it (`SUBJECT_COMMANDS`), and the notes
   and their syntax only when the design has notes or the request asks for
@@ -284,8 +286,13 @@ a part, arranges, or tidies. The answer is a script of `runCommand` lines.
   commands that fail refuse it, and the answer has the line of each. The
   problems do not refuse it: a fingerprint of a different drawing (`circuitFingerprint`:
   parts, nets, labels), Design Check problems that the drawing did not
-  have (by kind and names, so a moved part is no new problem), and the
-  problems of the new notes. The dialog draws the copy. **Copy problems**
+  have (by kind and names, so a moved part is no new problem), new hints on
+  how the drawing looks (`drawingHints`, `src/core/drawing-quality.js`: a wire
+  through a text, parts almost in line, a gate pair that does not face each
+  other, a step of one cell, many bends, nets that cross two times or bend at
+  one point), the differences from the answer's list of connections
+  (`# M1: g=V_INP d=X s=TAIL` comment lines, `connectionHints`), and the
+  problems of the new notes. A refused answer gets the hints too. The dialog draws the copy. **Copy problems**
   asks the same chat for the complete script again
   (`circuitCorrectionPrompt`).
 - **Apply** runs the script on the design and puts in the notes, one undo

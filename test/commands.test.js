@@ -192,6 +192,12 @@ test('analyze rejects removed legacy options and non-triode regions', () => {
   );
 });
 
+test('explain eval also lists what makes the drawing hard to read', () => {
+  const c = new Circuit();
+  for (const line of ['add resistor R1 --at 0 0', 'add resistor R2 --at 480 40']) runCommand(c, line);
+  assert.match(runCommand(c, 'explain eval').text, /easier to read:\n {2}R1 and R2 are almost on one row/);
+});
+
 test('explain eval groups issues and provides repair hints', () => {
   const c = fresh();
   runCommand(c, 'add resistor R1 --at 0 0');
