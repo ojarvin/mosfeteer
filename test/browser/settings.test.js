@@ -51,7 +51,7 @@ describe('settings', { skip: browserSkip() }, () => {
     assert.equal(await arcs(), 1);
     assert.equal(await saved(), before);
     // The copy and the export draw through the same renderer.
-    assert.ok(await h.evaluate(`${h.module('../core/render.js')}.then((r) => ${h.module('editor-state.js')}.then((m) => r.svgString(m.editor.circuit).includes(' A 14 14 ')))`));
+    assert.ok(await h.evaluate(`${h.module('../core/render.js')}.then((r) => ${h.module('editor-state.js')}.then((m) => r.svgString(m.editor.circuit).includes(' A 16 16 ')))`));
     await h.evaluate(`window.__beforeReload = true; localStorage.getItem('mosfeteer.wireHops')`);
     await h.send('Page.reload', {});
     await h.until(`!window.__beforeReload && typeof window.__circuit === 'function' && document.readyState === 'complete' && !document.getElementById('startup-cover')`, 15000);

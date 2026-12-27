@@ -38,7 +38,7 @@ function crossing() {
 
 test('a drawing has hops only when they are asked for, solid and dashed, and the light on a wire follows them', () => {
   const circuit = crossing();
-  const arcs = (svg) => (svg.match(/ A 14 14 0 0 [01] /g) || []).length;
+  const arcs = (svg) => (svg.match(/ A 16 16 0 0 [01] /g) || []).length;
   assert.equal(arcs(svgString(circuit)), 0);
   assert.equal(arcs(svgString(circuit, { wireHops: true })), 1);
   const net = circuit.netOfTerminal('R1.b');

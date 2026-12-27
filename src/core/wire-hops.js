@@ -8,7 +8,7 @@
 import { GRID } from './grid.js';
 
 /** The radius of a hop: two hops on neighbouring grid lines stay apart. */
-export const HOP_RADIUS = 0.35 * GRID;
+export const HOP_RADIUS = 0.4 * GRID;
 
 /** The runs `[key, from, to]` with the ones that touch on one line joined:
  *  key -> [[from, to]]. A wire's path can be cut at any point along it. */

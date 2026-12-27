@@ -47683,7 +47683,7 @@ __modules["src/core/wire-hops.js"] = function (__require, __exports) {
 __exports.wireHops = wireHops;
 __exports.hopPath = hopPath;
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
-const HOP_RADIUS = 0.35 * GRID;
+const HOP_RADIUS = 0.4 * GRID;
 function joinRuns(runs) {
 const lines = new Map();
 for (const [key, from, to] of runs) {
