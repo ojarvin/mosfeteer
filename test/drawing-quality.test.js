@@ -11,7 +11,9 @@ const drawn = (...lines) => {
   for (const line of lines) runCommand(circuit, line);
   return circuit;
 };
-const hints = (...lines) => drawingHints(drawn(...lines)).map(({ message }) => message);
+const allHints = (...lines) => drawingHints(drawn(...lines)).map(({ message }) => message);
+/** The hints without those on the size of the drawing: these tests put parts far apart. */
+const hints = (...lines) => allHints(...lines).filter((hint) => !/the band is/.test(hint));
 
 test('a wire through a text gets a hint, and a wire beside it does not', () => {
   const parts = ['add nmos M1 --at 0 0', 'add resistor R1 --at -400 -400', 'add resistor R2 --at 400 -400'];
@@ -89,4 +91,14 @@ test('two input wires of an op-amp that cross get the hint to turn the op-amp ov
   const crossing = (flip) => hints(...drawing(flip)).filter((hint) => /cross/.test(hint));
   assert.match(crossing('')[0], /Turn A1 over.*--mirrorY.*Keep each net on its pin/);
   assert.deepEqual(crossing(' --mirrorY'), []);
+});
+
+test('a band with only wires in it gets the hint to move the parts together, and a normal distance does not', () => {
+  const stack = (y) => allHints('add resistor R1 --at 0 0 --rot 90', `add resistor R2 --at 0 ${y} --rot 90`, 'connect R1.b R2.a');
+  assert.deepEqual(stack(240), []);
+  assert.deepEqual(stack(320), []);
+  assert.match(stack(400)[0], /Between y 80 and y 320 .*6 cells high\. Move all that is below it up by 160 units/);
+  // A part beside the wire fills the band.
+  assert.deepEqual(allHints('add resistor R1 --at 0 0 --rot 90', 'add resistor R2 --at 0 400 --rot 90', 'connect R1.b R2.a', 'add nmos M1 --at 480 200'), []);
+  assert.match(allHints('add resistor R1 --at 0 0', 'add resistor R2 --at 480 0', 'connect R1.b R2.a')[0], /8 cells wide.*to the left by 160 units/);
 });

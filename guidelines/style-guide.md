@@ -391,9 +391,12 @@ overlap.
 - When stacking (columns), put the shared terminal pair on one `x`: the upper
   device's lower pin and the lower device's upper pin join with a straight
   wire. Do not let the bodies touch.
-- **All rows are at one pitch.** The connections set it: the pair of rows that
-  needs the most room gives the distance for every row, the input pair, the
-  tail, and the sources included. The gap between MOS bodies is **two cells**
+- **Stacked transistor rows are at one pitch.** The connections set it: the
+  pair of rows that needs the most room gives the distance for the input
+  pair, the tail, and the sources. Resistors and other two-pin parts take
+  only the distance that their own connections need: six cells between
+  centers in series, eight where a wire joins. One busy place never makes the
+  rest of the drawing taller; `explain eval` names a band with only wires. The gap between MOS bodies is **two cells**
   (pitch 240) with no tap, **four** (320) where a wire or a port taps a shared
   node, and **five** (360) where a wire also crosses a stacked pair above its
   bias port, as in a folded cascode, or where two nets leave between the

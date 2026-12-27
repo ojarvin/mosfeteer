@@ -257,10 +257,10 @@ const CIRCUITS = `### Columns and rows
 - All PMOS devices with their source on the supply are side by side on the top row. All NMOS devices with their source on ground are side by side on the bottom row. If the top row is full, add columns at the outside, and not a second row.
 - Parts with the same function are side by side on one row: the loads, the input devices, and all devices that switch, for example the four upper devices of a mixer. Devices with their sources on one net are on one row. A part in a branch uses the column of a part in the main row: a load or a divider is in the column of the device that drives it.
 - Signals go from left to right. The bias circuit is at the left of the signal path, on the same rows. If the circuit has a gate with a bias voltage, include the bias circuit with one reference current I_{BIAS}, unless the request gives the bias voltages. A gate with a clock needs no bias.
-- The columns of transistors are ${12 * GRID} units apart, for example x ${-18 * GRID}, ${-6 * GRID}, ${6 * GRID}, and ${18 * GRID}. This is the room for names, ports, and short wires. A reference current is in such a column too. Only a part that two halves share is between two columns, on the center line.
+- The columns of transistors are ${12 * GRID} units apart, for example x ${-18 * GRID}, ${-6 * GRID}, ${6 * GRID}, and ${18 * GRID}. This is the room for names, ports, and short wires. Use ${10 * GRID} units where no port and no name is between two columns, for example before a start-up device or an op-amp at the right. A reference current is in such a column too. Only a part that two halves share is between two columns, on the center line.
 - Two-pin parts in a horizontal row have their centers ${8 * GRID} units apart. A branch from the wire between two of them is at the middle, ${4 * GRID} units from each center. Parts in series, also a resistor and a capacitor, are on one row, or in one column. A part from a row to ground is vertical, --rot 90, ${5 * GRID} units below the row, with its own ground from rail.
-- All rows are at equal distances. Find the two rows that need the most room, and use their distance for all rows, also for the tail, the current sources, and the resistors. Never put a part directly on the pin of a different part:
-  - ${6 * GRID} units: nothing joins the wires between the rows.
+- Keep the drawing small. Rows of transistors that are stacked are at equal distances: the distance that the two of them with the most connections need. A resistor or a different two-pin part above, below, or between them has only the distance that its own connections need. One place with many wires does not make the other distances larger. Never put a part directly on the pin of a different part. These are the distances between the centers:
+  - ${6 * GRID} units: nothing joins the wires between the rows, for example two resistors in series.
   - ${8 * GRID} units: a wire or a port joins a wire between two rows. Most circuits need this distance.
   - ${9 * GRID} units: the wires of two different nets leave to the side between the same two rows, or a wire crosses between the gates of a pair, above its bias port.
 
@@ -321,8 +321,8 @@ const NAMES = `### Names, sizes, and values
 /** The last check, and the examples of circuits. */
 const CHECK = `### Check the script before you answer
 
-1. Two transistors on one row are ${12 * GRID} units apart in x, or ${6 * GRID} units when one is on the center line. An op-amp is ${12 * GRID} units from the next transistor. Two horizontal two-pin parts on one row are ${8 * GRID} units apart in x, and a vertical part is ${4 * GRID} units from each.
-2. Two parts in one column are ${8 * GRID} units apart in y.
+1. Two transistors on one row are ${12 * GRID} units apart in x, or ${10 * GRID} units with no port and no name between them, or ${6 * GRID} units when one is on the center line. An op-amp is ${12 * GRID} units from the next transistor. Two horizontal two-pin parts on one row are ${8 * GRID} units apart in x, and a vertical part is ${4 * GRID} units from each.
+2. Two parts in one column are ${8 * GRID} units apart in y, or ${6 * GRID} units if nothing joins the wire between them. No part of the drawing has only long wires in it: move the parts together there.
 3. The room at the side of a gate with a port has no other part for ${7 * GRID} units. Each pin of each part is in one connect, cross, rail, port, or stub command, and each net is one connect command.
 4. Each supply pin and each ground pin has its own rail command.
 5. Two devices with one gate net: both are on one row, and the left one has --mirrorX, also the diode-connected device of a bias. This is not for the input pair.

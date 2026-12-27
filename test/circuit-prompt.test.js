@@ -316,7 +316,7 @@ test('the prompt has only the commands that draw, and the commands of a subject 
   assert.ok(heads('Add beats for the two phases.').includes('beat'));
   assert.ok(heads('Make a full adder from its truth table.').includes('synthesize'));
   // The prompt of an empty design stays short: the user pays for each token.
-  assert.ok(circuitPrompt(new Circuit(), { request: 'Draw an OTA.' }).length < 25500);
+  assert.ok(circuitPrompt(new Circuit(), { request: 'Draw an OTA.' }).length < 26000);
   for (const request of ['Draw a 3-bit counter.', 'Draw a full adder.', 'Draw a block diagram of a receiver.']) assert.ok(circuitPrompt(new Circuit(), { request }).length < 21600, request);
 });
 

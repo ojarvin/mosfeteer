@@ -290,7 +290,7 @@ a part, arranges, or tidies. The answer is a script of `runCommand` lines.
   how the drawing looks (`drawingHints`, `src/core/drawing-quality.js`: a wire
   through a text, parts almost in line, a gate pair that does not face each
   other, a step of one cell, many bends, nets that cross two times or bend at
-  one point), the differences from the answer's list of connections
+  one point, a band of the drawing with only wires in it), the differences from the answer's list of connections
   (`# M1: g=V_INP d=X s=TAIL` comment lines, `connectionHints`), and the
   problems of the new notes. A refused answer gets the hints too. The dialog draws the copy. **Copy problems**
   asks the same chat for the complete script again

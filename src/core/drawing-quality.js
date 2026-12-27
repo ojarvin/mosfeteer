@@ -1,13 +1,13 @@
 /**
  * What makes a correct drawing hard to read: a wire through a text, two parts
  * that are almost in line, a pair that is not a mirror image, a wire with too
- * many bends, and two nets that cross more than one time. The Design Check
+ * many bends, two nets that cross more than one time, and an empty band. The Design Check
  * (commands.js) finds errors. These are hints for the one who drew it, and
  * the trial of an AI's answer sends them back (circuit-prompt.js).
  */
 
 import { rectsOverlap, segmentsIntersect } from './geometry.js';
-import { GRID } from './grid.js';
+import { GRID, snap } from './grid.js';
 import { isShapeKind } from './model.js';
 import { replacedNameLabels } from './part-value.js';
 import { hiddenSupplyBarLabels } from './supply-bars.js';
@@ -20,6 +20,9 @@ const NEIGHBOURS = 14 * GRID;
 /** The most bends of a wire between two pins. A feedback wire around the
  *  circuit has four. */
 const MAX_BENDS = 4;
+/** The most cells of a band that has only wires, and the cells that are
+ *  enough. Columns need more: a gate, a port, and a name are between them. */
+const EMPTY_BAND = { y: { most: 4, enough: 2 }, x: { most: 6, enough: 4 } };
 /** How far a wire goes into the box of a text before it touches a letter. */
 const TEXT_MARGIN = 0.15 * GRID;
 
@@ -191,11 +194,37 @@ function sharedBends(circuit, wires) {
   return found;
 }
 
+/** A band across the drawing with nothing but straight wires through it: the
+ *  parts at its two sides can come nearer. The next cell is for the wire that
+ *  leaves a pin. */
+function emptyBands(circuit, wires) {
+  const boxes = [];
+  for (const part of circuit.components.values()) boxes.push(part.inkRectWorld());
+  for (const label of circuit.labels.values()) if (label.text?.trim() || isShapeKind(label.kind)) boxes.push(label.inkRect());
+  const found = [];
+  for (const [axis, size, line, words] of [['y', 'h', 'x', ['above', 'below', 'up', 'high']], ['x', 'w', 'y', ['to the left of', 'to the right of', 'to the left', 'wide']]]) {
+    const spans = boxes.map((box) => [box[axis], box[axis] + box[size]]);
+    // A wire along the band, or a slanted wire, is something in the band.
+    for (const { segments } of wires) for (const [a, b] of segments) if (a[line] !== b[line]) spans.push([Math.min(a[axis], b[axis]), Math.max(a[axis], b[axis])]);
+    spans.sort((a, b) => a[0] - b[0]);
+    let end = Infinity;
+    for (const [from, to] of spans) {
+      const cells = Math.round((from - end) / GRID);
+      if (cells > EMPTY_BAND[axis].most) {
+        const [first, second, move, extent] = words;
+        found.push({ key: `band ${axis} ${snap(end)}`, message: `Between ${axis} ${snap(end)} and ${axis} ${snap(from)} there is nothing, or only wires: the band is ${cells} cells ${extent}. Move all that is ${second} it ${move} by ${(cells - EMPTY_BAND[axis].enough) * GRID} units, nearer to what is ${first} it.` });
+      }
+      end = end === Infinity ? to : Math.max(end, to);
+    }
+  }
+  return found;
+}
+
 /** The hints for `circuit`: `[{ key, message }]`. A key stays the same when a
  *  part moves. */
 export function drawingHints(circuit) {
   const wires = [...circuit.nets.values()].map(wiresOf).filter(({ segments }) => segments.length);
-  return [...sharedBends(circuit, wires), ...wiresThroughText(circuit, wires), ...almostInLine(circuit), ...notMirrored(circuit), ...smallSteps(circuit, wires), ...manyBends(wires), ...repeatedCrossings(circuit, wires)];
+  return [...sharedBends(circuit, wires), ...wiresThroughText(circuit, wires), ...almostInLine(circuit), ...notMirrored(circuit), ...smallSteps(circuit, wires), ...manyBends(wires), ...repeatedCrossings(circuit, wires), ...emptyBands(circuit, wires)];
 }
 
 /** A line of the list of connections: `# M1: g=V_INP d=X1 s=TAIL`. */
