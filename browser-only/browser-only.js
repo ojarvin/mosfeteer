@@ -29448,7 +29448,7 @@ let MUX_MAX_INPUTS, MUX_MIN_INPUTS, muxSymbol; __bind(() => { ({ MUX_MAX_INPUTS,
 let roomyType; __bind(() => { ({ roomyType } = __require("src/core/components/categories.js")); });
 let SOURCE_WAVEFORMS, WAVEFORM_TYPES; __bind(() => { ({ SOURCE_WAVEFORMS, WAVEFORM_TYPES } = __require("src/core/components/current.js")); });
 let netUnroutedPins; __bind(() => { ({ netUnroutedPins } = __require("src/core/unrouted-pins.js")); });
-let balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute, wireAround; __bind(() => { ({ balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute, wireAround } = __require("src/core/router.js")); });
+let balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute, wireAround, centredRoute, foreignPoints, pairRoute; __bind(() => { ({ balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute, wireAround, centredRoute, foreignPoints, pairRoute } = __require("src/core/router.js")); });
 let crossNet, crossPins, netsOfPins; __bind(() => { ({ crossNet, crossPins, netsOfPins } = __require("src/core/cross-coupling.js")); });
 let collapseCollinear; __bind(() => { ({ collapseCollinear } = __require("src/core/wireedit.js")); });
 let busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect; __bind(() => { ({ busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } = __require("src/core/bus.js")); });
@@ -33394,7 +33394,7 @@ for (const t of c.terminalDefs) {
 const w = c.terminalWorld(t.name);
 const dir = this._pinDir(c, t, w.x, w.y);
 pins.set(`${w.x},${w.y}`, dir);
-if (dir) {
+if (dir && (!roomy || netOfPin.has(`${c.refdes}.${t.name}`))) {
 const exit = `${w.x + dir.x * GRID},${w.y + dir.y * GRID}`;
 exits.set(exit, [...(exits.get(exit) || []), `${w.x},${w.y}`]);
 }
@@ -33426,7 +33426,7 @@ if (isShapeKind(l.kind)) continue;
 if (l.isNetLabel() && excluded.has(l.netId)) continue;
 labelRects.push(l.inkRect());
 }
-const env = { rects, pins, pinRects, gatePassages, wires, labelRects, roomRects, roomPins, exits };
+const env = { rects, pins, pinRects, gatePassages, wires, foreign: foreignPoints(wires), labelRects, roomRects, roomPins, exits };
 this._routingEnvCache.set(key, env);
 return env;
 }
@@ -33440,7 +33440,7 @@ for (const n of this.nets.values()) {
 if (excluded.has(n.id)) continue;
 wires.push(...this._explicitBranches(n));
 }
-return { ...env, wires };
+return { ...env, wires, foreign: foreignPoints(wires) };
 }
 rerouteNet(net, moved = null) {
 this.invalidateRoutingCache();
@@ -33489,7 +33489,7 @@ rects: [...this.components.values()]
 .map((component) => component.bboxWorld()),
 };
 if (translatedPaths.some((path) => !automaticMovePathSafe(path, rigidEnv))) {
-return this._rerouteFailure(net, moved);
+return this._layoutStuck(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
 }
 net.branches = branches;
 net.route = route;
@@ -33522,7 +33522,7 @@ for (const pin of to) rerouted.push(smartRoute(from, pin, { ...env, preferMidpoi
 if (following.size && (rerouted.some((b) => !b) || hasPositiveBranchOverlap(rerouted, net.allowDiagonal)) &&
 this._layoutNetFresh(net, env, previousPaths, moved)) return true;
 if (rerouted.some((b) => !b)) {
-return this._layoutTurned(net, env, previousPaths, moved, drawnJunctions) || this._rerouteFailure(net, moved);
+return this._layoutStuck(net, env, previousPaths, moved, drawnJunctions) || this._rerouteFailure(net, moved);
 }
 net.branches = rerouted.map((p) => clonePath(p, net.allowDiagonal));
 net.route = net.branches[0] ? clonePath(net.branches[0], net.allowDiagonal) : null;
@@ -33542,7 +33542,7 @@ return this._rerouted(net, previousPaths, moved);
 if (net.route && net.route.length >= 2) {
 const rerouted = this._reroutePolyline(net, net.route, moved, env);
 if (!rerouted) {
-return this._layoutTurned(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
+return this._layoutStuck(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
 }
 net.route = clonePath(rerouted, net.allowDiagonal);
 if (moved && moved.size > 0) previousPaths = this._pruneDanglingBranches(net, previousPaths);
@@ -33686,16 +33686,24 @@ this._reanchorWireArrowheads(net, previousPaths, net.paths());
 this._repairNetLabels(net);
 return true;
 }
-_layoutTurned(net, env, previousPaths, moved, junctions = net.junctions) {
+_layoutStuck(net, env, previousPaths, moved, junctions = net.junctions) {
 if (net.allowDiagonal || !(moved instanceof Map)) return false;
-const turned = net.terminals.some(({ comp, term }) => {
-const part = moved.get(comp);
-const pin = part?.terminals?.get(term);
-return pin && (pin.after.x - pin.before.x !== part.dx || pin.after.y - pin.before.y !== part.dy);
-});
-if (!turned) return false;
 net.junctions = junctions;
 return this._layoutNetFresh(net, env, previousPaths, moved);
+}
+separateMovedNets(ids) {
+const covers = (net) => crossNetOverlaps([net, ...[...this.nets.values()].filter((other) => other !== net)]
+.map((one) => ({ id: one.id, paths: this._explicitBranches(one) })))
+.filter(({ key, otherKey }) => [key, otherKey].some((name) => name.startsWith(`${net.id}:`))).length;
+for (const id of ids) {
+const net = this.nets.get(id);
+if (!net || net.allowDiagonal || !covers(net)) continue;
+const topology = this._snapshotNetTopology();
+if (this.rerouteNet(net, 'refresh') === false || covers(net)) {
+this._restoreNetTopology(topology);
+this.invalidateRoutingCache();
+}
+}
 }
 _rerouteFailure(net, moved) {
 if (this._componentEdit?.pending.has(net.id)) this._rollbackComponentEdit();
@@ -33799,7 +33807,7 @@ return atStart
 : smartRoute(bodyEnd, currentEnd, routeEnv);
 };
 if (a0?.freshLeg || a1?.freshLeg) {
-if (a0 && a1) return smartRoute(a0.cur, a1.cur, routeEnv);
+if (a0 && a1) return centredRoute(a0.cur, a1.cur, routeEnv);
 if (a0) return smartRoute(a0.cur, poly[n - 1], routeEnv);
 return smartRoute(poly[0], a1.cur, routeEnv);
 }
@@ -35018,10 +35026,10 @@ const mergingExisting = srcNet && targetNet && srcNet !== targetNet;
 let env = mergingExisting
 ? this._netEnv(new Set([srcNet.id, targetNet.id]))
 : this._routingEnv(srcNet?.id || null);
-let routed = allowDiagonal ? null : waypoints.length ? null : smartRoute(srcPos, P, env);
+let routed = allowDiagonal ? null : waypoints.length ? null : centredRoute(srcPos, P, env);
 if (!routed && targetNet && !mergingExisting && !waypoints.length && !allowDiagonal) {
 env = this._netEnv(targetNet.id);
-routed = smartRoute(srcPos, P, env);
+routed = centredRoute(srcPos, P, env);
 }
 let direct = null;
 if (!waypoints.length && !routed && srcPos.x !== P.x && srcPos.y !== P.y) {
@@ -35040,7 +35048,7 @@ break;
 }
 }
 }
-const newPath = allowDiagonal
+let newPath = allowDiagonal
 ? diagonalDraftPath(this, [srcPos, ...waypoints, P], env, options.literal) ??
 (targetNet && !mergingExisting ? diagonalDraftPath(this, [srcPos, ...waypoints, P], this._netEnv(targetNet.id), options.literal) : null)
 : waypoints.length
@@ -35049,7 +35057,8 @@ const newPath = allowDiagonal
 if (!newPath) {
 const crossed = crossPins(this, term, P);
 if (crossed) return crossed;
-throw new Error('there is no clear route for the wire. Move a part to make room.');
+if (!allowDiagonal && !waypoints.length) newPath = pairRoute(srcPos, P, env);
+if (!newPath) throw new Error('there is no clear route for the wire. Move a part to make room.');
 }
 const joined = [...new Set([srcNet, targetNet].filter(Boolean))];
 const grown = new Set([...joined.flatMap((n) => n.terminals.map((t) => `${t.comp}.${t.term}`)), `${term.comp}.${term.term}`]);
@@ -35119,13 +35128,13 @@ const candidates = anchors.length === 2 ? this._pairRoutes(...anchors, env).map(
 return candidates.some((paths) => sameEdges(unitEdges(paths), drawn));
 }
 _pairRoutes(from, to, env) {
-return [smartRoute(from, to, env), smartRoute(from, to, { ...env, preferMidpoint: true }),
+return [pairRoute(from, to, env), smartRoute(from, to, env), smartRoute(from, to, { ...env, preferMidpoint: true }),
 smartRoute(to, from, { ...env, preferMidpoint: true }), wireAround(from, to, env), ...steinerBranches([from, to], env)].filter(Boolean);
 }
 _legRouterMade(from, to, waypoints, nets) {
 if (!waypoints.length) return true;
-const env = { ...this._netEnv(new Set(nets.map((n) => n.id))), allowDiagonal: false, preferMidpoint: true };
-const route = smartRoute(from, to, env);
+const env = { ...this._netEnv(new Set(nets.map((n) => n.id))), allowDiagonal: false };
+const route = pairRoute(from, to, env);
 return !!route && sameEdges(unitEdges([[from, ...waypoints, to]]), unitEdges([route]));
 }
 wirePointTo(point, meet, points = [], netId = null, options = null) {
@@ -37728,7 +37737,11 @@ return !net || circuit.rerouteNet(net, isUnchanged(net) ? null : turned) !== fal
 const addArrowheads = (net) => {
 const unrouted = netUnroutedPins(circuit, net);
 const has = (pins, { comp, term }) => pins.some((pin) => pin.comp === comp && pin.term === term);
-for (const pin of headed) if (has(net.terminals, pin) && !has(unrouted, pin)) setPinArrowhead(circuit, pin);
+for (const pin of headed) {
+if (!has(net.terminals, pin) || has(unrouted, pin)) continue;
+circuit._splitBranchesAt(net, [circuit.getComponent(pin.comp).terminalWorld(pin.term)]);
+setPinArrowhead(circuit, pin);
+}
 };
 const again = terminalMoves && touched.size > 1 ? retryPoint(circuit, refs) : null;
 const order = [...touched];
@@ -37752,6 +37765,7 @@ if (none) return none;
 nets.forEach(addArrowheads);
 break;
 }
+circuit.separateMovedNets(touched);
 if (touched.size > 1) {
 for (const id of touched) {
 const net = circuit.nets.get(id);
@@ -42310,6 +42324,7 @@ __exports.autoRoute = autoRoute;
 __exports.gateBodyCrossingAllowed = gateBodyCrossingAllowed;
 __exports.steinerBranches = steinerBranches;
 __exports.wireAround = wireAround;
+__exports.foreignPoints = foreignPoints;
 __exports.steinerRoute = steinerRoute;
 __exports.balancedCrossCoupling = balancedCrossCoupling;
 __exports.segmentsCross = segmentsCross;
@@ -42391,9 +42406,12 @@ const CONFORM_SIDE = 30;
 const CONFORM_OPP = 8;
 const LABEL_EPS = 0.1;
 const ROOM_EDGE_COST = 0.5;
-const THROUGH_LABEL_COST = 2;
+const THROUGH_LABEL_COST = 4;
 const BESIDE_WIRE_COST = 0.75;
 const CELLS_PER_BEND = 2;
+const CELLS_PER_CROSSING = 2;
+const TOUCH_COST = 4;
+const CLOSED_COST = 4;
 class MinHeap {
 constructor() {
 this.a = [];
@@ -42544,7 +42562,16 @@ label = Math.max(label, segRectDist(a, b, lr) === 0 ? THROUGH_LABEL_COST : LABEL
 w += label;
 if ((env.wires || []).some((wire) => wire.some((q, i) => i && besideWire(a, b, wire[i - 1], q)))) w += BESIDE_WIRE_COST;
 if (passesAlongside(a, b, env.roomRects)) w += ROOM_EDGE_COST;
+for (const p of [a, b]) {
+const kind = env.foreign?.get(pointKey(p));
+if (kind) w += kind === 'cross' ? CELLS_PER_CROSSING / 2 : TOUCH_COST;
+if (closesPin(p, env)) w += CLOSED_COST / 2;
+}
 return w;
+}
+function closesPin(p, env) {
+if (env.foreign?.has(pointKey(p))) return false;
+return env.exits?.get(`${p.x},${p.y}`)?.some((pin) => !env.own?.has(pin)) ?? false;
 }
 function passesAlongside(a, b, rects = []) {
 for (const r of rects) {
@@ -42583,7 +42610,10 @@ V,
 adj,
 id,
 px,
+cost: (a, b) => adj[a].find((edge) => edge.to === b)?.w ?? Infinity,
 terminalIds: terminals.map((p) => id(Math.round(p.x / GRID), Math.round(p.y / GRID))),
+cells: [x0, y0, x1, y1],
+box: { x: x0 * GRID, y: y0 * GRID, w: (x1 - x0) * GRID, h: (y1 - y0) * GRID },
 };
 }
 function graphConnected(adj, V, terminalIds, canceled = () => false) {
@@ -42765,6 +42795,7 @@ branches.push(simplifyBranch(points, env));
 return branches;
 }
 function steinerBranches(terminals, env = { rects: [], pins: new Map(), wires: [], labelRects: [] }) {
+env = { ...env, foreign: env.foreign ?? foreignPoints(env.wires), own: new Set(terminals.map((p) => `${snap(p.x)},${snap(p.y)}`)) };
 const pts = terminals.map(snapP);
 const unique = [];
 const toUnique = [];
@@ -42779,8 +42810,8 @@ toUnique.push(idx);
 const k = unique.length;
 if (k <= 1) return [];
 if (k === 2) {
-const path = smartRoute(unique[0], unique[1], env) ?? wireAround(unique[0], unique[1], env);
-return path && path.length >= 2 ? centreJogs([path], env) : [];
+const path = pairRoute(unique[0], unique[1], env);
+return path && path.length >= 2 ? [path] : [];
 }
 const canceled = () => env?.signal?.aborted || env?.canceled?.() === true;
 const tree = steinerTree(unique, env);
@@ -42802,7 +42833,187 @@ if (path && path.length >= 2) paths.push(path);
 }
 return reduceBranches(paths, unique, false, { prune: true });
 }
-return centreJogs(branchesFromSegments(centreRungs(straightenBars(centreBars(tree.segs, tree.graph, env), tree.graph, env), tree.graph, env), tree.graph, pts, env), env);
+const { graph } = tree;
+const near = envNear(env, graph.box);
+let best = null;
+let bestScore = null;
+const seen = new Set();
+for (const segs of [tree.segs, ...trunkTrees(graph, near)]) {
+const straight = straightenBars(centreBars(segs, graph, near), graph);
+const finished = withoutStubs(centreRungs(centreBars(withoutStubs(straight, graph), graph, near), graph), graph);
+const key = [...finished].sort().join();
+if (seen.has(key)) continue;
+seen.add(key);
+const branches = centreJogs(branchesFromSegments(finished, graph, pts, env), env);
+const bends = branches.reduce((sum, path) => sum + bendCount(path), 0);
+const length = (edges) => [...edges].reduce((sum, key) => sum + graph.cost(...key.split('|').map(Number)), 0);
+const drawn = branches.reduce((sum, path) => sum + pathWeight(path, near), 0);
+const score = [Math.min(length(segs), length(withoutStubs(straight, graph)), drawn) + branches.reduce((sum, path) => sum + shortEnds(path, env), 0)
++ BACK_GATE_COST * backGates(branches, env) + TREE_CELLS_PER_BEND * bends, bends, drawn];
+if (!best || cmpScore(score.map((n) => Math.round(n * 1e4)), bestScore.map((n) => Math.round(n * 1e4))) < 0) [best, bestScore] = [branches, score];
+}
+return best;
+}
+function withoutStubs(segs, graph) {
+const pins = new Set(graph.terminalIds);
+const ends = new Map();
+for (const key of segs) for (const v of key.split('|').map(Number)) ends.set(v, [...(ends.get(v) ?? []), key]);
+const out = new Set(segs);
+const loose = [...ends.keys()].filter((v) => ends.get(v).length === 1 && !pins.has(v));
+while (loose.length) {
+const v = loose.pop();
+const [key] = ends.get(v);
+if (!key || !out.delete(key)) continue;
+const other = key.split('|').map(Number).find((q) => q !== v);
+ends.set(other, ends.get(other).filter((k) => k !== key));
+if (ends.get(other).length === 1 && !pins.has(other)) loose.push(other);
+}
+return out;
+}
+function shortEnds(path, env) {
+const cells = (a, b) => (Math.abs(a.x - b.x) + Math.abs(a.y - b.y)) / GRID;
+const short = (pin, next) => (env.roomPins?.has(pointKey(pin)) && cells(pin, next) < 2 ? SHORT_END_COST : 0);
+return short(path[0], path[1]) + short(path.at(-1), path.at(-2));
+}
+const SHORT_END_COST = 2;
+function backGates(branches, env) {
+const segments = branches.flatMap((path) => path.slice(1).map((p, i) => [path[i], p]));
+const passages = env.gatePassages || [];
+return passages.filter(({ point, dir }) => {
+const reach = (sign) => {
+let end = point;
+const beyond = (p) => (p.x - end.x) * dir.x * sign + (p.y - end.y) * dir.y * sign;
+const inLine = (p) => (dir.x ? p.y === point.y : p.x === point.x);
+for (let next; ; end = next) {
+next = segments.filter(([a, b]) => inLine(a) && inLine(b) && pointOnSegment(end, a, b)).flat().find((p) => beyond(p) > 0);
+if (!next) return end;
+}
+};
+const back = reach(-1);
+return samePoint(reach(1), point) && !samePoint(back, point)
+&& !passages.some((other) => !samePoint(other.point, point) && pointOnSegment(other.point, point, back));
+}).length;
+}
+const BACK_GATE_COST = 8;
+const TREE_CELLS_PER_BEND = 4;
+const TRUNK_OUTSIDE = 4;
+const TRUNKS = 2;
+const TRUNK_TURNS = 4;
+function trunkTrees(graph, env) {
+const { id, px, cost } = graph;
+const cells = graph.terminalIds.map((v) => { const p = px(v); return [p.x / GRID, p.y / GRID]; });
+const pins = cells.map(([x, y]) => env.pins?.get(`${x * GRID},${y * GRID}`));
+const out = [];
+for (const along of [0, 1]) {
+const across = 1 - along;
+const at = (u, w) => (along === 0 ? id(u, w) : id(w, u));
+const [lo, hi] = [graph.cells[across], graph.cells[across + 2]];
+const [low, high] = [Math.min(...cells.map((c) => c[across])), Math.max(...cells.map((c) => c[across]))];
+const price = (from, to, vertex) => {
+let total = 0;
+for (let k = from; k !== to; k += Math.sign(to - from)) total += cost(vertex(k), vertex(k + Math.sign(to - from)));
+return total;
+};
+const turnAt = (u, from, w, side, first) => {
+let best = u + side * first;
+let least = Infinity;
+for (let n = first; n < first + TRUNK_TURNS; n++) {
+const join = u + side * n;
+if (join < graph.cells[along] || join > graph.cells[along + 2]) break;
+const total = price(u, join, (k) => at(k, from)) + price(from, w, (k) => at(join, k)) + n;
+if (total < least) [best, least] = [join, total];
+}
+return best;
+};
+const found = [];
+for (let w = Math.max(lo, low - TRUNK_OUTSIDE); w <= Math.min(hi, high + TRUNK_OUTSIDE); w++) {
+const segs = new Set();
+let sum = 0;
+let bends = 0;
+const run = (from, to, vertex) => {
+for (let k = from; k !== to; k += Math.sign(to - from)) {
+const [a, b] = [vertex(k), vertex(k + Math.sign(to - from))];
+const key = segKey(a, b);
+if (!segs.has(key)) sum += cost(a, b);
+segs.add(key);
+}
+};
+const joins = [];
+cells.forEach((cell, i) => {
+const [u, from] = [cell[along], cell[across]];
+const dir = pins[i];
+const [sideways, straight] = dir ? (along === 0 ? [dir.x, dir.y] : [dir.y, dir.x]) : [0, 0];
+let join = u;
+if (sideways && from !== w) {
+join = turnAt(u, from, w, sideways, env.roomPins?.has(`${cell[0] * GRID},${cell[1] * GRID}`) ? 2 : 1);
+run(u, join, (k) => at(k, from));
+bends++;
+} else if (straight && from !== w && Math.sign(w - from) !== straight) sum = Infinity;
+if (sum < Infinity) run(from, w, (k) => at(join, k));
+joins.push(join);
+});
+if (!(sum < Infinity)) continue;
+const [first, last] = [Math.min(...joins), Math.max(...joins)];
+run(first, last, (k) => at(k, w));
+if (!(sum < Infinity) || !segs.size) continue;
+const near = new Set([...segs].flatMap((e) => e.split('|')));
+if (segs.size !== near.size - 1) continue;
+found.push({ segs, score: sum + TREE_CELLS_PER_BEND * bends, middle: Math.abs(w - (low + high) / 2) });
+}
+found.sort((a, b) => a.score - b.score || a.middle - b.middle);
+out.push(...found.slice(0, TRUNKS).map((tree) => tree.segs));
+}
+return out;
+}
+const centred = (path, env) => (path && path.length >= 2 ? centreJogs([path], env)[0] : path);
+const centredRoute = (from, to, env) => centred(smartRoute(from, to, env), env);
+const pairRoute = (from, to, env) => centredRoute(from, to, env)
+?? centred(wireAround(from, to, env) ?? mazeRoute(from, to, env), env);
+const MAZE_ROOM = 14;
+const MAZE_BEND = 6;
+function mazeRoute(from, to, env) {
+const cell = (p) => [Math.round(p.x / GRID), Math.round(p.y / GRID)];
+const [[ax, ay], [bx, by]] = [cell(from), cell(to)];
+const [x0, y0] = [Math.min(ax, bx) - MAZE_ROOM, Math.min(ay, by) - MAZE_ROOM];
+const [W, H] = [Math.abs(ax - bx) + 2 * MAZE_ROOM + 1, Math.abs(ay - by) + 2 * MAZE_ROOM + 1];
+if (W * H > MAX_EXACT_VERTICES) return null;
+const near = envNear(env, { x: x0 * GRID, y: y0 * GRID, w: (W - 1) * GRID, h: (H - 1) * GRID });
+near.foreign ??= foreignPoints(near.wires);
+near.own ??= new Set([from, to].map(pointKey));
+const steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+const dist = new Float64Array(W * H * 4).fill(Infinity);
+const parent = new Int32Array(W * H * 4).fill(-1);
+const heap = new MinHeap();
+const start = (ay - y0) * W + ax - x0;
+const goal = (by - y0) * W + bx - x0;
+for (let d = 0; d < 4; d++) { dist[start * 4 + d] = 0; heap.push(0, start * 4 + d); }
+const point = (v) => ({ x: (v % W + x0) * GRID, y: (Math.floor(v / W) + y0) * GRID });
+for (let top = heap.pop(); top; top = heap.pop()) {
+const [cost, state] = top;
+if (cost > dist[state]) continue;
+const [v, d] = [state >> 2, state & 3];
+if (v === goal) {
+const path = [];
+for (let at = state; at >= 0; at = parent[at]) path.push(point(at >> 2));
+return compressElbow(path.reverse());
+}
+const [x, y] = [v % W, Math.floor(v / W)];
+for (let turn = 0; turn < 4; turn++) {
+if (turn === (d + 2) % 4 && v !== start) continue;
+const [nx, ny] = [x + steps[turn][0], y + steps[turn][1]];
+if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+const next = (ny * W + nx) * 4 + turn;
+if (dist[next] <= cost + 1) continue;
+const weight = edgeWeight(point(v), point(next >> 2), near);
+if (weight === null) continue;
+const total = cost + weight + (turn !== d && v !== start ? MAZE_BEND : 0);
+if (total >= dist[next]) continue;
+dist[next] = total;
+parent[next] = v === start ? start * 4 + turn : state;
+heap.push(total, next);
+}
+}
+return null;
 }
 const AROUND_PIN = 6;
 const AROUND_ROOM = 12;
@@ -42836,7 +43047,7 @@ const out = branches.slice();
 const better = (path, was, others) => {
 if (!hardSafe(path, env)) return false;
 const [now, before] = [scoreCandidate(path, env), scoreCandidate(was, env)];
-if (now.slice(0, 6).some((value, i) => value > before[i]) || now.at(-1) > before.at(-1)) return false;
+if (now.slice(0, 6).some((value, i) => value > before[i]) || now.at(-1) > before.at(-1) || closedPins(path, env) > closedPins(was, env)) return false;
 return !others.some((other) => other.some((q, j) => j && path.some((p, i) => i && overlapSpan(path[i - 1], p, other[j - 1], q))));
 };
 out.forEach((branch, index) => {
@@ -42915,7 +43126,7 @@ if (!up && !down) continue;
 const s = up ? -1 : 1;
 let end = w + s;
 while (!terminal(u, end) && has(u, end, u, end + s) && !has(u - 1, end, u, end) && !has(u, end, u + 1, end)) end += s;
-if (!terminal(u, end)) return null;
+if (!terminal(u, end) && (has(u, end, u, end + s) || (has(u - 1, end, u, end) && has(u, end, u + 1, end)))) return null;
 legs.push({ u, s, end });
 }
 const ups = legs.filter((leg) => leg.s < 0).map((leg) => leg.end);
@@ -42924,8 +43135,14 @@ if (!ups.length || !downs.length) return null;
 const above = Math.max(...ups);
 const below = Math.min(...downs);
 if (below - above < 2) return null;
-const target = Math.round((above + below) / 2);
-if (target === w) return null;
+const middle = Math.round((above + below) / 2);
+for (let target = middle; target !== w; target += Math.sign(w - middle)) {
+const next = slide(u0, u1, w, target, legs, edge, xy);
+if (next) return next;
+}
+return null;
+};
+const slide = (u0, u1, w, target, legs, edge, xy) => {
 const removed = new Set();
 const added = [];
 for (let u = u0; u < u1; u++) {
@@ -42945,6 +43162,7 @@ const [bx, by] = xy(ub, wb);
 const from = { x: ax * GRID, y: ay * GRID };
 const to = { x: bx * GRID, y: by * GRID };
 if (edgeWeight(from, to, env) === null) return null;
+if ([from, to].some((p) => env.foreign?.get(pointKey(p)) === 'touch' || closesPin(p, env))) return null;
 if ((env.labelRects || []).some((rect) => segRectDist(from, to, rect) === 0)) return null;
 next.add(e);
 }
@@ -42974,48 +43192,63 @@ out.add(segKey(graph.id(ax, ay), graph.id(bx, by)));
 }
 return out;
 }
-function straightenBars(segs, graph, env) {
-const cell = (v) => { const p = graph.px(v); return [p.x / GRID, p.y / GRID]; };
+function straightenBars(segs, graph) {
+const cells = new Map();
+const cell = (v) => {
+if (!cells.has(v)) { const p = graph.px(v); cells.set(v, [p.x / GRID, p.y / GRID]); }
+return cells.get(v);
+};
 const edgeOf = (a, b) => segKey(graph.id(...a), graph.id(...b));
 const pins = graph.terminalIds.map(cell);
 const pinKeys = new Set(pins.map(String));
 const neighbors = (edges) => {
 const out = new Map();
+const join = (p, q) => { const ends = out.get(p); if (ends) ends.push(q); else out.set(p, [q]); };
 for (const e of edges) {
-const [a, b] = e.split('|').map((v) => cell(Number(v)));
-for (const [p, q] of [[a, b], [b, a]]) out.set(String(p), [...(out.get(String(p)) ?? []), q]);
+const cut = e.indexOf('|');
+const [a, b] = [Number(e.slice(0, cut)), Number(e.slice(cut + 1))];
+join(a, b);
+join(b, a);
 }
 return out;
 };
-const bends = (near) => [...near.values()].filter((ends) => ends.length === 2 && ends[0][0] !== ends[1][0] && ends[0][1] !== ends[1][1]).length;
+const isCorner = (ends) => {
+if (ends.length !== 2) return false;
+const [a, b] = ends.map(cell);
+return a[0] !== b[0] && a[1] !== b[1];
+};
+const bends = (near) => { let sum = 0; for (const ends of near.values()) if (isCorner(ends)) sum++; return sum; };
 const isTree = (edges, near) => {
 if (edges.size !== near.size - 1) return false;
-const seen = new Set([String(pins[0])]);
-const stack = [pins[0]];
-while (stack.length) for (const q of near.get(String(stack.pop())) ?? []) if (!seen.has(String(q))) { seen.add(String(q)); stack.push(q); }
-return seen.size === near.size && pins.every((p) => seen.has(String(p)));
+const seen = new Set([graph.terminalIds[0]]);
+const stack = [graph.terminalIds[0]];
+while (stack.length) for (const q of near.get(stack.pop()) ?? []) if (!seen.has(q)) { seen.add(q); stack.push(q); }
+return seen.size === near.size && graph.terminalIds.every((v) => seen.has(v));
 };
 const weight = (edges) => [...edges].reduce((sum, e) => {
-const [a, b] = e.split('|').map((v) => graph.px(Number(v)));
-return sum + (edgeWeight(a, b, env) ?? Infinity);
+const [a, b] = e.split('|');
+return sum + graph.cost(Number(a), Number(b));
 }, 0);
 const improve = (edges) => {
 const near = neighbors(edges);
 const before = bends(near);
 if (!before) return null;
+let best = null;
+let bestGain = -Infinity;
+const now = weight(edges) - edges.size;
+const targets = [...pins, ...[...near].filter(([, ends]) => isCorner(ends)).map(([v]) => cell(v))];
 for (const along of [0, 1]) {
 const across = 1 - along;
 const at = (u, w) => (along === 0 ? [u, w] : [w, u]);
 const has = (u, w) => edges.has(edgeOf(at(u, w), at(u + 1, w)));
 for (const start of near.keys()) {
-const p = start.split(',').map(Number);
+const p = cell(start);
 const w = p[across];
 const u0 = p[along];
 if (has(u0 - 1, w) || !has(u0, w)) continue;
 let u1 = u0 + 1;
 while (has(u1, w)) u1++;
-const corners = [...near].filter(([, [a, b, more]]) => b && !more && a[0] !== b[0] && a[1] !== b[1]).map(([at]) => at.split(',').map(Number));
-for (const target of new Set([...pins, ...corners].map((point) => point[across]))) {
+for (const target of new Set(targets.map((point) => point[across]))) {
 if (target === w) continue;
 const next = new Set(edges);
 const toggle = (a, b) => { const e = edgeOf(a, b); if (!next.delete(e)) next.add(e); };
@@ -43031,16 +43264,18 @@ const e = edgeOf(at(u, k), at(u, k + step));
 if (behind !== next.has(e)) toggle(at(u, k), at(u, k + step));
 }
 }
-if (next.size > edges.size + CELLS_PER_BEND * before) continue;
+const longer = next.size - edges.size;
+if (longer > CELLS_PER_BEND * before || (CELLS_PER_BEND + 1) * before - longer <= bestGain) continue;
 const around = neighbors(next);
 const fewer = before - bends(around);
-if (fewer <= 0 || next.size > edges.size + CELLS_PER_BEND * fewer || !isTree(next, around)) continue;
-if (weight(next) - next.size > weight(edges) - edges.size + 1e-9) continue;
-return next;
+if (fewer <= 0 || longer > CELLS_PER_BEND * fewer || !isTree(next, around)) continue;
+if (weight(next) - next.size > now + 1e-9) continue;
+const gain = (CELLS_PER_BEND + 1) * fewer - longer;
+if (gain > bestGain) [best, bestGain] = [next, gain];
 }
 }
 }
-return null;
+return best;
 };
 let edges = new Set(segs);
 for (let pass = 0; pass < 8; pass++) {
@@ -43050,11 +43285,11 @@ edges = next;
 }
 return edges;
 }
-function centreRungs(segs, graph, env) {
+function centreRungs(segs, graph) {
 const cell = (v) => { const p = graph.px(v); return [p.x / GRID, p.y / GRID]; };
 const pins = new Set(graph.terminalIds.map((v) => String(cell(v))));
 const edges = new Set(segs);
-const cost = (a, b) => edgeWeight({ x: a[0] * GRID, y: a[1] * GRID }, { x: b[0] * GRID, y: b[1] * GRID }, env) ?? Infinity;
+const cost = (a, b) => graph.cost(graph.id(...a), graph.id(...b));
 for (const along of [0, 1]) {
 const at = (u, w) => (along === 0 ? [u, w] : [w, u]);
 const edge = (u, w, v, x) => segKey(graph.id(...at(u, w)), graph.id(...at(v, x)));
@@ -43134,6 +43369,16 @@ labelRects: env.labelRects?.filter(near),
 roomRects: env.roomRects?.filter(near),
 wires: env.wires?.filter((wire) => wire.length && near(rectFromPoints(wire))),
 };
+}
+function foreignPoints(wires = []) {
+const out = new Map();
+for (const wire of wires) {
+for (let i = 1; i < wire.length; i++) for (const [p, q] of gridSteps(wire[i - 1], wire[i])) {
+for (const at of [p, q]) if (!out.has(pointKey(at))) out.set(pointKey(at), 'cross');
+}
+for (const p of wire) out.set(pointKey(p), 'touch');
+}
+return out;
 }
 function steinerTree(terminals, env) {
 const canceled = () => env?.signal?.aborted || env?.canceled?.() === true;
@@ -43495,14 +43740,15 @@ return a.length - b.length;
 }
 function closedPins(pts, env) {
 if (!env.exits?.size) return 0;
-const ends = [pts[0], pts.at(-1)].map((p) => `${p.x},${p.y}`);
+const ends = new Set([pts[0], pts.at(-1)].map((p) => `${p.x},${p.y}`));
 const closed = new Set();
 for (let i = 1; i < pts.length; i++) {
 const [a, b] = [pts[i - 1], pts[i]];
 const cells = Math.round((Math.abs(b.x - a.x) + Math.abs(b.y - a.y)) / STEP);
 const [dx, dy] = [Math.sign(b.x - a.x) * STEP, Math.sign(b.y - a.y) * STEP];
 for (let k = 0; k <= cells; k++) {
-for (const pin of env.exits.get(`${a.x + k * dx},${a.y + k * dy}`) || []) if (!ends.includes(pin)) closed.add(pin);
+if (env.foreign?.has(`${a.x + k * dx},${a.y + k * dy}`)) continue;
+for (const pin of env.exits.get(`${a.x + k * dx},${a.y + k * dy}`) || []) if (!ends.has(pin) && !env.own?.has(pin)) closed.add(pin);
 }
 }
 return closed.size;
@@ -43510,8 +43756,9 @@ return closed.size;
 function scoreCandidate(pts, env) {
 const { cross, overlap } = wireConflicts(pts, env);
 const midpoint = env.preferMidpoint ? midpointScore(pts) : 0;
-return [bboxCrossings(pts, env), overlap, clearanceScore(pts, env), labelScore(pts, env), conformScore(pts, env), bendCount(pts), routeLength(pts) + ROOM_COST * roomScore(pts, env), closedPins(pts, env), midpoint, cross];
+return [bboxCrossings(pts, env), overlap, clearanceScore(pts, env), labelScore(pts, env), conformScore(pts, env), bendCount(pts), routeLength(pts) + ROOM_COST * roomScore(pts, env) + CELLS_PER_CROSSING * STEP * cross + CLOSED_COST * STEP * closedPins(pts, env), midpoint, cross];
 }
+const CHANNELS_OUTSIDE = 8;
 function routeCandidates(from, to) {
 const out = [];
 const add = (pts) => {
@@ -43521,13 +43768,12 @@ if (c.length >= 2 && c.every((p, i) => i === 0 || p.x === c[i - 1].x || p.y === 
 add([{ ...from }, { ...to }]);
 add([{ ...from }, { x: to.x, y: from.y }, { ...to }]);
 add([{ ...from }, { x: from.x, y: to.y }, { ...to }]);
-const rowMin = Math.floor(Math.min(from.y, to.y) / STEP);
-const colMin = Math.floor(Math.min(from.x, to.x) / STEP);
-for (let off = -8; off <= 8; off++) {
-const my = (rowMin + off) * STEP;
-add([{ ...from }, { x: from.x, y: my }, { x: to.x, y: my }, { ...to }]);
-const mx = (colMin + off) * STEP;
-add([{ ...from }, { x: mx, y: from.y }, { x: mx, y: to.y }, { ...to }]);
+const reach = CHANNELS_OUTSIDE * STEP;
+for (let y = Math.min(from.y, to.y) - reach; y <= Math.max(from.y, to.y) + reach; y += STEP) {
+add([{ ...from }, { x: from.x, y }, { x: to.x, y }, { ...to }]);
+}
+for (let x = Math.min(from.x, to.x) - reach; x <= Math.max(from.x, to.x) + reach; x += STEP) {
+add([{ ...from }, { x, y: from.y }, { x, y: to.y }, { ...to }]);
 }
 return out;
 }
@@ -43541,7 +43787,9 @@ const dst = pins.get(`${t.x},${t.y}`);
 const cands = routeCandidates(f, t);
 const escapes = (point, dir) => {
 if (!dir) return [null];
-const cells = env.roomPins?.has(`${point.x},${point.y}`) ? [1, 2] : [1];
+const beside = dir.x ? [{ x: 0, y: 2 }, { x: 0, y: -2 }, { x: 0, y: 1 }, { x: 0, y: -1 }] : [{ x: 2, y: 0 }, { x: -2, y: 0 }, { x: 1, y: 0 }, { x: -1, y: 0 }];
+const cells = env.roomPins?.has(`${point.x},${point.y}`)
+|| beside.some((d) => env.exits?.has(`${point.x + (dir.x + d.x) * STEP},${point.y + (dir.y + d.y) * STEP}`)) ? [1, 2] : [1];
 return cells.map((n) => ({ x: point.x + dir.x * n * STEP, y: point.y + dir.y * n * STEP }));
 };
 const wrap = (mid, f2, t2) => {
@@ -43576,6 +43824,8 @@ bestScore = s;
 return best;
 }
 __exports.MinHeap = MinHeap;
+__exports.centredRoute = centredRoute;
+__exports.pairRoute = pairRoute;
 };
 
 __modules["src/core/save-history.js"] = function (__require, __exports) {
@@ -75624,7 +75874,7 @@ let snapshotCircuit; __bind(() => { ({ snapshotCircuit } = __require("src/web/sn
 let snap, GRID; __bind(() => { ({ snap, GRID } = __require("src/core/grid.js")); });
 let applyTransform, distanceToSegment, rectsOverlap, transformRect; __bind(() => { ({ applyTransform, distanceToSegment, rectsOverlap, transformRect } = __require("src/core/geometry.js")); });
 let TRANSFER_FUNCTION_TYPES; __bind(() => { ({ TRANSFER_FUNCTION_TYPES } = __require("src/core/transfer-function.js")); });
-let smartRoute, wireAround; __bind(() => { ({ smartRoute, wireAround } = __require("src/core/router.js")); });
+let centredRoute, pairRoute; __bind(() => { ({ centredRoute, pairRoute } = __require("src/core/router.js")); });
 let wireRunAt; __bind(() => { ({ wireRunAt } = __require("src/core/wireedit.js")); });
 let coreManagedEndpointMeta, managedWireBreaks, coreMoveManagedWireRun; __bind(() => { ({ managedEndpointMeta: coreManagedEndpointMeta, managedWireBreaks, moveManagedWireRun: coreMoveManagedWireRun } = __require("src/core/wire-move.js")); });
 let crossNetOverlaps, pointOnPath; __bind(() => { ({ crossNetOverlaps, pointOnPath } = __require("src/core/wiring.js")); });
@@ -77827,9 +78077,9 @@ const env = circuit._netEnv(excludedNets);
 const atPin = !!draft.source.refdes && env.pins.has(`${endpoints.at(-1).x},${endpoints.at(-1).y}`);
 if (allowDiagonal) return diagonalDraftPath(circuit, endpoints, env) || undefined;
 const path = [endpoints[0]];
-const route = (a, b) => smartRoute(a, b, { ...env, allowDiagonal: false, preferMidpoint: true });
+const route = (a, b) => centredRoute(a, b, { ...env, allowDiagonal: false });
 for (let i = 1; i < endpoints.length; i++) {
-let leg = route(endpoints[i - 1], endpoints[i]) ?? (atPin && endpoints.length === 2 ? wireAround(...endpoints, env) : null);
+let leg = route(endpoints[i - 1], endpoints[i]) ?? (atPin && endpoints.length === 2 ? pairRoute(...endpoints, env) : null);
 if (!leg) return undefined;
 if (draft.flipCorner && i === endpoints.length - 1) leg = flippedCornerLeg(leg, route) || leg;
 for (const point of leg.slice(1)) path.push({ ...point });
@@ -80547,6 +80797,7 @@ const netMoved = carry ? Object.assign(new Map(moved), { carry }) : moved;
 if (rerouteNet(net, netMoved) === false) ok = false;
 }
 }
+if (ok) circuit.separateMovedNets([...(drag.netRoutes || new Map()).keys()]);
 for (const [id, saved] of drag.detachedWireRoutes || []) {
 const net = circuit.nets.get(id);
 if (net) translateNetGeometry(net, saved, delta.dx, delta.dy);

@@ -37,7 +37,7 @@ import { snapshotCircuit } from './snapshot-circuit.js';
 import { snap, GRID } from '../core/grid.js';
 import { applyTransform, distanceToSegment, rectsOverlap, transformRect } from '../core/geometry.js';
 import { TRANSFER_FUNCTION_TYPES } from '../core/transfer-function.js';
-import { smartRoute, wireAround } from '../core/router.js';
+import { centredRoute, pairRoute } from '../core/router.js';
 import { wireRunAt } from '../core/wireedit.js';
 import { managedEndpointMeta as coreManagedEndpointMeta, managedWireBreaks, moveManagedWireRun as coreMoveManagedWireRun } from '../core/wire-move.js';
 import { crossNetOverlaps, pointOnPath } from '../core/wiring.js';
@@ -2898,11 +2898,11 @@ export function draftRoutePath(draft, to = cursor) {
   // points, auto-routed legs at pins.
   if (allowDiagonal) return diagonalDraftPath(circuit, endpoints, env) || undefined;
   const path = [endpoints[0]];
-  const route = (a, b) => smartRoute(a, b, { ...env, allowDiagonal: false, preferMidpoint: true });
+  const route = (a, b) => centredRoute(a, b, { ...env, allowDiagonal: false });
   for (let i = 1; i < endpoints.length; i++) {
     // Keep the interactive suggestion centered when several safe orthogonal
     // channels are otherwise equivalent; Enter commits this same path.
-    let leg = route(endpoints[i - 1], endpoints[i]) ?? (atPin && endpoints.length === 2 ? wireAround(...endpoints, env) : null);
+    let leg = route(endpoints[i - 1], endpoints[i]) ?? (atPin && endpoints.length === 2 ? pairRoute(...endpoints, env) : null);
     if (!leg) return undefined;
     if (draft.flipCorner && i === endpoints.length - 1) leg = flippedCornerLeg(leg, route) || leg;
     for (const point of leg.slice(1)) path.push({ ...point });
@@ -6245,6 +6245,7 @@ function dragParts(movedWorld, movedOut) {
           if (rerouteNet(net, netMoved) === false) ok = false;
         }
       }
+      if (ok) circuit.separateMovedNets([...(drag.netRoutes || new Map()).keys()]);
       for (const [id, saved] of drag.detachedWireRoutes || []) {
         const net = circuit.nets.get(id);
         if (net) translateNetGeometry(net, saved, delta.dx, delta.dy);

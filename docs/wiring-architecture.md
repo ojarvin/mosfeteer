@@ -55,11 +55,20 @@ Candidate paths are ordered by:
    signal-flow part counting three cells more (`roomScore`),
 7. the pins that it closes in: a wire along the one cell in front of a pin
    leaves no way out for that pin's own wire (`closedPins`),
-8. bends near the route's midpoint, then crossings with existing wires.
+8. bends near the route's midpoint.
 
-When no usual shape is safe, a wire between two pins goes out from one pin,
+A crossing counts as two cells of length (`CELLS_PER_CROSSING`), and a pin
+closed in as four (`CLOSED_COST`). The rows and columns that a candidate can
+use reach eight cells outside the pins on each side (`CHANNELS_OUTSIDE`), and
+include all of them in between.
+
+`pairRoute` is the one wire between two pins: the editor's draft, `wireTo`, `connect`,
+and a moved two-pin net all use it, so a click and a command draw the same.
+It tries the usual shapes (`smartRoute`), then a wire out from one pin,
 along a free row or column, and back to the other, with four bends
-(`wireAround`).
+(`wireAround`), then a search of the whole grid around the pins
+(`mazeRoute`). It then centres the jogs. A refusal means that a pin has
+no way out.
 
 Around block-diagram and signal-flow parts (`roomyType` in
 `components/categories.js`) a wire may also leave a pin two cells before it
@@ -81,11 +90,17 @@ MST-of-shortest-paths approximation. Total length (with the room cost above) is 
 hard body clearance, with terminal-direction and label preferences as tie-breaks;
 a three-way Y becomes one centered T-junction. Of equally long trees, a straight
 run takes the row or column of a pin or of a corner where that removes a bend (`straightenBars`),
-and a bend on another net's wire counts as an overlap. A jog goes to the middle
+and a bend on another net's wire counts as an overlap (`TOUCH_COST` in the tree).
+The shortest tree often has more bends than it needs, so `trunkTrees` also
+gives the trees with one straight trunk that each pin joins with a straight
+leg or one bend. All get the same finish, and the least length plus four cells
+for each bend wins (`TREE_CELLS_PER_BEND`). A gate that gets its wire through
+its own transistor costs more, unless that wire goes on to another gate
+(`backGates`). No finish leaves a loose end (`withoutStubs`). A jog goes to the middle
 of its two legs (`centreJogs`), and a wire that leaves a straight run between
 two pins, to another run or by one step to a pin, leaves it at the middle
 (`centreRungs`). A straight wire beside a label never detours for it. A wire
-through a label costs two cells for each cell of it, and a wire keeps two cells from the wire of a different net where a
+through a label costs four cells for each cell of it, and a wire keeps two cells from the wire of a different net where a
 short detour gives that (`BESIDE_WIRE_COST`). `cross` draws two mirrored nets
 that change sides as an X on their center line (`drawMirroredCross`,
 `src/core/cross-coupling.js`): up to four cells wide and high, clear of
@@ -97,8 +112,8 @@ forward from gate to gate, and block diagrams, stay square. The X stays away whe
 a wire, where a net has a label, and where it has no room. In the editor it is an undo entry of its
 own (`commitWire`, main.js): one Undo gives the square wires, and a pair whose pins were joined
 before the edit (`netsOfPins`) never gets the X again. A bar of the tree with legs off
-both its sides, each running straight to a pin, then slides to halfway between
-those pins (`centreBars`), so a tail node under a pair is a tee whose bar sits
+both its sides, each running straight to a pin or a corner, then slides to the free row nearest
+halfway between them (`centreBars`), so a tail node under a pair is a tee whose bar sits
 halfway between the sources and the tail drain. A fresh layout routes between
 the pins only, never through the old junctions, so Tidy draws that tee however
 the net was drawn.
@@ -170,7 +185,10 @@ groups into nets.
 Dragging a segment edits only its owning branch. Endpoints attached to terminals
 remain fixed; an endpoint move inserts a short orthogonal connector. Component
 moves translate attached branch endpoints, preserve user-drawn interiors, and
-reroute only the necessary endpoint legs. Multi-object moves apply one delta to
+reroute only the necessary endpoint legs. A net whose drawn shape cannot
+follow the part gets a fresh layout (`_layoutStuck`); only authored diagonal
+wire refuses the move. After all nets of a move are drawn, a net that lies on
+the wire of a different net is laid out again (`separateMovedNets`). Multi-object moves apply one delta to
 all selected paths before one connectivity/routing commit.
 
 The run move itself is `src/core/wire-move.js` (`moveManagedWireRun`: a run

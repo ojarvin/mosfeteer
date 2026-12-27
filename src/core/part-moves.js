@@ -107,7 +107,12 @@ export function rerouteTouchedNets(circuit, refs, moved, { fresh = false, before
   const addArrowheads = (net) => {
     const unrouted = netUnroutedPins(circuit, net);
     const has = (pins, { comp, term }) => pins.some((pin) => pin.comp === comp && pin.term === term);
-    for (const pin of headed) if (has(net.terminals, pin) && !has(unrouted, pin)) setPinArrowhead(circuit, pin);
+    for (const pin of headed) {
+      if (!has(net.terminals, pin) || has(unrouted, pin)) continue;
+      // A wire that goes straight through the pin ends there first.
+      circuit._splitBranchesAt(net, [circuit.getComponent(pin.comp).terminalWorld(pin.term)]);
+      setPinArrowhead(circuit, pin);
+    }
   };
   // The old wire of one net can be in the way of the next net. A net of a
   // turned part that finds no route then goes after the others.
@@ -135,6 +140,7 @@ export function rerouteTouchedNets(circuit, refs, moved, { fresh = false, before
     nets.forEach(addArrowheads);
     break;
   }
+  circuit.separateMovedNets(touched);
   // Now that the wires are at their new places, a pin with no wire can have
   // room.
   if (touched.size > 1) {

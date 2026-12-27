@@ -3072,13 +3072,13 @@ test('editor wire-mode chaining appends a branch without refreshing the existing
   assert.equal(net.length(), 880, `append-only route length (got ${net.length()})`);
   assert.equal(net.branches.length, 2, 'the existing branch and new gate leg remain');
   assert.deepEqual(net.branches[0], first, 'the first committed route is unchanged');
-  assert.deepEqual(net.junctions, [{ x: -80, y: 0 }], 'the only new junction is on the shared trunk');
+  assert.deepEqual(net.junctions, [{ x: 40, y: 0 }], 'the only new junction is on the shared trunk');
   const flat = net.branches.map((b) => JSON.stringify(b)).join('\n');
-  assert.ok(flat.includes('[{"x":-120,"y":0},{"x":-80,"y":0},{"x":-80,"y":-120},{"x":200,"y":-120}]'), `pmos leg remains:\n${flat}`);
-  assert.ok(flat.includes('[{"x":-120,"y":0},{"x":-80,"y":0},{"x":-80,"y":120},{"x":200,"y":120}]'), `nmos leg remains:\n${flat}`);
+  assert.ok(flat.includes('[{"x":-120,"y":0},{"x":40,"y":0},{"x":40,"y":-120},{"x":200,"y":-120}]'), `pmos leg remains:\n${flat}`);
+  assert.ok(flat.includes('[{"x":-120,"y":0},{"x":40,"y":0},{"x":40,"y":120},{"x":200,"y":120}]'), `nmos leg remains:\n${flat}`);
   const dots = [...c.components.values()].filter((x) => x.type === 'solder');
   assert.equal(dots.length, 1, 'one junction, one dot');
-  assert.deepEqual(dots[0].transform, { x: -80, y: 0, rotation: 0, mirrorX: false, mirrorY: false }, 'dot on the new junction');
+  assert.deepEqual(dots[0].transform, { x: 40, y: 0, rotation: 0, mirrorX: false, mirrorY: false }, 'dot on the new junction');
   assert.ok(!dots.some((d) => d.transform.x === -120 && d.transform.y === 0), 'no dot on the VIN port terminal');
 });
 
@@ -3371,7 +3371,7 @@ test('partial same-delta set move carries internal branches while preserving the
   });
 });
 
-test('partial set move rejects a translated branch that loses one-cell clearance to an unmoved body', () => {
+test('partial set move draws a net again when its translated branch loses one-cell clearance to an unmoved body', () => {
   const c = new Circuit();
   c.addComponent('resistor', { refdes: 'R1', x: 80, y: 0 });
   c.addComponent('resistor', { refdes: 'R2', x: 480, y: 0 });
@@ -3389,17 +3389,16 @@ test('partial set move rejects a translated branch that loses one-cell clearance
   // drills the strict interior, but it has lost the automatic one-cell margin.
   c.moveComponent('R1', 80, 80);
   c.moveComponent('R2', 480, 80);
-  assert.equal(c.rerouteNet(net, new Map([
+  assert.notEqual(c.rerouteNet(net, new Map([
     ['R1', { dx: 0, dy: 80 }],
     ['R2', { dx: 0, dy: 80 }],
   ])), false);
-  assert.deepEqual(c.getComponent('R1').transform, {
-    x: 80, y: 0, rotation: 0, mirrorX: false, mirrorY: false,
-  });
-  assert.deepEqual(c.getComponent('R2').transform, {
-    x: 480, y: 0, rotation: 0, mirrorX: false, mirrorY: false,
-  });
-  assert.deepEqual(net.branches, originalBranches);
+  assert.equal(c.getComponent('R1').transform.y, 80);
+  assert.notDeepEqual(net.branches, originalBranches);
+  // The drawing is the one that a new connection gets.
+  const fresh = new Circuit();
+  for (const [refdes, x, y] of [['R1', 80, 80], ['R2', 480, 80], ['R3', 280, 120]]) fresh.addComponent('resistor', { refdes, x, y });
+  assert.deepEqual(net.paths(), fresh.connect('R1.b', 'R2.a', 'R3.a').paths());
 });
 
 test('a fresh layout avoids collinearly overlapping another net wire', () => {

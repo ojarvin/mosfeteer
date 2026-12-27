@@ -14,7 +14,7 @@ import { MUX_MAX_INPUTS, MUX_MIN_INPUTS, muxSymbol } from './components/mux.js';
 import { roomyType } from './components/categories.js';
 import { SOURCE_WAVEFORMS, WAVEFORM_TYPES } from './components/current.js';
 import { netUnroutedPins } from './unrouted-pins.js';
-import { balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute, wireAround } from './router.js';
+import { balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute, wireAround, centredRoute, foreignPoints, pairRoute } from './router.js';
 import { crossNet, crossPins, netsOfPins } from './cross-coupling.js';
 import { collapseCollinear } from './wireedit.js';
 import { busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } from './bus.js';
@@ -5238,7 +5238,8 @@ export class Circuit {
     // Block-diagram and signal-flow parts, which wires keep two cells from.
     const roomRects = [];
     const roomPins = new Set();
-    // The cell in front of each pin -> the pins.
+    // The cell in front of each pin -> the pins. A block has many pins that
+    // never get a wire: only its connected pins count.
     const exits = new Map();
     const gateCandidates = [];
     const gateCounts = new Map();
@@ -5253,7 +5254,7 @@ export class Circuit {
         const w = c.terminalWorld(t.name);
         const dir = this._pinDir(c, t, w.x, w.y);
         pins.set(`${w.x},${w.y}`, dir);
-        if (dir) {
+        if (dir && (!roomy || netOfPin.has(`${c.refdes}.${t.name}`))) {
           const exit = `${w.x + dir.x * GRID},${w.y + dir.y * GRID}`;
           exits.set(exit, [...(exits.get(exit) || []), `${w.x},${w.y}`]);
         }
@@ -5289,7 +5290,7 @@ export class Circuit {
       if (l.isNetLabel() && excluded.has(l.netId)) continue;
       labelRects.push(l.inkRect());
     }
-    const env = { rects, pins, pinRects, gatePassages, wires, labelRects, roomRects, roomPins, exits };
+    const env = { rects, pins, pinRects, gatePassages, wires, foreign: foreignPoints(wires), labelRects, roomRects, roomPins, exits };
     this._routingEnvCache.set(key, env);
     return env;
   }
@@ -5307,7 +5308,7 @@ export class Circuit {
       if (excluded.has(n.id)) continue;
       wires.push(...this._explicitBranches(n));
     }
-    return { ...env, wires };
+    return { ...env, wires, foreign: foreignPoints(wires) };
   }
 
   /** Re-route a net, preserving hand-drawn wire shapes. `moved` (optional) is a
@@ -5376,7 +5377,7 @@ export class Circuit {
             .map((component) => component.bboxWorld()),
         };
         if (translatedPaths.some((path) => !automaticMovePathSafe(path, rigidEnv))) {
-          return this._rerouteFailure(net, moved);
+          return this._layoutStuck(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
         }
         net.branches = branches;
         net.route = route;
@@ -5429,7 +5430,7 @@ export class Circuit {
       if (following.size && (rerouted.some((b) => !b) || hasPositiveBranchOverlap(rerouted, net.allowDiagonal)) &&
           this._layoutNetFresh(net, env, previousPaths, moved)) return true;
       if (rerouted.some((b) => !b)) {
-        return this._layoutTurned(net, env, previousPaths, moved, drawnJunctions) || this._rerouteFailure(net, moved);
+        return this._layoutStuck(net, env, previousPaths, moved, drawnJunctions) || this._rerouteFailure(net, moved);
       }
       net.branches = rerouted.map((p) => clonePath(p, net.allowDiagonal));
       net.route = net.branches[0] ? clonePath(net.branches[0], net.allowDiagonal) : null;
@@ -5452,7 +5453,7 @@ export class Circuit {
     if (net.route && net.route.length >= 2) {
       const rerouted = this._reroutePolyline(net, net.route, moved, env);
       if (!rerouted) {
-        return this._layoutTurned(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
+        return this._layoutStuck(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
       }
       net.route = clonePath(rerouted, net.allowDiagonal);
       if (moved && moved.size > 0) previousPaths = this._pruneDanglingBranches(net, previousPaths);
@@ -5630,20 +5631,32 @@ export class Circuit {
     return true;
   }
 
-  /** A turned, mirrored, or resized part moves its pins apart, and a drawn
-   *  branch cannot always follow. The net then gets a new layout, whether or
-   *  not its branches end at the junctions, as they do in a reopened design.
-   *  A move keeps the refusal, and so does authored diagonal wire. */
-  _layoutTurned(net, env, previousPaths, moved, junctions = net.junctions) {
+  /** A drawn branch cannot always follow a part that moves or turns. The net
+   *  then gets a new layout, whether or not its branches end at the
+   *  junctions, as they do in a reopened design. Authored diagonal wire keeps
+   *  its shape, and the edit is refused. */
+  _layoutStuck(net, env, previousPaths, moved, junctions = net.junctions) {
     if (net.allowDiagonal || !(moved instanceof Map)) return false;
-    const turned = net.terminals.some(({ comp, term }) => {
-      const part = moved.get(comp);
-      const pin = part?.terminals?.get(term);
-      return pin && (pin.after.x - pin.before.x !== part.dx || pin.after.y - pin.before.y !== part.dy);
-    });
-    if (!turned) return false;
     net.junctions = junctions;
     return this._layoutNetFresh(net, env, previousPaths, moved);
+  }
+
+  /** The nets of `ids` whose wire is on the wire of a different net after a
+   *  move get a new layout, if that takes the wire away from there. Call it
+   *  when all the nets of the move are at their new places. */
+  separateMovedNets(ids) {
+    const covers = (net) => crossNetOverlaps([net, ...[...this.nets.values()].filter((other) => other !== net)]
+      .map((one) => ({ id: one.id, paths: this._explicitBranches(one) })))
+      .filter(({ key, otherKey }) => [key, otherKey].some((name) => name.startsWith(`${net.id}:`))).length;
+    for (const id of ids) {
+      const net = this.nets.get(id);
+      if (!net || net.allowDiagonal || !covers(net)) continue;
+      const topology = this._snapshotNetTopology();
+      if (this.rerouteNet(net, 'refresh') === false || covers(net)) {
+        this._restoreNetTopology(topology);
+        this.invalidateRoutingCache();
+      }
+    }
   }
 
   _rerouteFailure(net, moved) {
@@ -5782,7 +5795,7 @@ export class Circuit {
       // back, producing a loop or an extra junction.  Re-route to the
       // branch's other endpoint instead; smartRoute then minimizes the
       // bends for the current geometry when leaving sibling branches alone.
-      if (a0 && a1) return smartRoute(a0.cur, a1.cur, routeEnv);
+      if (a0 && a1) return centredRoute(a0.cur, a1.cur, routeEnv);
       if (a0) return smartRoute(a0.cur, poly[n - 1], routeEnv);
       return smartRoute(poly[0], a1.cur, routeEnv);
     }
@@ -7283,14 +7296,14 @@ export class Circuit {
     let env = mergingExisting
       ? this._netEnv(new Set([srcNet.id, targetNet.id]))
       : this._routingEnv(srcNet?.id || null);
-    let routed = allowDiagonal ? null : waypoints.length ? null : smartRoute(srcPos, P, env);
+    let routed = allowDiagonal ? null : waypoints.length ? null : centredRoute(srcPos, P, env);
     if (!routed && targetNet && !mergingExisting && !waypoints.length && !allowDiagonal) {
       // Prefer a branch that clears each committed wire. If no safe corridor
       // exists, fall back to the target-net-excluded environment so the new
       // branch can still reach its requested attachment without rewriting the
       // existing net.
       env = this._netEnv(targetNet.id);
-      routed = smartRoute(srcPos, P, env);
+      routed = centredRoute(srcPos, P, env);
     }
     // Reciprocal MOS routes are the one intentional exception: their diagonal
     // geometry is promoted to protected cross-coupling below.  Do not make a
@@ -7312,7 +7325,7 @@ export class Circuit {
         }
       }
     }
-    const newPath = allowDiagonal
+    let newPath = allowDiagonal
       ? diagonalDraftPath(this, [srcPos, ...waypoints, P], env, options.literal) ??
         // The last leg can go along a wire of the net that it joins.
         (targetNet && !mergingExisting ? diagonalDraftPath(this, [srcPos, ...waypoints, P], this._netEnv(targetNet.id), options.literal) : null)
@@ -7322,7 +7335,9 @@ export class Circuit {
     if (!newPath) {
       const crossed = crossPins(this, term, P);
       if (crossed) return crossed;
-      throw new Error('there is no clear route for the wire. Move a part to make room.');
+      // No usual shape is free: look for each other way.
+      if (!allowDiagonal && !waypoints.length) newPath = pairRoute(srcPos, P, env);
+      if (!newPath) throw new Error('there is no clear route for the wire. Move a part to make room.');
     }
 
     // With `freshJoin` (the editor's clicks and strokes), a pin wired to a
@@ -7418,7 +7433,7 @@ export class Circuit {
 
   /** Each wire that the router or the editor's draft gives between two pins. */
   _pairRoutes(from, to, env) {
-    return [smartRoute(from, to, env), smartRoute(from, to, { ...env, preferMidpoint: true }),
+    return [pairRoute(from, to, env), smartRoute(from, to, env), smartRoute(from, to, { ...env, preferMidpoint: true }),
       smartRoute(to, from, { ...env, preferMidpoint: true }), wireAround(from, to, env), ...steinerBranches([from, to], env)].filter(Boolean);
   }
 
@@ -7426,8 +7441,8 @@ export class Circuit {
    *  editor's draft suggests between them (no waypoints, or its centred route). */
   _legRouterMade(from, to, waypoints, nets) {
     if (!waypoints.length) return true;
-    const env = { ...this._netEnv(new Set(nets.map((n) => n.id))), allowDiagonal: false, preferMidpoint: true };
-    const route = smartRoute(from, to, env);
+    const env = { ...this._netEnv(new Set(nets.map((n) => n.id))), allowDiagonal: false };
+    const route = pairRoute(from, to, env);
     return !!route && sameEdges(unitEdges([[from, ...waypoints, to]]), unitEdges([route]));
   }
 

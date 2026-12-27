@@ -117,14 +117,23 @@ const LABEL_EPS = 0.1; // soft: prefer channels one cell clear of label boxes
 // detour for two cells of room, as smartRoute's roomScore does: a bar six
 // cells along a pair of blocks costs three cells, one segment's ROOM_COST.
 const ROOM_EDGE_COST = 0.5;
-// A wire through the text of a label costs two cells for each cell of it: a
+// A wire through the text of a label costs four cells for each cell of it: a
 // wire goes around a name when it can.
-const THROUGH_LABEL_COST = 2;
+const THROUGH_LABEL_COST = 4;
 // Four cells beside the wire of a different net cost more than the two cells
 // that a loop needs to go one cell farther out.
 const BESIDE_WIRE_COST = 0.75;
 // The length, in cells, that a wire can get for each bend that it loses.
 const CELLS_PER_BEND = 2;
+// The length, in cells, that a wire can get for each wire of a different net
+// that it then does not cross.
+const CELLS_PER_CROSSING = 2;
+// A corner on the corner of a different net looks like a connection: a wire
+// goes this many cells farther for each of its two edges there.
+const TOUCH_COST = 4;
+// A wire along the one cell in front of the pin of a different net leaves no
+// way out for that pin: it goes this many cells farther to stay clear.
+const CLOSED_COST = 4;
 
 /** Minimal binary heap for Dijkstra's relaxation loop: `push(priority, value)`,
  *  and `pop()` gives the `[priority, value]` of the least priority. */
@@ -304,7 +313,19 @@ function edgeWeight(a, b, env) {
   // One cell beside the wire of a different net: two cells look better.
   if ((env.wires || []).some((wire) => wire.some((q, i) => i && besideWire(a, b, wire[i - 1], q)))) w += BESIDE_WIRE_COST;
   if (passesAlongside(a, b, env.roomRects)) w += ROOM_EDGE_COST;
+  for (const p of [a, b]) {
+    const kind = env.foreign?.get(pointKey(p));
+    if (kind) w += kind === 'cross' ? CELLS_PER_CROSSING / 2 : TOUCH_COST;
+    if (closesPin(p, env)) w += CLOSED_COST / 2;
+  }
   return w;
+}
+
+/** Whether a wire at `p` is in the cell in front of the pin of a different
+ *  net that has no wire there yet. */
+function closesPin(p, env) {
+  if (env.foreign?.has(pointKey(p))) return false;
+  return env.exits?.get(`${p.x},${p.y}`)?.some((pin) => !env.own?.has(pin)) ?? false;
 }
 
 /** Whether the edge a-b runs beside one of `rects` within two cells: along
@@ -350,7 +371,11 @@ function buildGridGraph(x0, y0, x1, y1, terminals, env, canceled = () => false) 
     adj,
     id,
     px,
+    // The cost of the edge between two adjacent vertices, Infinity for none.
+    cost: (a, b) => adj[a].find((edge) => edge.to === b)?.w ?? Infinity,
     terminalIds: terminals.map((p) => id(Math.round(p.x / GRID), Math.round(p.y / GRID))),
+    cells: [x0, y0, x1, y1],
+    box: { x: x0 * GRID, y: y0 * GRID, w: (x1 - x0) * GRID, h: (y1 - y0) * GRID },
   };
 }
 
@@ -564,6 +589,7 @@ function branchesFromSegments(segs, graph, allTerminalPts, env) {
  * back to the MST-of-shortest-paths approximation, so any net is routable.
  */
 export function steinerBranches(terminals, env = { rects: [], pins: new Map(), wires: [], labelRects: [] }) {
+  env = { ...env, foreign: env.foreign ?? foreignPoints(env.wires), own: new Set(terminals.map((p) => `${snap(p.x)},${snap(p.y)}`)) };
   const pts = terminals.map(snapP);
   const unique = [];
   const toUnique = [];
@@ -578,8 +604,8 @@ export function steinerBranches(terminals, env = { rects: [], pins: new Map(), w
   const k = unique.length;
   if (k <= 1) return [];
   if (k === 2) {
-    const path = smartRoute(unique[0], unique[1], env) ?? wireAround(unique[0], unique[1], env);
-    return path && path.length >= 2 ? centreJogs([path], env) : [];
+    const path = pairRoute(unique[0], unique[1], env);
+    return path && path.length >= 2 ? [path] : [];
   }
   const canceled = () => env?.signal?.aborted || env?.canceled?.() === true;
   const tree = steinerTree(unique, env);
@@ -604,7 +630,229 @@ export function steinerBranches(terminals, env = { rects: [], pins: new Map(), w
     }
     return reduceBranches(paths, unique, false, { prune: true });
   }
-  return centreJogs(branchesFromSegments(centreRungs(straightenBars(centreBars(tree.segs, tree.graph, env), tree.graph, env), tree.graph, env), tree.graph, pts, env), env);
+  const { graph } = tree;
+  const near = envNear(env, graph.box);
+  // The shortest tree and the trees with one straight trunk get the same
+  // finish, and the drawing with the least length and the fewest bends wins.
+  let best = null;
+  let bestScore = null;
+  const seen = new Set();
+  for (const segs of [tree.segs, ...trunkTrees(graph, near)]) {
+    const straight = straightenBars(centreBars(segs, graph, near), graph);
+    const finished = withoutStubs(centreRungs(centreBars(withoutStubs(straight, graph), graph, near), graph), graph);
+    const key = [...finished].sort().join();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const branches = centreJogs(branchesFromSegments(finished, graph, pts, env), env);
+    const bends = branches.reduce((sum, path) => sum + bendCount(path), 0);
+    // A bar in the middle can make the wire longer. That is no reason to use a different tree.
+    const length = (edges) => [...edges].reduce((sum, key) => sum + graph.cost(...key.split('|').map(Number)), 0);
+    const drawn = branches.reduce((sum, path) => sum + pathWeight(path, near), 0);
+    const score = [Math.min(length(segs), length(withoutStubs(straight, graph)), drawn) + branches.reduce((sum, path) => sum + shortEnds(path, env), 0)
+      + BACK_GATE_COST * backGates(branches, env) + TREE_CELLS_PER_BEND * bends, bends, drawn];
+    if (!best || cmpScore(score.map((n) => Math.round(n * 1e4)), bestScore.map((n) => Math.round(n * 1e4))) < 0) [best, bestScore] = [branches, score];
+  }
+  return best;
+}
+
+/** A segment set without the ends that go to no pin. */
+function withoutStubs(segs, graph) {
+  const pins = new Set(graph.terminalIds);
+  const ends = new Map();
+  for (const key of segs) for (const v of key.split('|').map(Number)) ends.set(v, [...(ends.get(v) ?? []), key]);
+  const out = new Set(segs);
+  const loose = [...ends.keys()].filter((v) => ends.get(v).length === 1 && !pins.has(v));
+  while (loose.length) {
+    const v = loose.pop();
+    const [key] = ends.get(v);
+    if (!key || !out.delete(key)) continue;
+    const other = key.split('|').map(Number).find((q) => q !== v);
+    ends.set(other, ends.get(other).filter((k) => k !== key));
+    if (ends.get(other).length === 1 && !pins.has(other)) loose.push(other);
+  }
+  return out;
+}
+
+/** What the ends of a wire cost that turn one cell from the pin of a block or
+ *  a signal-flow part: an arrowhead needs two cells. */
+function shortEnds(path, env) {
+  const cells = (a, b) => (Math.abs(a.x - b.x) + Math.abs(a.y - b.y)) / GRID;
+  const short = (pin, next) => (env.roomPins?.has(pointKey(pin)) && cells(pin, next) < 2 ? SHORT_END_COST : 0);
+  return short(path[0], path[1]) + short(path.at(-1), path.at(-2));
+}
+const SHORT_END_COST = 2;
+
+/** How many gates get their wire only from the back, through the transistor,
+ *  where that wire does not go straight on to a different gate. */
+function backGates(branches, env) {
+  const segments = branches.flatMap((path) => path.slice(1).map((p, i) => [path[i], p]));
+  const passages = env.gatePassages || [];
+  return passages.filter(({ point, dir }) => {
+    const reach = (sign) => {
+      let end = point;
+      const beyond = (p) => (p.x - end.x) * dir.x * sign + (p.y - end.y) * dir.y * sign;
+      const inLine = (p) => (dir.x ? p.y === point.y : p.x === point.x);
+      for (let next; ; end = next) {
+        next = segments.filter(([a, b]) => inLine(a) && inLine(b) && pointOnSegment(end, a, b)).flat().find((p) => beyond(p) > 0);
+        if (!next) return end;
+      }
+    };
+    const back = reach(-1);
+    return samePoint(reach(1), point) && !samePoint(back, point)
+      && !passages.some((other) => !samePoint(other.point, point) && pointOnSegment(other.point, point, back));
+  }).length;
+}
+const BACK_GATE_COST = 8;
+
+/** The length, in cells, that a tree can get for each bend that it loses. */
+const TREE_CELLS_PER_BEND = 4;
+/** How far outside its pins a trunk can go, in cells, and how many trunks on
+ *  each axis get the full finish. */
+const TRUNK_OUTSIDE = 4;
+const TRUNKS = 2;
+/** How many columns in front of a pin its leg can turn in. */
+const TRUNK_TURNS = 4;
+
+/**
+ * The trees with one straight trunk: a row or a column that each pin joins
+ * with a straight leg, or with one bend from a pin that points along the
+ * trunk. The shortest tree is one of many, and often has more bends than
+ * these. Returns the segment sets of the best trunks on each axis.
+ */
+function trunkTrees(graph, env) {
+  const { id, px, cost } = graph;
+  const cells = graph.terminalIds.map((v) => { const p = px(v); return [p.x / GRID, p.y / GRID]; });
+  const pins = cells.map(([x, y]) => env.pins?.get(`${x * GRID},${y * GRID}`));
+  const out = [];
+  for (const along of [0, 1]) {
+    const across = 1 - along;
+    const at = (u, w) => (along === 0 ? id(u, w) : id(w, u));
+    const [lo, hi] = [graph.cells[across], graph.cells[across + 2]];
+    const [low, high] = [Math.min(...cells.map((c) => c[across])), Math.max(...cells.map((c) => c[across]))];
+    const price = (from, to, vertex) => {
+      let total = 0;
+      for (let k = from; k !== to; k += Math.sign(to - from)) total += cost(vertex(k), vertex(k + Math.sign(to - from)));
+      return total;
+    };
+    // Where the leg of a pin that points along the trunk turns: the column
+    // with the least cost, one to some cells from the pin.
+    const turnAt = (u, from, w, side, first) => {
+      let best = u + side * first;
+      let least = Infinity;
+      for (let n = first; n < first + TRUNK_TURNS; n++) {
+        const join = u + side * n;
+        if (join < graph.cells[along] || join > graph.cells[along + 2]) break;
+        // The trunk gets longer too.
+        const total = price(u, join, (k) => at(k, from)) + price(from, w, (k) => at(join, k)) + n;
+        if (total < least) [best, least] = [join, total];
+      }
+      return best;
+    };
+    const found = [];
+    for (let w = Math.max(lo, low - TRUNK_OUTSIDE); w <= Math.min(hi, high + TRUNK_OUTSIDE); w++) {
+      const segs = new Set();
+      let sum = 0;
+      let bends = 0;
+      const run = (from, to, vertex) => {
+        for (let k = from; k !== to; k += Math.sign(to - from)) {
+          const [a, b] = [vertex(k), vertex(k + Math.sign(to - from))];
+          const key = segKey(a, b);
+          if (!segs.has(key)) sum += cost(a, b);
+          segs.add(key);
+        }
+      };
+      const joins = [];
+      cells.forEach((cell, i) => {
+        const [u, from] = [cell[along], cell[across]];
+        const dir = pins[i];
+        const [sideways, straight] = dir ? (along === 0 ? [dir.x, dir.y] : [dir.y, dir.x]) : [0, 0];
+        let join = u;
+        if (sideways && from !== w) {
+          join = turnAt(u, from, w, sideways, env.roomPins?.has(`${cell[0] * GRID},${cell[1] * GRID}`) ? 2 : 1);
+          run(u, join, (k) => at(k, from));
+          bends++;
+        } else if (straight && from !== w && Math.sign(w - from) !== straight) sum = Infinity;
+        if (sum < Infinity) run(from, w, (k) => at(join, k));
+        joins.push(join);
+      });
+      if (!(sum < Infinity)) continue;
+      const [first, last] = [Math.min(...joins), Math.max(...joins)];
+      run(first, last, (k) => at(k, w));
+      if (!(sum < Infinity) || !segs.size) continue;
+      const near = new Set([...segs].flatMap((e) => e.split('|')));
+      if (segs.size !== near.size - 1) continue;
+      found.push({ segs, score: sum + TREE_CELLS_PER_BEND * bends, middle: Math.abs(w - (low + high) / 2) });
+    }
+    found.sort((a, b) => a.score - b.score || a.middle - b.middle);
+    out.push(...found.slice(0, TRUNKS).map((tree) => tree.segs));
+  }
+  return out;
+}
+
+const centred = (path, env) => (path && path.length >= 2 ? centreJogs([path], env)[0] : path);
+
+/** The best usual shape between two points, with its jogs in the middle. */
+export const centredRoute = (from, to, env) => centred(smartRoute(from, to, env), env);
+
+/**
+ * The wire between two pins, as each tool draws it: the best usual shape, or
+ * a wire around, or the way that a maze search finds, with its jogs in the
+ * middle. Null for two pins that no wire can join.
+ */
+export const pairRoute = (from, to, env) => centredRoute(from, to, env)
+  ?? centred(wireAround(from, to, env) ?? mazeRoute(from, to, env), env);
+
+/** The cells around its two pins that a maze search looks at, and the cells
+ *  that a wire can get longer for each bend that it loses. */
+const MAZE_ROOM = 14;
+const MAZE_BEND = 6;
+
+/** The way between two points with the least length and the fewest bends, in
+ *  the grid around them. It is slow, and it finds a way if there is one. */
+function mazeRoute(from, to, env) {
+  const cell = (p) => [Math.round(p.x / GRID), Math.round(p.y / GRID)];
+  const [[ax, ay], [bx, by]] = [cell(from), cell(to)];
+  const [x0, y0] = [Math.min(ax, bx) - MAZE_ROOM, Math.min(ay, by) - MAZE_ROOM];
+  const [W, H] = [Math.abs(ax - bx) + 2 * MAZE_ROOM + 1, Math.abs(ay - by) + 2 * MAZE_ROOM + 1];
+  if (W * H > MAX_EXACT_VERTICES) return null;
+  const near = envNear(env, { x: x0 * GRID, y: y0 * GRID, w: (W - 1) * GRID, h: (H - 1) * GRID });
+  near.foreign ??= foreignPoints(near.wires);
+  near.own ??= new Set([from, to].map(pointKey));
+  const steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  // One state for each cell and each direction of arrival.
+  const dist = new Float64Array(W * H * 4).fill(Infinity);
+  const parent = new Int32Array(W * H * 4).fill(-1);
+  const heap = new MinHeap();
+  const start = (ay - y0) * W + ax - x0;
+  const goal = (by - y0) * W + bx - x0;
+  for (let d = 0; d < 4; d++) { dist[start * 4 + d] = 0; heap.push(0, start * 4 + d); }
+  const point = (v) => ({ x: (v % W + x0) * GRID, y: (Math.floor(v / W) + y0) * GRID });
+  for (let top = heap.pop(); top; top = heap.pop()) {
+    const [cost, state] = top;
+    if (cost > dist[state]) continue;
+    const [v, d] = [state >> 2, state & 3];
+    if (v === goal) {
+      const path = [];
+      for (let at = state; at >= 0; at = parent[at]) path.push(point(at >> 2));
+      return compressElbow(path.reverse());
+    }
+    const [x, y] = [v % W, Math.floor(v / W)];
+    for (let turn = 0; turn < 4; turn++) {
+      if (turn === (d + 2) % 4 && v !== start) continue;
+      const [nx, ny] = [x + steps[turn][0], y + steps[turn][1]];
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+      const next = (ny * W + nx) * 4 + turn;
+      if (dist[next] <= cost + 1) continue;
+      const weight = edgeWeight(point(v), point(next >> 2), near);
+      if (weight === null) continue;
+      const total = cost + weight + (turn !== d && v !== start ? MAZE_BEND : 0);
+      if (total >= dist[next]) continue;
+      dist[next] = total;
+      parent[next] = v === start ? start * 4 + turn : state;
+      heap.push(total, next);
+    }
+  }
+  return null;
 }
 
 /** How far from its pins, and from the box of the two, a wire around goes, in cells. */
@@ -656,7 +904,7 @@ function centreJogs(branches, env) {
     if (!hardSafe(path, env)) return false;
     // All but the length and the preferences after it.
     const [now, before] = [scoreCandidate(path, env), scoreCandidate(was, env)];
-    if (now.slice(0, 6).some((value, i) => value > before[i]) || now.at(-1) > before.at(-1)) return false;
+    if (now.slice(0, 6).some((value, i) => value > before[i]) || now.at(-1) > before.at(-1) || closedPins(path, env) > closedPins(was, env)) return false;
     return !others.some((other) => other.some((q, j) => j && path.some((p, i) => i && overlapSpan(path[i - 1], p, other[j - 1], q))));
   };
   out.forEach((branch, index) => {
@@ -686,8 +934,8 @@ function centreJogs(branches, env) {
 /**
  * Slide each bar of a Steiner tree to halfway between its legs. A bar is a
  * straight run whose two ends turn into legs, with legs off both of its sides
- * and no terminal on it, each leg running straight to a terminal; it moves to
- * halfway between the nearest terminals on either side, so a tail node under a pair is a centred tee rather than the
+ * and no terminal on it, each leg running straight to a terminal or a
+ * corner; it moves to halfway between the nearest leg ends on either side, so a tail node under a pair is a centred tee rather than the
  * shortest tree's bar hugging the pair's pins. A bar moves only where each
  * new edge is routable and the tree stays a tree. Returns the segment set.
  */
@@ -748,7 +996,7 @@ function centreBars(segs, graph, env) {
       // A leg runs straight on until a terminal, a turn, or a branch.
       let end = w + s;
       while (!terminal(u, end) && has(u, end, u, end + s) && !has(u - 1, end, u, end) && !has(u, end, u + 1, end)) end += s;
-      if (!terminal(u, end)) return null;
+      if (!terminal(u, end) && (has(u, end, u, end + s) || (has(u - 1, end, u, end) && has(u, end, u + 1, end)))) return null;
       legs.push({ u, s, end });
     }
     const ups = legs.filter((leg) => leg.s < 0).map((leg) => leg.end);
@@ -757,8 +1005,16 @@ function centreBars(segs, graph, env) {
     const above = Math.max(...ups);
     const below = Math.min(...downs);
     if (below - above < 2) return null;
-    const target = Math.round((above + below) / 2);
-    if (target === w) return null;
+    // The middle, or the nearest free row to it.
+    const middle = Math.round((above + below) / 2);
+    for (let target = middle; target !== w; target += Math.sign(w - middle)) {
+      const next = slide(u0, u1, w, target, legs, edge, xy);
+      if (next) return next;
+    }
+    return null;
+  };
+
+  const slide = (u0, u1, w, target, legs, edge, xy) => {
     const removed = new Set();
     const added = [];
     for (let u = u0; u < u1; u++) {
@@ -778,6 +1034,7 @@ function centreBars(segs, graph, env) {
       const from = { x: ax * GRID, y: ay * GRID };
       const to = { x: bx * GRID, y: by * GRID };
       if (edgeWeight(from, to, env) === null) return null;
+      if ([from, to].some((p) => env.foreign?.get(pointKey(p)) === 'touch' || closesPin(p, env))) return null;
       if ((env.labelRects || []).some((rect) => segRectDist(from, to, rect) === 0)) return null;
       next.add(e);
     }
@@ -816,51 +1073,67 @@ function centreBars(segs, graph, env) {
  * run on one of many equal rows, and a pin one cell away then has a small step
  * in its wire. Returns the segment set.
  */
-function straightenBars(segs, graph, env) {
-  const cell = (v) => { const p = graph.px(v); return [p.x / GRID, p.y / GRID]; };
+function straightenBars(segs, graph) {
+  const cells = new Map();
+  const cell = (v) => {
+    if (!cells.has(v)) { const p = graph.px(v); cells.set(v, [p.x / GRID, p.y / GRID]); }
+    return cells.get(v);
+  };
   const edgeOf = (a, b) => segKey(graph.id(...a), graph.id(...b));
   const pins = graph.terminalIds.map(cell);
   const pinKeys = new Set(pins.map(String));
+  // Each vertex -> the vertices that a wire joins it to.
   const neighbors = (edges) => {
     const out = new Map();
+    const join = (p, q) => { const ends = out.get(p); if (ends) ends.push(q); else out.set(p, [q]); };
     for (const e of edges) {
-      const [a, b] = e.split('|').map((v) => cell(Number(v)));
-      for (const [p, q] of [[a, b], [b, a]]) out.set(String(p), [...(out.get(String(p)) ?? []), q]);
+      const cut = e.indexOf('|');
+      const [a, b] = [Number(e.slice(0, cut)), Number(e.slice(cut + 1))];
+      join(a, b);
+      join(b, a);
     }
     return out;
   };
-  const bends = (near) => [...near.values()].filter((ends) => ends.length === 2 && ends[0][0] !== ends[1][0] && ends[0][1] !== ends[1][1]).length;
+  const isCorner = (ends) => {
+    if (ends.length !== 2) return false;
+    const [a, b] = ends.map(cell);
+    return a[0] !== b[0] && a[1] !== b[1];
+  };
+  const bends = (near) => { let sum = 0; for (const ends of near.values()) if (isCorner(ends)) sum++; return sum; };
   const isTree = (edges, near) => {
     if (edges.size !== near.size - 1) return false;
-    const seen = new Set([String(pins[0])]);
-    const stack = [pins[0]];
-    while (stack.length) for (const q of near.get(String(stack.pop())) ?? []) if (!seen.has(String(q))) { seen.add(String(q)); stack.push(q); }
-    return seen.size === near.size && pins.every((p) => seen.has(String(p)));
+    const seen = new Set([graph.terminalIds[0]]);
+    const stack = [graph.terminalIds[0]];
+    while (stack.length) for (const q of near.get(stack.pop()) ?? []) if (!seen.has(q)) { seen.add(q); stack.push(q); }
+    return seen.size === near.size && graph.terminalIds.every((v) => seen.has(v));
   };
   const weight = (edges) => [...edges].reduce((sum, e) => {
-    const [a, b] = e.split('|').map((v) => graph.px(Number(v)));
-    return sum + (edgeWeight(a, b, env) ?? Infinity);
+    const [a, b] = e.split('|');
+    return sum + graph.cost(Number(a), Number(b));
   }, 0);
   const improve = (edges) => {
     const near = neighbors(edges);
     const before = bends(near);
     if (!before) return null;
+    let best = null;
+    let bestGain = -Infinity;
+    const now = weight(edges) - edges.size;
+    // The rows of the pins, and then the rows of the corners: a wire that
+    // joins at a corner continues a straight line.
+    const targets = [...pins, ...[...near].filter(([, ends]) => isCorner(ends)).map(([v]) => cell(v))];
     // `along` is the axis of the run (0 is x), and `across` is the other one.
     for (const along of [0, 1]) {
       const across = 1 - along;
       const at = (u, w) => (along === 0 ? [u, w] : [w, u]);
       const has = (u, w) => edges.has(edgeOf(at(u, w), at(u + 1, w)));
       for (const start of near.keys()) {
-        const p = start.split(',').map(Number);
+        const p = cell(start);
         const w = p[across];
         const u0 = p[along];
         if (has(u0 - 1, w) || !has(u0, w)) continue;
         let u1 = u0 + 1;
         while (has(u1, w)) u1++;
-        // The rows of the pins, and then the rows of the corners: a wire that
-        // joins at a corner continues a straight line.
-        const corners = [...near].filter(([, [a, b, more]]) => b && !more && a[0] !== b[0] && a[1] !== b[1]).map(([at]) => at.split(',').map(Number));
-        for (const target of new Set([...pins, ...corners].map((point) => point[across]))) {
+        for (const target of new Set(targets.map((point) => point[across]))) {
           if (target === w) continue;
           const next = new Set(edges);
           const toggle = (a, b) => { const e = edgeOf(a, b); if (!next.delete(e)) next.add(e); };
@@ -878,17 +1151,19 @@ function straightenBars(segs, graph, env) {
               if (behind !== next.has(e)) toggle(at(u, k), at(u, k + step));
             }
           }
-          if (next.size > edges.size + CELLS_PER_BEND * before) continue;
+          const longer = next.size - edges.size;
+          if (longer > CELLS_PER_BEND * before || (CELLS_PER_BEND + 1) * before - longer <= bestGain) continue;
           const around = neighbors(next);
           const fewer = before - bends(around);
-          if (fewer <= 0 || next.size > edges.size + CELLS_PER_BEND * fewer || !isTree(next, around)) continue;
+          if (fewer <= 0 || longer > CELLS_PER_BEND * fewer || !isTree(next, around)) continue;
           // The new wire must be permitted, and not nearer to a label.
-          if (weight(next) - next.size > weight(edges) - edges.size + 1e-9) continue;
-          return next;
+          if (weight(next) - next.size > now + 1e-9) continue;
+          const gain = (CELLS_PER_BEND + 1) * fewer - longer;
+          if (gain > bestGain) [best, bestGain] = [next, gain];
         }
       }
     }
-    return null;
+    return best;
   };
   let edges = new Set(segs);
   for (let pass = 0; pass < 8; pass++) {
@@ -905,11 +1180,11 @@ function straightenBars(segs, graph, env) {
  * one inverter to the gates of the next one. All its places give the same
  * length. It stays where the middle costs more. Returns the segment set.
  */
-function centreRungs(segs, graph, env) {
+function centreRungs(segs, graph) {
   const cell = (v) => { const p = graph.px(v); return [p.x / GRID, p.y / GRID]; };
   const pins = new Set(graph.terminalIds.map((v) => String(cell(v))));
   const edges = new Set(segs);
-  const cost = (a, b) => edgeWeight({ x: a[0] * GRID, y: a[1] * GRID }, { x: b[0] * GRID, y: b[1] * GRID }, env) ?? Infinity;
+  const cost = (a, b) => graph.cost(graph.id(...a), graph.id(...b));
   for (const along of [0, 1]) {
     const at = (u, w) => (along === 0 ? [u, w] : [w, u]);
     const edge = (u, w, v, x) => segKey(graph.id(...at(u, w)), graph.id(...at(v, x)));
@@ -1004,6 +1279,19 @@ function envNear(env, box) {
     roomRects: env.roomRects?.filter(near),
     wires: env.wires?.filter((wire) => wire.length && near(rectFromPoints(wire))),
   };
+}
+
+/** The grid points on the wires of other nets: 'cross' where such a wire goes
+ *  straight on, and 'touch' at its corners and ends. */
+export function foreignPoints(wires = []) {
+  const out = new Map();
+  for (const wire of wires) {
+    for (let i = 1; i < wire.length; i++) for (const [p, q] of gridSteps(wire[i - 1], wire[i])) {
+      for (const at of [p, q]) if (!out.has(pointKey(at))) out.set(pointKey(at), 'cross');
+    }
+    for (const p of wire) out.set(pointKey(p), 'touch');
+  }
+  return out;
 }
 
 function steinerTree(terminals, env) {
@@ -1485,14 +1773,15 @@ function cmpScore(a, b) {
  *  cell -> the pins). */
 function closedPins(pts, env) {
   if (!env.exits?.size) return 0;
-  const ends = [pts[0], pts.at(-1)].map((p) => `${p.x},${p.y}`);
+  const ends = new Set([pts[0], pts.at(-1)].map((p) => `${p.x},${p.y}`));
   const closed = new Set();
   for (let i = 1; i < pts.length; i++) {
     const [a, b] = [pts[i - 1], pts[i]];
     const cells = Math.round((Math.abs(b.x - a.x) + Math.abs(b.y - a.y)) / STEP);
     const [dx, dy] = [Math.sign(b.x - a.x) * STEP, Math.sign(b.y - a.y) * STEP];
     for (let k = 0; k <= cells; k++) {
-      for (const pin of env.exits.get(`${a.x + k * dx},${a.y + k * dy}`) || []) if (!ends.includes(pin)) closed.add(pin);
+      if (env.foreign?.has(`${a.x + k * dx},${a.y + k * dy}`)) continue;
+      for (const pin of env.exits.get(`${a.x + k * dx},${a.y + k * dy}`) || []) if (!ends.has(pin) && !env.own?.has(pin)) closed.add(pin);
     }
   }
   return closed.size;
@@ -1506,8 +1795,12 @@ function scoreCandidate(pts, env) {
   // clearance steers. Crossing count is the final tie-break among otherwise
   // comparable routes.
   const midpoint = env.preferMidpoint ? midpointScore(pts) : 0;
-  return [bboxCrossings(pts, env), overlap, clearanceScore(pts, env), labelScore(pts, env), conformScore(pts, env), bendCount(pts), routeLength(pts) + ROOM_COST * roomScore(pts, env), closedPins(pts, env), midpoint, cross];
+  return [bboxCrossings(pts, env), overlap, clearanceScore(pts, env), labelScore(pts, env), conformScore(pts, env), bendCount(pts), routeLength(pts) + ROOM_COST * roomScore(pts, env) + CELLS_PER_CROSSING * STEP * cross + CLOSED_COST * STEP * closedPins(pts, env), midpoint, cross];
 }
+
+/** How far outside its two ends a route looks for a free row or column, in
+ *  cells: the same on each side. */
+const CHANNELS_OUTSIDE = 8;
 
 /** Enumerate straight / L / Z candidates (Z through channel rows and columns). */
 function routeCandidates(from, to) {
@@ -1519,13 +1812,12 @@ function routeCandidates(from, to) {
   add([{ ...from }, { ...to }]);
   add([{ ...from }, { x: to.x, y: from.y }, { ...to }]);
   add([{ ...from }, { x: from.x, y: to.y }, { ...to }]);
-  const rowMin = Math.floor(Math.min(from.y, to.y) / STEP);
-  const colMin = Math.floor(Math.min(from.x, to.x) / STEP);
-  for (let off = -8; off <= 8; off++) {
-    const my = (rowMin + off) * STEP;
-    add([{ ...from }, { x: from.x, y: my }, { x: to.x, y: my }, { ...to }]);
-    const mx = (colMin + off) * STEP;
-    add([{ ...from }, { x: mx, y: from.y }, { x: mx, y: to.y }, { ...to }]);
+  const reach = CHANNELS_OUTSIDE * STEP;
+  for (let y = Math.min(from.y, to.y) - reach; y <= Math.max(from.y, to.y) + reach; y += STEP) {
+    add([{ ...from }, { x: from.x, y }, { x: to.x, y }, { ...to }]);
+  }
+  for (let x = Math.min(from.x, to.x) - reach; x <= Math.max(from.x, to.x) + reach; x += STEP) {
+    add([{ ...from }, { x, y: from.y }, { x, y: to.y }, { ...to }]);
   }
   return out;
 }
@@ -1554,7 +1846,10 @@ export function smartRoute(from, to, env = { rects: [], pins: new Map(), wires: 
   // component body.
   const escapes = (point, dir) => {
     if (!dir) return [null];
-    const cells = env.roomPins?.has(`${point.x},${point.y}`) ? [1, 2] : [1];
+    // A pin beside it needs the cell in front of it too: turn one cell later.
+    const beside = dir.x ? [{ x: 0, y: 2 }, { x: 0, y: -2 }, { x: 0, y: 1 }, { x: 0, y: -1 }] : [{ x: 2, y: 0 }, { x: -2, y: 0 }, { x: 1, y: 0 }, { x: -1, y: 0 }];
+    const cells = env.roomPins?.has(`${point.x},${point.y}`)
+      || beside.some((d) => env.exits?.has(`${point.x + (dir.x + d.x) * STEP},${point.y + (dir.y + d.y) * STEP}`)) ? [1, 2] : [1];
     return cells.map((n) => ({ x: point.x + dir.x * n * STEP, y: point.y + dir.y * n * STEP }));
   };
   const wrap = (mid, f2, t2) => {
