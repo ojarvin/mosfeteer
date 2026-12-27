@@ -88,3 +88,34 @@ test('a wire between two stacked pairs goes beside the name of a bias port, and 
     && Math.min(p.x, path[i - 1].x) < name.x + name.w && Math.max(p.x, path[i - 1].x) > name.x));
   assert.equal(through, false, wire(circuit, 'M2.d').join(' | '));
 });
+
+test('a wire stays two cells from the wire of a different net, and goes around a name', () => {
+  const circuit = new Circuit();
+  for (const line of ['add opamp A1 --at -360 0', 'add pmos M1 --at 0 0', 'add pmos M2 --at 480 0',
+    'add resistor R1 --at 0 360 --rot 90', 'add resistor R2 --at 480 360 --rot 90',
+    'connect M1.d R1.a A1.im', 'connect M2.d R2.a A1.ip']) runCommand(circuit, line, {});
+  const segments = (ref) => circuit.netOfTerminal(ref).paths().flatMap((path) => path.slice(1).map((p, i) => [path[i], p]));
+  const [inner, outer] = [segments({ comp: 'A1', term: 'im' }), segments({ comp: 'A1', term: 'ip' })];
+  const bottom = (wire) => Math.max(...wire.filter(([a, b]) => a.y === b.y).map(([a]) => a.y));
+  const left = (wire) => Math.min(...wire.flat().map((p) => p.x));
+  assert.ok(bottom(outer) - bottom(inner) >= 80, 'the rows');
+  assert.ok(left(inner) - left(outer) >= 80, 'the columns');
+
+  const follower = new Circuit();
+  runCommand(follower, 'add opamp A1 --at 0 0', {});
+  runCommand(follower, 'connect A1.o A1.im', {});
+  const name = follower.labelOf('A1').inkRect();
+  for (const path of follower.netOfTerminal({ comp: 'A1', term: 'o' }).paths()) {
+    path.slice(1).forEach((p, i) => assert.ok(!(Math.min(p.y, path[i].y) < name.y + name.h && Math.max(p.y, path[i].y) > name.y
+      && Math.min(p.x, path[i].x) < name.x + name.w && Math.max(p.x, path[i].x) > name.x), 'not through the name'));
+  }
+});
+
+test('a wire between parts goes to its port with no step', () => {
+  const circuit = new Circuit();
+  for (const line of ['add pmos M1 --at 0 320', 'add nmos M2 --at 0 640', 'add resistor R1 --at 320 640 --rot 90',
+    'add capacitor C2 --at 640 640 --rot 90', 'add output VO --at 800 440', 'connect M1.d M2.d R1.a C2.a VO.p']) runCommand(circuit, line, {});
+  const paths = circuit.netOfTerminal({ comp: 'VO', term: 'p' }).paths();
+  const rows = new Set(paths.flatMap((path) => path.slice(1).filter((p, i) => p.y === path[i].y).map((p) => p.y)));
+  assert.deepEqual([...rows], [440]);
+});

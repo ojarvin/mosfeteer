@@ -2207,13 +2207,13 @@ export class LabelInstance {
       // estimate (a quarter over it), against the aligned side's inset, which
       // mathLabelSvg always keeps.
       if (!measured) {
+        const h = Math.min(b.h, this.textHeight());
         if (align !== 'left' && align !== 'right') {
           const w = Math.min(b.w, this.textWidth() * MATH_WIDTH_DRAWN + 2 * MATH_LABEL_PAD);
-          const h = Math.min(b.h, this.textHeight());
           return { x: b.x + (b.w - w) / 2, y: b.y + (b.h - h) / 2, w, h };
         }
         const w = Math.min(b.w - LABEL_ALIGN_INSET, this.textWidth() * MATH_WIDTH_DRAWN + 2 * MATH_LABEL_PAD);
-        return { x: align === 'left' ? b.x + LABEL_ALIGN_INSET : b.x + b.w - LABEL_ALIGN_INSET - w, y: b.y, w, h: b.h };
+        return { x: align === 'left' ? b.x + LABEL_ALIGN_INSET : b.x + b.w - LABEL_ALIGN_INSET - w, y: b.y + (b.h - h) / 2, w, h };
       }
       // Where mathLabelSvg's padded flex box puts the content.
       const side = Math.max(MATH_LABEL_PAD, Math.min(LABEL_ALIGN_INSET, b.w - measured.w - MATH_LABEL_PAD));

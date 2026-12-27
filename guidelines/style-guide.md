@@ -79,6 +79,8 @@ schematic has no errors. Review the whole fitted page as a figure:
   differential pairs, current mirrors, complementary devices, repeated stages,
   and cross-coupled structures. Symmetry includes device pitch, terminal rows,
   label clearance, bend positions, and route lengths—not only symbol placement.
+  Mirror the passive parts and the sources too, not only the transistors, so
+  that both names are on the outside (or both on the inside).
 - Place shared circuitry on the true geometric centerline when it is shared by
   matched halves. Keep the centerline visible through the whitespace and do not
   let labels or unrelated routes obscure it.
@@ -394,7 +396,10 @@ overlap.
   tail, and the sources included. The gap between MOS bodies is **two cells**
   (pitch 240) with no tap, **four** (320) where a wire or a port taps a shared
   node, and **five** (360) where a wire also crosses a stacked pair above its
-  bias port, as in a folded cascode.
+  bias port, as in a folded cascode, or where two nets leave between the
+  rows, as the two feedback wires of a bandgap do.
+- Turn an op-amp so that the input with the feedback faces the side where the
+  feedback wire runs; that wire then does not cross the other input.
 - A bias port sits one cell above the middle of the wire between the gates.
 - A tie from an upper drain to the lower gates of a cascode mirror runs down
   the center line between the gates. The diode device that biases the cascode
@@ -480,9 +485,11 @@ For a visually balanced NOR latch or similar cross-coupled gate pair:
 - determine `Q` and `QB` from the Boolean equations, not from which gate is
   drawn uppermost. Swap output port identities if the initial placement gives
   the opposite polarity;
-- use `cross A1 A2 B1 B2` for a matched fixed cross when the four terminals form
-  a rectangle; it creates diagonal routes between opposite corners with an
-  unsoldered central crossing;
+- use `cross A1 A2 B1 B2` for the crossing. The pins B are the mirror image of
+  the pins A, as in `cross M1.g M2.d M2.g M1.d`. It draws an X on the center
+  line, a square when one fits, with no solder dot at its center. It refuses
+  when there is no room: put the rows farther apart. From a gate, the X starts
+  at the end of the gate wire, with no vertical step;
 - if a deliberate diagonal fixed span is required, keep it in open space,
   symmetric, and free of solder dots at crossings. Add junction dots only
   where a feedback branch joins its own output wire;
@@ -522,7 +529,9 @@ corresponding net branch.
 - Keep wire segments horizontal or vertical by default. Diagonal segments are
   allowed only when they materially clarify a deliberate cross-coupled or
   otherwise topology-specific structure; use them sparingly and symmetrically.
-  Do not use diagonals merely to save space.
+  Do not use diagonals merely to save space. Two nets that change sides in a
+  symmetrical circuit (a cross-coupled pair, a mixer quad) are such a case:
+  draw them as an X with `cross`.
 - Route around component interiors. Boundary-hugging is acceptable where
   the router and evaluator define the boundary as non-interior.
 - Prefer short, direct orthogonal routes with few bends, but do not trade away

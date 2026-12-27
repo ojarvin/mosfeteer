@@ -518,7 +518,7 @@ test('cross is idempotent for the same fixed pair and refuses connected endpoint
 
 test('cross rejects non-rectangular or non-diagonal endpoint pairings', () => {
   const c = crossCircuit();
-  assert.throws(() => runCommand(c, 'cross R1.a R3.a R2.a R4.a'), /cannot cross-couple these terminals/);
+  assert.throws(() => runCommand(c, 'cross R1.a R3.a R2.a R4.a'), /cannot cross these terminals/);
   assert.equal(c.nets.size, 0);
 });
 
@@ -774,6 +774,38 @@ test('evaluate flags a wire drilling through its own source body', () => {
   const rep2 = evaluate(c);
   assert.deepEqual(rep2.wireThroughBBoxes, [], 'boundary-hugging route is clean');
 });
+test('cross draws an X between two mirrored pairs that already have wires, and refuses with no room', () => {
+  const pair = (gap) => {
+    const c = new Circuit();
+    for (const line of ['add nmos M1 --at -480 400', 'add nmos M2 --at -160 400 --mirrorX', 'add nmos M3 --at 160 400', 'add nmos M4 --at 480 400 --mirrorX',
+      `add resistor R1 --at -480 ${gap} --rot 90`, `add resistor R2 --at 480 ${gap} --rot 90`, 'connect R1.b M1.d', 'connect R2.b M4.d']) runCommand(c, line);
+    return c;
+  };
+  const c = pair(0);
+  runCommand(c, 'cross M3.d M1.d M2.d M4.d');
+  assert.equal(c.netOfTerminal('M3.d'), c.netOfTerminal('R1.b'));
+  assert.equal(c.netOfTerminal('M2.d'), c.netOfTerminal('R2.b'));
+  assert.notEqual(c.netOfTerminal('M3.d'), c.netOfTerminal('M2.d'));
+  assert.deepEqual(evaluate(c).issues.filter((issue) => issue.kind !== 'unconnected-terminal'), []);
+  assert.throws(() => runCommand(c, 'cross M3.d M1.d M2.d M4.d'), /already connected/);
+  const tight = pair(200);
+  const before = JSON.stringify(tight);
+  assert.throws(() => runCommand(tight, 'cross M3.d M1.d M2.d M4.d'), /no room for the X/);
+  assert.equal(JSON.stringify(tight), before);
+  assert.throws(() => runCommand(pair(0), 'cross M3.d M1.d M2.d M4.g'), /mirror image/);
+});
+
+test('add --mirrorX swaps left and right after a turn too', () => {
+  const pins = (options) => {
+    const c = new Circuit();
+    runCommand(c, `add resistor R1 --at 0 0 ${options}`);
+    return [c.getComponent('R1').terminalWorld('a'), c.labelOf('R1').anchorWorld()];
+  };
+  const [pin, name] = pins('--rot 90');
+  assert.deepEqual(pins('--rot 90 --mirrorX'), [pin, { x: -name.x, y: name.y }]);
+  assert.deepEqual(pins('--rot 90 --mirrorY'), [{ x: pin.x, y: -pin.y }, name]);
+});
+
 test('evaluate accepts a two-gate bulk MOS bus crossing the participating bodies', () => {
   const c = fresh();
   c.addComponent('pmosb', { refdes: 'M1', x: 0, y: 0, mirrorY: false });

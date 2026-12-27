@@ -1,5 +1,5 @@
 import { GRID, snap } from './grid.js';
-import { junctionPoints, normalizeBranches, pointKey, reduceBranches } from './wiring.js';
+import { gridSteps, junctionPoints, normalizeBranches, pointKey, reduceBranches } from './wiring.js';
 import { rectFromPoints, samePoint } from './geometry.js';
 
 /**
@@ -117,6 +117,14 @@ const LABEL_EPS = 0.1; // soft: prefer channels one cell clear of label boxes
 // detour for two cells of room, as smartRoute's roomScore does: a bar six
 // cells along a pair of blocks costs three cells, one segment's ROOM_COST.
 const ROOM_EDGE_COST = 0.5;
+// A wire through the text of a label costs two cells for each cell of it: a
+// wire goes around a name when it can.
+const THROUGH_LABEL_COST = 2;
+// Four cells beside the wire of a different net cost more than the two cells
+// that a loop needs to go one cell farther out.
+const BESIDE_WIRE_COST = 0.75;
+// The length, in cells, that a wire can get for each bend that it loses.
+const CELLS_PER_BEND = 2;
 
 /** Minimal binary heap for Dijkstra's relaxation loop: `push(priority, value)`,
  *  and `pop()` gives the `[priority, value]` of the least priority. */
@@ -204,6 +212,16 @@ function pointOnSegment(point, a, b) {
     point.y >= Math.min(a.y, b.y) && point.y <= Math.max(a.y, b.y);
 }
 
+/** Whether the edge a-b runs in parallel to the segment c-d, less than two
+ *  cells beside it. */
+function besideWire(a, b, c, d) {
+  const [side, along] = a.x === b.x && c.x === d.x ? ['x', 'y'] : a.y === b.y && c.y === d.y ? ['y', 'x'] : [];
+  if (!side) return false;
+  const apart = Math.abs(a[side] - c[side]);
+  return apart > 0 && apart < 2 * STEP
+    && Math.min(a[along], b[along]) < Math.max(c[along], d[along]) && Math.max(a[along], b[along]) > Math.min(c[along], d[along]);
+}
+
 /** A shared MOS gate bus can cross its own transistor bodies, but only along
  * the gate axis and only when the segment touches that component's gate pin. */
 export function gateBodyCrossingAllowed(a, b, r, env = {}) {
@@ -280,9 +298,11 @@ function edgeWeight(a, b, env) {
   for (const lr of env.labelRects || []) {
     if (segRectDist(a, b, lr) >= STEP) continue;
     // Through the text is worse than beside it.
-    label = Math.max(label, segRectDist(a, b, lr) === 0 ? 4 * LABEL_EPS : LABEL_EPS);
+    label = Math.max(label, segRectDist(a, b, lr) === 0 ? THROUGH_LABEL_COST : LABEL_EPS);
   }
   w += label;
+  // One cell beside the wire of a different net: two cells look better.
+  if ((env.wires || []).some((wire) => wire.some((q, i) => i && besideWire(a, b, wire[i - 1], q)))) w += BESIDE_WIRE_COST;
   if (passesAlongside(a, b, env.roomRects)) w += ROOM_EDGE_COST;
   return w;
 }
@@ -462,15 +482,30 @@ function bendCount(path) {
 
 /** Replace a shortest staircase between two branch points with an equally
  * short route having fewer bends when the routing environment permits it. */
+/** The cost of an orthogonal path in the grid graph: its length, and what its
+ *  cells near labels, wires, and blocks add. */
+function pathWeight(path, env) {
+  return path.slice(1).reduce((sum, p, i) => sum + gridSteps(path[i], p).reduce((part, [a, b]) => part + (edgeWeight(a, b, env) ?? Infinity), 0), 0);
+}
+
 function simplifyBranch(path, env) {
   if (!path || path.length < 3) return path;
-  const candidate = smartRoute(path[0], path[path.length - 1], env);
+  let candidate = smartRoute(path[0], path[path.length - 1], env);
   if (!candidate || candidate.length < 2) return path;
+  // With two bends, a row or a column of the path itself can have more room.
+  if (bendCount(candidate) === 2 && bendCount(path) > 2) {
+    const [from, to] = [path[0], path.at(-1)];
+    const loops = path.slice(1, -1).flatMap(({ x, y }) => [
+      [from, { x, y: from.y }, { x, y: to.y }, to],
+      [from, { x: from.x, y }, { x: to.x, y }, to],
+    ]).map(compressElbow).filter((loop) => bendCount(loop) === 2 && hardSafe(loop, env));
+    for (const loop of loops) if (pathWeight(loop, env) < pathWeight(candidate, env)) candidate = loop;
+  }
   const oldLength = routeLength(path);
   const newLength = routeLength(candidate);
   const oldBends = bendCount(path);
   const newBends = bendCount(candidate);
-  if (newBends < oldBends || (newBends === oldBends && newLength < oldLength)) {
+  if (newBends < oldBends || (newBends === oldBends && newLength < oldLength && pathWeight(candidate, env) <= pathWeight(path, env))) {
     return candidate;
   }
   return path;
@@ -804,11 +839,12 @@ function straightenBars(segs, graph, env) {
               if (behind !== next.has(e)) toggle(at(u, k), at(u, k + step));
             }
           }
-          if (next.size > edges.size) continue;
+          if (next.size > edges.size + CELLS_PER_BEND * before) continue;
           const around = neighbors(next);
-          if (bends(around) >= before || !isTree(next, around)) continue;
+          const fewer = before - bends(around);
+          if (fewer <= 0 || next.size > edges.size + CELLS_PER_BEND * fewer || !isTree(next, around)) continue;
           // The new wire must be permitted, and not nearer to a label.
-          if (weight(next) > weight(edges)) continue;
+          if (weight(next) - next.size > weight(edges) - edges.size + 1e-9) continue;
           return next;
         }
       }

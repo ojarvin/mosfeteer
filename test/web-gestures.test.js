@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getSymbol } from '../src/core/components/index.js';
-import { applyTransform } from '../src/core/geometry.js';
+import { applyTransform, segmentsIntersect } from '../src/core/geometry.js';
 import {
   arrivalDirection, isPinDragCandidate, knifeCrossings, lerpView, quickAddPlacement,
-  pinJoinPoints, radialRingRadius, radialSector, segmentsIntersect, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent,
+  pinJoinPoints, radialRingRadius, radialSector, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent,
 } from '../src/web/gestures.js';
 import { Circuit } from '../src/core/model.js';
 import { runCommand } from '../src/core/commands.js';

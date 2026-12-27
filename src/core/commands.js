@@ -19,6 +19,7 @@ import { TRANSFER_FUNCTION_ROLE, isTransferFunction } from './transfer-function.
 import { getSymbol, symbolTypeNames } from './components/index.js';
 import { GRID, onGrid, snap, ceilGrid } from './grid.js';
 import { fmt, rectsOverlap } from './geometry.js';
+import { drawMirroredCross } from './cross-coupling.js';
 import { balancedCrossCoupling, gateBodyCrossingAllowed, segThroughInterior, smartRoute } from './router.js';
 import { crossNetOverlaps } from './wiring.js';
 import { unroutedPins, unroutedText } from './unrouted-pins.js';
@@ -590,7 +591,8 @@ export function commandHelp() {
     '  connect REF.TERM REF.TERM ... [--name N] [--explain]  (alias wire)',
     '  connect REF.TERM --at X Y [--via X,Y;X,Y...] - Draw a wire from the pin through the --via points to X Y.',
     '                                   X Y can be a pin, or a point on a wire. On a wire, the new wire joins that net.',
-    '  cross A1 A2 B1 B2             - Draw two protected diagonal routes for a cross-coupled pair.',
+    '  cross A1 A2 B1 B2             - Connect A1 to A2 and B1 to B2 with an X on the center line.',
+    '                                   The pins B are the mirror image of the pins A: cross M1.g M2.d M2.g M1.d.',
     '  disconnect REF.TERM            - Disconnect one terminal from its net.',
     '  swap <refdes> [type]           - Change the type of a part and keep its wires. Without a type, the command lists the types.',
     '  tag [list] | tag add|rm|set NAME ... - Show or change the tags of the design. In the Atlas, #NAME finds the tags.',
@@ -1264,6 +1266,10 @@ function dispatch(circuit, cmd, pos, flags, io) {
     if (!Number.isFinite(rotation)) throw new Error('--rot takes a multiple of 90 degrees');
     if (flags.size && type !== 'block') throw new Error(`--size is for a block, not ${type}. For a transistor, use size.`);
     const size = flags.size && blockSizeOf(flags.size);
+    // The flags mirror the part as it stands after the turn. The transform
+    // mirrors before the turn: a quarter turn exchanges its two axes.
+    const quarter = Math.round(rotation / 90) % 2 !== 0;
+    const [flipX, flipY] = quarter ? [flags.mirrorY, flags.mirrorX] : [flags.mirrorX, flags.mirrorY];
     const c = circuit.addComponent(type, {
       refdes,
       x,
@@ -1271,8 +1277,8 @@ function dispatch(circuit, cmd, pos, flags, io) {
       rotation,
       // Without a flag, the symbol's own default applies (an output port has
       // mirrorX, a pmos has mirrorY). A flag mirrors the part from there.
-      mirrorX: flags.mirrorX ? !getSymbol(type)?.defaultMirrorX : undefined,
-      mirrorY: flags.mirrorY ? !getSymbol(type)?.defaultMirrorY : undefined,
+      mirrorX: flipX ? !getSymbol(type)?.defaultMirrorX : undefined,
+      mirrorY: flipY ? !getSymbol(type)?.defaultMirrorY : undefined,
       value: flags.value ? (type === 'block' ? blockCaption(flags.value[0]) : flags.value[0]) : undefined,
       inputs: flags.inputs ? addInputs(type, flags.inputs[0]) : undefined,
     });
@@ -1548,8 +1554,15 @@ function dispatch(circuit, cmd, pos, flags, io) {
     let paths;
     try {
       paths = balancedCrossCoupling([points[0], points[1]], [points[2], points[3]]);
-    } catch (err) {
-      throw new Error(`cannot cross-couple these terminals: ${err.message}`);
+    } catch {
+      // Not the corners of a rectangle: two mirrored pairs, with an X between them.
+      let nets;
+      try {
+        nets = drawMirroredCross(circuit, refs);
+      } catch (err) {
+        throw new Error(`cannot cross these terminals: ${err.message}`);
+      }
+      return result(`cross ${pos.join(' ')}: diagonal nets ${nets[0].id}, ${nets[1].id}`, { nets: nets.map((net) => net.toJSON()) }, true);
     }
     const pairNets = [
       [circuit.netOfTerminal(refs[0]), circuit.netOfTerminal(refs[1])],

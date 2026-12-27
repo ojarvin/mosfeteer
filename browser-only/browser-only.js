@@ -21097,6 +21097,15 @@ return label.netId ? `- net label ${label.id} "${text}" on net ${label.netId}${a
 }
 const TRUNK_EXAMPLE = `connect A.p B.p
 connect C.q --at 160 160 --via 0,160`;
+const X_EXAMPLE = `add resistor R1 --at -240 0 --rot 90 --mirrorX
+add resistor R2 --at 240 0 --rot 90
+add nmos M1 --at -240 320 --mirrorX
+add nmos M2 --at 240 320
+add output V_{OUTN} --at -320 160 --mirrorX
+add output V_{OUTP} --at 320 160
+connect R1.b M1.d VOUTN.p --name V_{OUTN}
+connect R2.b M2.d VOUTP.p --name V_{OUTP}
+cross M1.g M2.d M2.g M1.d`;
 const CROSS_EXAMPLE = `add pmos M5 --at -240 0 --mirrorX
 add pmos M6 --at 240 0
 add nmos M3 --at -240 320 --mirrorX
@@ -21125,11 +21134,15 @@ const DRAWING = `- x increases to the right and y increases down. The grid is ${
   - ${160 + 2 * GRID} units: no other wire and no port joins the wires between the rows.
   - ${160 + 4 * GRID} units: a wire or a port joins a wire between two rows. Most circuits need this distance.
   - ${160 + 5 * GRID} units: a wire also crosses between the gates of a pair, above its bias port. No wire can go through the name of the port.
+  - ${9 * GRID} units (5 cells between the bodies) if the wires of two different nets leave between the two rows, for example the two feedback wires of an op-amp.
   For example, the rows of a circuit with an output port between two rows are at y 0, 320, 640, and 960.
 - The wire that leaves a column to the side is one cell (${GRID} units) from the drain pin. Put the ports and the parts on that net on this row, for example a compensation capacitor and the output port. Two nets that cross each other between the same two rows of devices use two rows: one is one cell below the upper drains, and the other is one cell above the lower drains.
 - Draw a differential pair as mirror images: one side has --mirrorX, and the shared tail is on the center line.
-- Keep a differential circuit symmetrical about its center line, in all its parts and wires. If a device, a port, or a junction of one half is at (-x,y), then its partner is at (x,y). Write the commands of the two halves in pairs. The two outputs are on one row, and the two inputs are on one row. Only the crossing wires of a cross-coupled pair can be different.
-- For a cross-coupled pair, first connect each output with its own column and its port, on the middle row. Then connect the gates of each side. Then draw the two crossing wires, one cell above and one cell below the middle row:
+- Keep a differential circuit symmetrical about its center line, in all its parts and wires. If a device, a port, or a junction of one half is at (-x,y), then its partner is at (x,y). Write the commands of the two halves in pairs. Mirror all parts, and not only the transistors: of two matched resistors, inductors, capacitors, or current sources, one has --mirrorX. Then the names of both are on the same side of their parts, outside or inside. For two vertical resistors, the left one has --mirrorX, and the names are on the outside. A horizontal part with --mirrorX has its pins a and b exchanged. When one half is above the other half, each part of the lower half has --mirrorY. The two outputs are on one row, and the two inputs are on one row. Only the crossing wires of a cross-coupled pair can be different.
+- When two nets of a symmetrical circuit change sides, draw them with cross and not with connect. For example, the gates of a cross-coupled pair go to the opposite drains. The command draws an X on the center line, a square when one fits. First connect each drain with its own column and its port. Then give the pin of net A at the one side, the pin that it goes to at the other side, and the mirror images of these two pins for net B:
+${X_EXAMPLE}
+  The X needs room between the rows. With a distance of ${8 * GRID} units, the X of a pair with crossed gates is a square of 4 cells. For an X between the drains of one row, for example in a mixer, use ${10 * GRID} units for all rows. The X joins each column 4 cells from the row of the crossed gates, on the middle row between the devices. Put the output ports on that row.
+- When each side has two gates on one net (a latch of two inverters), use connect. First connect each output with its own column and its port, on the middle row. Then connect the gates of each side. Then draw the two crossing wires, one cell above and one cell below the middle row:
 ${CROSS_EXAMPLE}
 - Draw a current mirror, and each pair of devices with one gate net, side by side with the gates facing each other and one short wire between them. This includes the loads and the cascodes of a differential circuit: only the two input devices have their gates to the outside. A bias port for such a pair goes one cell (${GRID} units) above the middle of the wire between the gates: with the gates on y 320, add input V_{B} --at X 280 --rot 90.
 - When three or more devices have one gate net, put them on one row and connect all their gates in one command: connect M1.g M2.g M3.g. This includes the diode-connected device that makes the voltage: put it on the row of the devices that it drives, and not on a different row. The editor draws one straight wire through the devices, and moves the name of a device that is in its way. Only the first device has --mirrorX.
@@ -21150,8 +21163,9 @@ ${CROSS_EXAMPLE}
 ${TRUNK_EXAMPLE}
 - A signal that goes from one stage to the next stays on one row: the middle of the trunk of a stage has the same y as the middle of the output wire of the stage before it. Then the wire between the stages is one straight line. Put that row in your list of rows.
 - A wire between two pins has two bends at most, and a wire that joins a trunk has one at most. Only a feedback wire that goes around the circuit has more. If a wire needs more, change its points or the place of a part.
-- Put a port one cell (${GRID} units) from its pin, on the same row: the pin of an input is ${GRID} units to the left of the gate that it drives. A port on a pin that points up or down continues in that direction, with no bend: an output above a drain has --rot 270, and an output below a drain has --rot 90. A port on the wire between two stacked devices is two cells to the side of that wire. A port at the right side that is an input has --mirrorX, and a port at the left side that is an output has --mirrorX.
+- Put a port one cell (${GRID} units) from its pin, on the same row: the pin of an input is ${GRID} units to the left of the gate that it drives. A port on a pin that points up or down continues in that direction, with no bend: an output above a drain has --rot 270, and an output below a drain has --rot 90. A port on the wire between two stacked devices is two cells to the side of that wire. A port at the right side that is an input has --mirrorX, and a port at the left side that is an output has --mirrorX. A port at the end of a wire with junctions is on the row of that wire: the wire goes to it with no step.
 - Put an op-amp that controls transistors at the left of them, with its output on the row of their gates and two cells from the first gate. Do not put it farther away. Do not put it above the supply line.
+- Turn an op-amp so that the input with the feedback is on the side where the feedback wire goes. If that wire goes above the op-amp, add the op-amp with --mirrorY: im is then above ip. The feedback wire then does not cross the other input wire. Put the feedback part above or below the op-amp with at least 3 cells between the bodies.
 - A wire ends at a port. Join a load to the wire between junctions, not on the port pin. Never add a solder part: the editor draws the dots.
 - When a clock or a bias goes to devices that are far apart, do not draw long wires. Put one port with the name of the signal at one of the devices, for example at the tail transistor: add input CLK --at X Y, and then connect CLK.p M7.g --name CLK. Give each other pin a short wire with that name: stub S1.g S2.g --name CLK. The editor draws the wire and puts the name above it. Nets with the same name are connected.
 - Show the clock phase of each switch as its value, in math between $ signs: add switch_open S1 --at X Y --value $\\varphi_1$. Use $\\varphi_1$ and $\\varphi_2$ for two phases that do not overlap. Use \\varphi, and not \\phi. The drawing then shows the phase and not the name of the switch.
@@ -21343,6 +21357,7 @@ function circuitCorrectionPrompt(circuit, problems) {
 return `I cannot use your answer as it is:\n\n${problems.map((problem) => `- ${problem}`).join('\n')}\n\nCorrect this. The editor applied nothing: write the complete script again for the drawing as it was. ${ANSWER_FORMAT(circuitFingerprint(circuit), notesFingerprint(circuit.notes))}\n`;
 }
 __exports.TRUNK_EXAMPLE = TRUNK_EXAMPLE;
+__exports.X_EXAMPLE = X_EXAMPLE;
 __exports.CROSS_EXAMPLE = CROSS_EXAMPLE;
 __exports.BLOCK_DIAGRAM_EXAMPLE = BLOCK_DIAGRAM_EXAMPLE;
 __exports.SYSTEM_DIAGRAM_EXAMPLE = SYSTEM_DIAGRAM_EXAMPLE;
@@ -21375,6 +21390,7 @@ let TRANSFER_FUNCTION_ROLE, isTransferFunction; __bind(() => { ({ TRANSFER_FUNCT
 let getSymbol, symbolTypeNames; __bind(() => { ({ getSymbol, symbolTypeNames } = __require("src/core/components/index.js")); });
 let GRID, onGrid, snap, ceilGrid; __bind(() => { ({ GRID, onGrid, snap, ceilGrid } = __require("src/core/grid.js")); });
 let fmt, rectsOverlap; __bind(() => { ({ fmt, rectsOverlap } = __require("src/core/geometry.js")); });
+let drawMirroredCross; __bind(() => { ({ drawMirroredCross } = __require("src/core/cross-coupling.js")); });
 let balancedCrossCoupling, gateBodyCrossingAllowed, segThroughInterior, smartRoute; __bind(() => { ({ balancedCrossCoupling, gateBodyCrossingAllowed, segThroughInterior, smartRoute } = __require("src/core/router.js")); });
 let crossNetOverlaps; __bind(() => { ({ crossNetOverlaps } = __require("src/core/wiring.js")); });
 let unroutedPins, unroutedText; __bind(() => { ({ unroutedPins, unroutedText } = __require("src/core/unrouted-pins.js")); });
@@ -21902,7 +21918,8 @@ return [
 '  connect REF.TERM REF.TERM ... [--name N] [--explain]  (alias wire)',
 '  connect REF.TERM --at X Y [--via X,Y;X,Y...] - Draw a wire from the pin through the --via points to X Y.',
 '                                   X Y can be a pin, or a point on a wire. On a wire, the new wire joins that net.',
-'  cross A1 A2 B1 B2             - Draw two protected diagonal routes for a cross-coupled pair.',
+'  cross A1 A2 B1 B2             - Connect A1 to A2 and B1 to B2 with an X on the center line.',
+'                                   The pins B are the mirror image of the pins A: cross M1.g M2.d M2.g M1.d.',
 '  disconnect REF.TERM            - Disconnect one terminal from its net.',
 '  swap <refdes> [type]           - Change the type of a part and keep its wires. Without a type, the command lists the types.',
 '  tag [list] | tag add|rm|set NAME ... - Show or change the tags of the design. In the Atlas, #NAME finds the tags.',
@@ -22518,13 +22535,15 @@ const rotation = flags.rot ? Number(flags.rot[0]) : 0;
 if (!Number.isFinite(rotation)) throw new Error('--rot takes a multiple of 90 degrees');
 if (flags.size && type !== 'block') throw new Error(`--size is for a block, not ${type}. For a transistor, use size.`);
 const size = flags.size && blockSizeOf(flags.size);
+const quarter = Math.round(rotation / 90) % 2 !== 0;
+const [flipX, flipY] = quarter ? [flags.mirrorY, flags.mirrorX] : [flags.mirrorX, flags.mirrorY];
 const c = circuit.addComponent(type, {
 refdes,
 x,
 y,
 rotation,
-mirrorX: flags.mirrorX ? !getSymbol(type)?.defaultMirrorX : undefined,
-mirrorY: flags.mirrorY ? !getSymbol(type)?.defaultMirrorY : undefined,
+mirrorX: flipX ? !getSymbol(type)?.defaultMirrorX : undefined,
+mirrorY: flipY ? !getSymbol(type)?.defaultMirrorY : undefined,
 value: flags.value ? (type === 'block' ? blockCaption(flags.value[0]) : flags.value[0]) : undefined,
 inputs: flags.inputs ? addInputs(type, flags.inputs[0]) : undefined,
 });
@@ -22780,8 +22799,14 @@ const points = refs.map((ref) => circuit.getComponent(ref.comp).terminalWorld(re
 let paths;
 try {
 paths = balancedCrossCoupling([points[0], points[1]], [points[2], points[3]]);
+} catch {
+let nets;
+try {
+nets = drawMirroredCross(circuit, refs);
 } catch (err) {
-throw new Error(`cannot cross-couple these terminals: ${err.message}`);
+throw new Error(`cannot cross these terminals: ${err.message}`);
+}
+return result(`cross ${pos.join(' ')}: diagonal nets ${nets[0].id}, ${nets[1].id}`, { nets: nets.map((net) => net.toJSON()) }, true);
 }
 const pairNets = [
 [circuit.netOfTerminal(refs[0]), circuit.netOfTerminal(refs[1])],
@@ -25484,6 +25509,110 @@ defaultValue: '',
 __exports.vcm = vcm;
 };
 
+__modules["src/core/cross-coupling.js"] = function (__require, __exports) {
+__exports.drawMirroredCross = drawMirroredCross;
+let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
+let samePoint, segmentsIntersect; __bind(() => { ({ samePoint, segmentsIntersect } = __require("src/core/geometry.js")); });
+let segThroughInterior; __bind(() => { ({ segThroughInterior } = __require("src/core/router.js")); });
+let pointOnPath; __bind(() => { ({ pointOnPath } = __require("src/core/wiring.js")); });
+const FULL_SIZE = 4 * GRID;
+const REACH = 12;
+const segments = (path) => path.slice(1).map((p, i) => [path[i], p]);
+function mirroredFrame(circuit, refs, env) {
+const pins = refs.map((ref) => {
+const at = circuit.getComponent(ref.comp).terminalWorld(ref.term);
+return { ref, at, dir: env.pins.get(`${at.x},${at.y}`) ?? { x: 0, y: 0 } };
+});
+for (const [u, v] of [['x', 'y'], ['y', 'x']]) {
+const [a1, a2, b1, b2] = pins;
+const center = (a1.at[u] + b1.at[u]) / 2;
+const mirrored = (a, b) => a.at[v] === b.at[v] && a.at[u] + b.at[u] === 2 * center && a.dir[u] === -b.dir[u] && a.dir[v] === b.dir[v];
+if (center % GRID || !mirrored(a1, b1) || !mirrored(a2, b2)) continue;
+const frame = ({ ref, at, dir }) => ({ ref, u: at[u] - center, v: at[v], du: dir[u], dv: dir[v] });
+const [near, far] = [[a1, b1], [a2, b2]].map((pair) => pair.map(frame)).sort((p, q) => Math.abs(p[0].u) - Math.abs(q[0].u));
+if (!near[0].u || Math.sign(near[0].u) === Math.sign(far[0].u)) continue;
+return { pairs: [[near[0], far[0]], [near[1], far[1]]], world: (pu, pv) => ({ [u]: pu + center, [v]: pv }) };
+}
+return null;
+}
+function* candidates([near, far]) {
+const side = Math.sign(near.u);
+const s = Math.abs(near.u);
+const e = Math.abs(far.u);
+if (!far.dv) return;
+const inward = near.du === -side;
+if (!inward && !near.dv) return;
+const from = inward ? far.dv : near.dv;
+const widest = inward ? s - GRID : s;
+for (let w = GRID; w <= widest; w += GRID) {
+for (let i = inward ? 0 : 1; i <= REACH; i++) {
+const start = near.v + from * i * GRID;
+for (let j = 1; j <= REACH; j++) {
+const end = far.v + far.dv * j * GRID;
+const height = Math.abs(end - start);
+if (height < 2 * GRID) continue;
+const lead = inward ? [[side * w, near.v]] : [[near.u, start]];
+const path = [[near.u, near.v], ...lead, [side * w, start], [-side * w, end], [-side * e, end], [far.u, far.v]];
+const square = Math.max(height, 2 * w) / Math.min(height, 2 * w);
+yield { path, rank: [square, -Math.min(height, FULL_SIZE), i, j] };
+}
+}
+}
+}
+function drawMirroredCross(circuit, refs) {
+const env = circuit._netEnv();
+const frame = mirroredFrame(circuit, refs, env);
+if (!frame) throw new Error('the pins of the second pair must be the mirror image of the pins of the first pair, on the two sides of one center line');
+const nets = frame.pairs.map((pair) => pair.map(({ ref }) => circuit.netOfTerminal(ref)));
+const [[a1, a2], [b1, b2]] = nets;
+if ((a1 && a1 === a2) || (b1 && b1 === b2)) throw new Error('two of the pins are already connected. Disconnect the pin first, and then use cross');
+if ([a1, a2].some((net) => net && (net === b1 || net === b2))) throw new Error('the two pairs are on the same net');
+const wires = [...circuit.nets.values()].flatMap((net) => net.paths().flatMap((path) => segments(path).map((ends) => ({ net, ends }))));
+const pins = [...circuit.components.values()].flatMap((part) => part.terminalDefs.map((t) => ({ net: circuit.netOfTerminal({ comp: part.refdes, term: t.name }), ref: `${part.refdes}.${t.name}`, at: part.terminalWorld(t.name) })));
+const examine = (path, own, ownRefs) => {
+const points = path.map(([u, v]) => frame.world(u, v)).filter((p, i, all) => !i || !samePoint(p, all[i - 1]));
+const far = own[1] && wires.filter((wire) => wire.net === own[1]);
+const joins = far ? points.findIndex((p, i) => i && far.some(({ ends }) => pointOnPath(p, ends))) : -1;
+const drawn = joins > 0 ? points.slice(0, joins + 1) : points;
+const target = drawn.at(-1);
+let crossings = 0;
+let names = 0;
+for (const [p, q] of segments(drawn)) {
+if (env.rects.some((rect) => segThroughInterior(p, q, rect))) return null;
+names += env.labelRects.filter((rect) => segThroughInterior(p, q, rect)).length;
+for (const pin of pins) if (!ownRefs.includes(pin.ref) && !samePoint(pin.at, target) && pointOnPath(pin.at, [p, q])) return null;
+for (const { net, ends } of wires) {
+const touches = pointOnPath(p, ends) || pointOnPath(q, ends) || ends.some((end) => pointOnPath(end, [p, q]));
+if (own.includes(net)) {
+if (touches && !samePoint(q, target) && !samePoint(p, drawn[0])) return null;
+} else if (touches) return null;
+else if (segmentsIntersect(p, q, ...ends)) crossings++;
+}
+}
+return { drawn, crossings, names };
+};
+let best = null;
+const flip = (path) => path.map(([u, v]) => [-u, v]);
+for (const { path, rank } of candidates(frame.pairs[0])) {
+const legs = [path, flip(path)].map((one, i) => examine(one, nets[i], frame.pairs[i].map(({ ref }) => `${ref.comp}.${ref.term}`)));
+if (legs.some((leg) => !leg)) continue;
+const meets = segments(legs[0].drawn).flatMap((p) => segments(legs[1].drawn).filter((q) => segmentsIntersect(...p, ...q)));
+if (meets.length !== 1) continue;
+const order = [legs[0].crossings + legs[1].crossings, legs[0].names + legs[1].names, ...rank];
+const first = best && order.findIndex((value, i) => value !== best.order[i]);
+if (!best || (first >= 0 && order[first] < best.order[first])) best = { order, legs };
+}
+if (!best) throw new Error('there is no room for the X. Put the rows farther apart, and then use cross');
+const topology = circuit._snapshotNetTopology();
+try {
+return best.legs.map(({ drawn }, i) => circuit.wireTo(frame.pairs[i][0].ref, drawn.at(-1), drawn.slice(1, -1), { allowDiagonal: true }));
+} catch (err) {
+circuit._restoreNetTopology(topology);
+throw err;
+}
+}
+};
+
 __modules["src/core/csv-data.js"] = function (__require, __exports) {
 __exports.cellNumber = cellNumber;
 __exports.splitLine = splitLine;
@@ -27378,6 +27507,7 @@ __exports.rectUnion = rectUnion;
 __exports.rectsOverlap = rectsOverlap;
 __exports.segmentCrossesRect = segmentCrossesRect;
 __exports.distanceToSegment = distanceToSegment;
+__exports.segmentsIntersect = segmentsIntersect;
 __exports.fmt = fmt;
 __exports.pt = pt;
 function turned(t, x, y) {
@@ -27474,6 +27604,18 @@ const dx = b.x - a.x;
 const dy = b.y - a.y;
 const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
 return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+function segmentsIntersect(a, b, c, d) {
+const orient = (p, q, r) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+const onSegment = (p, q, r) => Math.min(p.x, r.x) <= q.x && q.x <= Math.max(p.x, r.x)
+&& Math.min(p.y, r.y) <= q.y && q.y <= Math.max(p.y, r.y);
+const o1 = orient(a, b, c);
+const o2 = orient(a, b, d);
+const o3 = orient(c, d, a);
+const o4 = orient(c, d, b);
+if (o1 !== o2 && o3 !== o4) return true;
+return (o1 === 0 && onSegment(a, c, b)) || (o2 === 0 && onSegment(a, d, b))
+|| (o3 === 0 && onSegment(c, a, d)) || (o4 === 0 && onSegment(c, b, d));
 }
 function fmt(n) {
 return Number.isInteger(n) ? String(n) : n.toFixed(2);
@@ -30061,13 +30203,13 @@ const align = this.textAlign();
 if (this.math) {
 const measured = this._renderedTextBounds;
 if (!measured) {
+const h = Math.min(b.h, this.textHeight());
 if (align !== 'left' && align !== 'right') {
 const w = Math.min(b.w, this.textWidth() * MATH_WIDTH_DRAWN + 2 * MATH_LABEL_PAD);
-const h = Math.min(b.h, this.textHeight());
 return { x: b.x + (b.w - w) / 2, y: b.y + (b.h - h) / 2, w, h };
 }
 const w = Math.min(b.w - LABEL_ALIGN_INSET, this.textWidth() * MATH_WIDTH_DRAWN + 2 * MATH_LABEL_PAD);
-return { x: align === 'left' ? b.x + LABEL_ALIGN_INSET : b.x + b.w - LABEL_ALIGN_INSET - w, y: b.y, w, h: b.h };
+return { x: align === 'left' ? b.x + LABEL_ALIGN_INSET : b.x + b.w - LABEL_ALIGN_INSET - w, y: b.y + (b.h - h) / 2, w, h };
 }
 const side = Math.max(MATH_LABEL_PAD, Math.min(LABEL_ALIGN_INSET, b.w - measured.w - MATH_LABEL_PAD));
 const x = align === 'left' ? b.x + side
@@ -41081,7 +41223,7 @@ __exports.segThroughInterior = segThroughInterior;
 __exports.bodyClearanceSafe = bodyClearanceSafe;
 __exports.smartRoute = smartRoute;
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
-let junctionPoints, normalizeBranches, pointKey, reduceBranches; __bind(() => { ({ junctionPoints, normalizeBranches, pointKey, reduceBranches } = __require("src/core/wiring.js")); });
+let gridSteps, junctionPoints, normalizeBranches, pointKey, reduceBranches; __bind(() => { ({ gridSteps, junctionPoints, normalizeBranches, pointKey, reduceBranches } = __require("src/core/wiring.js")); });
 let rectFromPoints, samePoint; __bind(() => { ({ rectFromPoints, samePoint } = __require("src/core/geometry.js")); });
 function snapP(p) {
 return { x: snap(p.x), y: snap(p.y) };
@@ -41155,6 +41297,9 @@ const CONFORM_SIDE = 30;
 const CONFORM_OPP = 8;
 const LABEL_EPS = 0.1;
 const ROOM_EDGE_COST = 0.5;
+const THROUGH_LABEL_COST = 2;
+const BESIDE_WIRE_COST = 0.75;
+const CELLS_PER_BEND = 2;
 class MinHeap {
 constructor() {
 this.a = [];
@@ -41227,6 +41372,13 @@ function pointOnSegment(point, a, b) {
 return point.x >= Math.min(a.x, b.x) && point.x <= Math.max(a.x, b.x) &&
 point.y >= Math.min(a.y, b.y) && point.y <= Math.max(a.y, b.y);
 }
+function besideWire(a, b, c, d) {
+const [side, along] = a.x === b.x && c.x === d.x ? ['x', 'y'] : a.y === b.y && c.y === d.y ? ['y', 'x'] : [];
+if (!side) return false;
+const apart = Math.abs(a[side] - c[side]);
+return apart > 0 && apart < 2 * STEP
+&& Math.min(a[along], b[along]) < Math.max(c[along], d[along]) && Math.max(a[along], b[along]) > Math.min(c[along], d[along]);
+}
 function gateBodyCrossingAllowed(a, b, r, env = {}) {
 const passages = env.gatePassages || [];
 if (passages.length < 2) return false;
@@ -41293,9 +41445,10 @@ else if (dx !== -bPin.x || dy !== -bPin.y) w += CONFORM_SIDE;
 let label = 0;
 for (const lr of env.labelRects || []) {
 if (segRectDist(a, b, lr) >= STEP) continue;
-label = Math.max(label, segRectDist(a, b, lr) === 0 ? 4 * LABEL_EPS : LABEL_EPS);
+label = Math.max(label, segRectDist(a, b, lr) === 0 ? THROUGH_LABEL_COST : LABEL_EPS);
 }
 w += label;
+if ((env.wires || []).some((wire) => wire.some((q, i) => i && besideWire(a, b, wire[i - 1], q)))) w += BESIDE_WIRE_COST;
 if (passesAlongside(a, b, env.roomRects)) w += ROOM_EDGE_COST;
 return w;
 }
@@ -41452,15 +41605,26 @@ previous = current;
 }
 return bends;
 }
+function pathWeight(path, env) {
+return path.slice(1).reduce((sum, p, i) => sum + gridSteps(path[i], p).reduce((part, [a, b]) => part + (edgeWeight(a, b, env) ?? Infinity), 0), 0);
+}
 function simplifyBranch(path, env) {
 if (!path || path.length < 3) return path;
-const candidate = smartRoute(path[0], path[path.length - 1], env);
+let candidate = smartRoute(path[0], path[path.length - 1], env);
 if (!candidate || candidate.length < 2) return path;
+if (bendCount(candidate) === 2 && bendCount(path) > 2) {
+const [from, to] = [path[0], path.at(-1)];
+const loops = path.slice(1, -1).flatMap(({ x, y }) => [
+[from, { x, y: from.y }, { x, y: to.y }, to],
+[from, { x: from.x, y }, { x: to.x, y }, to],
+]).map(compressElbow).filter((loop) => bendCount(loop) === 2 && hardSafe(loop, env));
+for (const loop of loops) if (pathWeight(loop, env) < pathWeight(candidate, env)) candidate = loop;
+}
 const oldLength = routeLength(path);
 const newLength = routeLength(candidate);
 const oldBends = bendCount(path);
 const newBends = bendCount(candidate);
-if (newBends < oldBends || (newBends === oldBends && newLength < oldLength)) {
+if (newBends < oldBends || (newBends === oldBends && newLength < oldLength && pathWeight(candidate, env) <= pathWeight(path, env))) {
 return candidate;
 }
 return path;
@@ -41745,10 +41909,11 @@ const e = edgeOf(at(u, k), at(u, k + step));
 if (behind !== next.has(e)) toggle(at(u, k), at(u, k + step));
 }
 }
-if (next.size > edges.size) continue;
+if (next.size > edges.size + CELLS_PER_BEND * before) continue;
 const around = neighbors(next);
-if (bends(around) >= before || !isTree(next, around)) continue;
-if (weight(next) > weight(edges)) continue;
+const fewer = before - bends(around);
+if (fewer <= 0 || next.size > edges.size + CELLS_PER_BEND * fewer || !isTree(next, around)) continue;
+if (weight(next) - next.size > weight(edges) - edges.size + 1e-9) continue;
 return next;
 }
 }
@@ -68325,7 +68490,6 @@ __exports.radialSector = radialSector;
 __exports.radialCenter = radialCenter;
 __exports.radialPick = radialPick;
 __exports.radialPages = radialPages;
-__exports.segmentsIntersect = segmentsIntersect;
 __exports.knifeCrossings = knifeCrossings;
 __exports.strokeCrossesPolyline = strokeCrossesPolyline;
 __exports.strokeCrossesRect = strokeCrossesRect;
@@ -68339,7 +68503,7 @@ __exports.wheelIntent = wheelIntent;
 __exports.lerpView = lerpView;
 __exports.pinJoinPoints = pinJoinPoints;
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
-let applyTransform; __bind(() => { ({ applyTransform } = __require("src/core/geometry.js")); });
+let applyTransform, segmentsIntersect; __bind(() => { ({ applyTransform, segmentsIntersect } = __require("src/core/geometry.js")); });
 let pointOnPath; __bind(() => { ({ pointOnPath } = __require("src/core/wiring.js")); });
 let easeOut; __bind(() => { ({ easeOut } = __require("src/web/easing.js")); });
 function isPinDragCandidate(def) {
@@ -68443,18 +68607,6 @@ return radialSector(pointer.x - press.x, pointer.y - press.y, count, deadZone, t
 function radialPages(items, max, more) {
 if (items.length <= max) return items;
 return [...items.slice(0, max - 1), more(items.slice(max - 1))];
-}
-function segmentsIntersect(a, b, c, d) {
-const orient = (p, q, r) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
-const onSegment = (p, q, r) => Math.min(p.x, r.x) <= q.x && q.x <= Math.max(p.x, r.x)
-&& Math.min(p.y, r.y) <= q.y && q.y <= Math.max(p.y, r.y);
-const o1 = orient(a, b, c);
-const o2 = orient(a, b, d);
-const o3 = orient(c, d, a);
-const o4 = orient(c, d, b);
-if (o1 !== o2 && o3 !== o4) return true;
-return (o1 === 0 && onSegment(a, c, b)) || (o2 === 0 && onSegment(a, d, b))
-|| (o3 === 0 && onSegment(c, a, d)) || (o4 === 0 && onSegment(c, b, d));
 }
 function knifeCrossings(stroke, paths) {
 const keys = new Set();

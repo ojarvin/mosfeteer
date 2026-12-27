@@ -8,7 +8,7 @@
  */
 
 import { GRID } from '../core/grid.js';
-import { applyTransform } from '../core/geometry.js';
+import { applyTransform, segmentsIntersect } from '../core/geometry.js';
 import { pointOnPath } from '../core/wiring.js';
 import { easeOut } from './easing.js';
 
@@ -154,21 +154,6 @@ export function radialPick(pointer, { center, press, radius, count, turn = 0, ti
 export function radialPages(items, max, more) {
   if (items.length <= max) return items;
   return [...items.slice(0, max - 1), more(items.slice(max - 1))];
-}
-
-/** Segment intersection including touching endpoints; collinear overlap
- * counts as a crossing. */
-export function segmentsIntersect(a, b, c, d) {
-  const orient = (p, q, r) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
-  const onSegment = (p, q, r) => Math.min(p.x, r.x) <= q.x && q.x <= Math.max(p.x, r.x)
-    && Math.min(p.y, r.y) <= q.y && q.y <= Math.max(p.y, r.y);
-  const o1 = orient(a, b, c);
-  const o2 = orient(a, b, d);
-  const o3 = orient(c, d, a);
-  const o4 = orient(c, d, b);
-  if (o1 !== o2 && o3 !== o4) return true;
-  return (o1 === 0 && onSegment(a, c, b)) || (o2 === 0 && onSegment(a, d, b))
-    || (o3 === 0 && onSegment(c, a, d)) || (o4 === 0 && onSegment(c, b, d));
 }
 
 /** Wire segments crossed by a knife stroke. `paths` is

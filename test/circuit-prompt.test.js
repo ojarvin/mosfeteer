@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
-import { BLOCK_DIAGRAM_EXAMPLE, CROSS_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, TRUNK_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
+import { BLOCK_DIAGRAM_EXAMPLE, CROSS_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, TRUNK_EXAMPLE, X_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
 import { markedBlock, textFingerprint, withoutFence } from '../src/core/ai-exchange.js';
 import { notesFingerprint } from '../src/core/notes-prompt.js';
 
@@ -26,6 +26,26 @@ test('the cross-coupled example is symmetrical, and each of its nets is one net'
   assert.deepEqual(evaluate(circuit).issues.filter((issue) => !/M\d\.s/.test(issue.message)), []);
   const dots = (ref) => circuit.netOfTerminal(ref).junctions.map(({ x, y }) => `${Math.abs(x)},${Math.abs(y - 160)}`).sort();
   assert.deepEqual(dots('VOUTN.p'), dots('VOUTP.p'));
+});
+
+test('the example with an X draws a square on the center line, and one net on each side', () => {
+  const prompt = circuitPrompt(new Circuit(), { request: 'x' });
+  assert.ok(prompt.includes(X_EXAMPLE));
+  assert.match(prompt, /cross A1 A2 B1 B2/);
+  const circuit = new Circuit();
+  run(circuit, ...X_EXAMPLE.split('\n'));
+  const pins = (ref) => circuit.netOfTerminal(ref).terminals.map(({ comp, term }) => `${comp}.${term}`).sort().join(' ');
+  assert.equal(pins('VOUTN.p'), 'M1.d M2.g R1.b VOUTN.p');
+  assert.equal(pins('VOUTP.p'), 'M1.g M2.d R2.b VOUTP.p');
+  const diagonals = [...circuit.nets.values()].flatMap((net) => net.paths().flatMap((path) => path.slice(1).map((p, i) => [path[i], p])))
+    .filter(([a, b]) => a.x !== b.x && a.y !== b.y);
+  assert.equal(diagonals.length, 2);
+  for (const [a, b] of diagonals) {
+    assert.equal(a.x + b.x, 0);
+    assert.deepEqual([Math.abs(a.x - b.x), Math.abs(a.y - b.y)], [160, 160]);
+  }
+  assert.deepEqual(circuit.openWireEnds(), []);
+  assert.deepEqual(evaluate(circuit).issues.filter((issue) => !/M\d\.s|R\d\.a/.test(issue.message)), []);
 });
 
 test('a switch shows a phase with a subscript', () => {
