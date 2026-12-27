@@ -168,9 +168,16 @@ export function facingWires(circuit, refs, { single = false } = {}) {
     const other = axis === 'x' ? 'y' : 'x';
     const near = ([i, j]) => (i === axis && j === axis) || apart(other);
     const all = [[axis, axis], [axis, other], [other, axis], [other, other]];
+    // Two paths into one block, from above and from below: one goes into its
+    // top, and the other into its bottom.
+    const joins = a.block && b.block && apart('x') && apart('y') && [...circuit.components.values()].some((part) => {
+      if (part.type !== 'block' || part === a.block || part === b.block) return false;
+      const { center } = endOf(circuit, part.refdes);
+      return center.x === a.center.x && center.y - b.center.y === b.center.y - a.center.y;
+    });
     // The right side of a block has its output: an input is there only if no
     // other side is free.
-    const rank = (pair) => 2 * !near(pair) + (pair[1] === 'x' && b.center.x < a.center.x);
+    const rank = (pair) => 2 * !near(pair) + (pair[1] === 'x' && b.center.x < a.center.x) - (joins && pair[0] === 'x' && pair[1] === 'y');
     const sides = all.sort((one, two) => rank(one) - rank(two));
     const lines = (end, along) => {
       const across = along === 'x' ? 'y' : 'x';

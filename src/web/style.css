@@ -11089,6 +11089,9 @@ html.dark[data-accent] {
 /* The drawing that the answer makes, as the script places it. */
 .ai-preview { flex: 1 1 auto; min-height: 8rem; max-height: 40vh; overflow: hidden; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--paper); }
 .ai-preview[hidden] { display: none; }
+.answer-test { width: 94vw; max-width: none; }
+.answer-test .ai-preview { height: 76vh; max-height: none; }
+.answer-test .ai-preview svg { max-height: none; }
 .ai-preview svg { display: block; width: 100%; height: 100%; max-height: calc(40vh - 2 * var(--space-4)); }
 .ai-warnings { margin: 0; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-10); max-height: 8rem; overflow-y: auto; color: var(--danger); background: var(--danger-tint); border-radius: var(--radius-sm); font-size: var(--text-sm); }
 .notes-diff {

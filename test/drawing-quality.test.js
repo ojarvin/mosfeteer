@@ -83,3 +83,10 @@ test('a bar over a name does not make its text wider', () => {
   const width = (name) => [...drawn('add nmos M1 --at 0 0', `port M1.g input ${name}`).labels.values()].find(({ text }) => text === name).inkRect().w;
   assert.equal(width('$\\overline{UP}$'), width('$UP$'));
 });
+
+test('two input wires of an op-amp that cross get the hint to turn the op-amp over, and not to swap the nets', () => {
+  const drawing = (flip) => [`add opamp A1 --at -720 0${flip}`, 'add pmos MP1 --at -240 0', 'add pmos MP2 --at 240 0', 'add resistor R1 --at 240 320', 'add pnp Q1 --at -240 640', 'add pnp Q2 --at 240 640', 'connect A1.o MP1.g MP2.g', 'connect MP1.d Q1.e A1.ip', 'connect MP2.d R1.a A1.im', 'connect R1.b Q2.e'];
+  const crossing = (flip) => hints(...drawing(flip)).filter((hint) => /cross/.test(hint));
+  assert.match(crossing('')[0], /Turn A1 over.*--mirrorY.*Keep each net on its pin/);
+  assert.deepEqual(crossing(' --mirrorY'), []);
+});

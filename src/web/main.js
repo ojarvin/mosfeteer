@@ -115,7 +115,7 @@ import { axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis
 import { acceptArrangeSuggestion, dismissArrangeSuggestion, installArrangeSuggestions, mountArrangeSuggestion, noteDrawingEdit, noteDrawingReplaced, syncArrangeSuggestion } from './arrange-suggest.js';
 import { shortNetsAtPlacedSolder, askNameForNewNetNameConflict } from './net-names.js';
 import { installRenumberUi } from './renumber-ui.js';
-import { installAiDialog } from './ai-dialog.js';
+import { installAiDialog, tryAnswer } from './ai-dialog.js';
 import { installDataPlotUi, openPlotSettings } from './data-plot-ui.js';
 import { openPictureOptions } from './picture-options.js';
 import { plotLegendStack, stackPlotLegend, takesFileTraces } from '../core/data-plot.js';
@@ -9026,6 +9026,8 @@ installWebApp();
 
 // What the command printed (its text, then its JSON), as the log shows it.
 window.__run = (line) => runLine(line);
+// An AI that controls the browser tests its answer (the prompt tells it how).
+window.__tryAnswer = tryAnswer;
 window.__load = (json) => { applyJson(typeof json === 'string' ? json : JSON.stringify(json), { document: true }); fitView(); };
 window.__circuit = () => ({
   kind: 'circuit',

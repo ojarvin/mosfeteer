@@ -295,6 +295,11 @@ a part, arranges, or tidies. The answer is a script of `runCommand` lines.
   problems of the new notes. A refused answer gets the hints too. The dialog draws the copy. **Copy problems**
   asks the same chat for the complete script again
   (`circuitCorrectionPrompt`).
+- **The self-test.** The prompt of an empty design tells an AI that controls
+  a browser to open the public page (`EDITOR_PAGE`) and to run
+  `window.__tryAnswer(text)`: the trial on a new, empty drawing. It returns
+  `{ ok, problems }` and shows the drawing for a screenshot. It never reads
+  or changes the open design: the browser can be the user's own.
 - **Apply** runs the script on the design and puts in the notes, one undo
   step; an error there puts the design back as it was.
 

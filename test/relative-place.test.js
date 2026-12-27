@@ -126,3 +126,17 @@ test('an input does not go into the output side of a block if the top is free', 
   assert.ok(q);
   assert.equal(circuit.netOfTerminal(circuit.resolveTerm('Q.right')), null);
 });
+
+test('two paths into one block between them go into its top and its bottom, in each order', () => {
+  const parts = ['add block A --at 0 0', 'add block B --below A --gap 10', 'add block C --right-of A --row A,B'];
+  for (const order of [['connect A C', 'connect B C'], ['connect B C', 'connect A C']]) {
+    const circuit = drawn(...parts, ...order);
+    const pins = [...circuit.nets.values()].flatMap((net) => net.terminals.filter(({ comp }) => comp === 'C').map(({ term }) => circuit.getComponent('C').terminalWorld(term)));
+    const { x, y } = circuit.getComponent('C').transform;
+    assert.ok(pins.every((pin) => pin.x === x));
+    assert.deepEqual(pins.map((pin) => pin.y - y).sort((a, b) => a - b), [-80, 80]);
+  }
+  // One source of two paths goes into the left side of each.
+  const split = drawn('add block A --at 0 0', 'add block B --below A --gap 10', 'add block S --left-of A --row A,B --gap 6', 'connect S A');
+  assert.equal(split.netOfTerminal(split.resolveTerm('A.left')).terminals.length, 2);
+});

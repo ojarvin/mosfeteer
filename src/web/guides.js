@@ -481,6 +481,15 @@ export const GUIDES = Object.freeze([
         ],
       },
       {
+        title: 'An AI with a browser',
+        items: [
+          'Some AI tools can control a web browser. For a new drawing, the prompt tells such an AI to test its script on the public page of the editor.',
+          'The page tests the script on an empty drawing. It does not change or save a design.',
+          'The AI gets the list of problems and sees the drawing. It then corrects the script before it answers.',
+          'A chat without a browser ignores this part of the prompt.',
+        ],
+      },
+      {
         title: 'What the editor checks',
         items: [
           'The answer must have its first and last mark lines. Without them the answer is not complete, and the editor does not apply it.',

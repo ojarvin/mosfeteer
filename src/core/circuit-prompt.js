@@ -465,6 +465,21 @@ function kindsOf(request, circuit) {
 
 /** The form of the answer, for a drawing with fingerprint `id` and notes
  *  with fingerprint `notesId`, or null for an answer without notes. */
+/** The public page of the editor, where an AI with a browser tests its script. */
+export const EDITOR_PAGE = 'https://ojarvin.github.io/mosfeteer/';
+
+/** A hint on the looks of a drawing never changes the circuit. */
+const KEEP_CONNECTIONS = 'To make the drawing easier to read, change the places of the parts, and not the connections. Change a connection only if the circuit is wrong.';
+
+/** For an AI that controls a browser. The page tests on an empty drawing, so
+ *  this is only in the prompt of an empty design. */
+const SELF_TEST = `Do this only if you have a tool that controls a web browser and runs JavaScript in a page. If you do not have it, ignore this section, and do not write that you tested the script.
+
+1. Open ${EDITOR_PAGE}
+2. Run window.__tryAnswer(text) in the page. The text is your complete answer. The page tests it on an empty drawing and changes no design. It returns { ok, problems } and shows the drawing.
+3. Take a screenshot. Look for wires that are not clear and parts that are too near. Then follow each signal from its source: each part must get all the signals that it needs. The page cannot find a connection that you left out.
+4. Correct the script and test it again, 4 times at most. ${KEEP_CONNECTIONS} Then answer with the last script.`;
+
 const ANSWER_FORMAT = (id, notesId) => `Answer with one code block. Use a fence of four backticks. The block has the script between the mark "%%% COMMANDS ${id}" and the mark "${END_MARK}". Write one command on each line. A line that starts with # is a comment. Do not join commands with ";".${notesId ? ` If the notes change too, add the complete new notes after the script, between the mark "%%% NOTES ${notesId}" and the mark "${END_MARK}". If the notes do not change, leave the notes out.` : ''}
 
 ${FENCE}
@@ -526,6 +541,7 @@ export function circuitPrompt(circuit, { name = 'Design', request = '' } = {}) {
     ] : []),
     '## Command reference',
     `${FENCE}\n${commandLines(String(request), kinds).join('\n')}\n${FENCE}`,
+    ...(empty ? ['## Test the script in a browser', SELF_TEST] : []),
     '## Your answer',
     ANSWER_FORMAT(circuitFingerprint(circuit), withNotes ? notesFingerprint(notes) : null),
   ].join('\n\n')}\n`;
@@ -616,5 +632,5 @@ export function trialCircuitAnswer(circuit, read, { io = {}, designs = null } = 
 
 /** A message for the same chat that asks for a corrected answer. */
 export function circuitCorrectionPrompt(circuit, problems) {
-  return `I cannot use your answer as it is:\n\n${problems.map((problem) => `- ${problem}`).join('\n')}\n\nCorrect this. The editor applied nothing: write the complete script again for the drawing as it was. ${ANSWER_FORMAT(circuitFingerprint(circuit), notesFingerprint(circuit.notes))}\n`;
+  return `I cannot use your answer as it is:\n\n${problems.map((problem) => `- ${problem}`).join('\n')}\n\nCorrect this. ${KEEP_CONNECTIONS} The editor applied nothing: write the complete script again for the drawing as it was. ${ANSWER_FORMAT(circuitFingerprint(circuit), notesFingerprint(circuit.notes))}\n`;
 }

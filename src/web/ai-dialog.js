@@ -10,6 +10,7 @@
  */
 
 import { circuitCorrectionPrompt, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../core/circuit-prompt.js';
+import { Circuit } from '../core/model.js';
 import { clearNewLabels } from '../core/tidy.js';
 import { runCommand } from '../core/commands.js';
 import { checkNotes, notesCheckCount } from '../core/notes-check.js';
@@ -116,6 +117,35 @@ const TASKS = {
     correction: (problems) => circuitCorrectionPrompt(editor.circuit, problems),
   },
 };
+
+/**
+ * Test the answer `text` of an AI that controls this browser
+ * (`window.__tryAnswer`): the script runs on a new, empty drawing, and the
+ * open design does not change. The result is shown above the page, for a
+ * screenshot, until it closes or the next test starts.
+ * Returns `{ ok, problems }`; `ok` is true if the editor can apply the script.
+ */
+export function tryAnswer(text) {
+  document.getElementById('answer-test')?.remove();
+  const read = readCircuitAnswer(String(text));
+  if (!read.ok) return { ok: false, problems: [read.error] };
+  const trial = trialCircuitAnswer(new Circuit(), read);
+  const problems = trial.error ? [trial.error, ...trial.problems] : trial.problems;
+  const picture = el('div', { class: 'ai-preview', role: 'img', 'aria-label': 'The drawing of the tested answer' });
+  picture.innerHTML = svgString(trial.circuit, { background: false, themeInk: true, emptyHint: false });
+  const close = el('button', { type: 'button', text: 'Close' });
+  const dialog = el('dialog', { id: 'answer-test', class: 'confirm-dialog answer-test', 'aria-label': 'Test of an AI answer' }, [
+    picture,
+    el('p', { class: 'field-hint', text: problems.length ? `${problems.length} problem${problems.length === 1 ? '' : 's'}. The open design did not change.` : 'No problems. The open design did not change.' }),
+    el('div', { class: 'dialog-actions' }, [close]),
+  ]);
+  close.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('keydown', (ev) => ev.stopPropagation());
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  return { ok: trial.ok, problems };
+}
 
 /**
  * Open the dialog on task `task` (AI_TASKS), else on the task of the last

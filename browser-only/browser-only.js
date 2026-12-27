@@ -21584,6 +21584,14 @@ const found = Object.keys(KINDS).filter((kind) => KINDS[kind].test(request) || t
 if (found.includes('circuit') && found.includes('blocks') && !BLOCK_WORDS.test(request) && !types.some((type) => KIND_TYPES.blocks.test(type))) found.pop();
 return new Set(found.length ? found : Object.keys(KINDS));
 }
+const EDITOR_PAGE = 'https://ojarvin.github.io/mosfeteer/';
+const KEEP_CONNECTIONS = 'To make the drawing easier to read, change the places of the parts, and not the connections. Change a connection only if the circuit is wrong.';
+const SELF_TEST = `Do this only if you have a tool that controls a web browser and runs JavaScript in a page. If you do not have it, ignore this section, and do not write that you tested the script.
+
+1. Open ${EDITOR_PAGE}
+2. Run window.__tryAnswer(text) in the page. The text is your complete answer. The page tests it on an empty drawing and changes no design. It returns { ok, problems } and shows the drawing.
+3. Take a screenshot. Look for wires that are not clear and parts that are too near. Then follow each signal from its source: each part must get all the signals that it needs. The page cannot find a connection that you left out.
+4. Correct the script and test it again, 4 times at most. ${KEEP_CONNECTIONS} Then answer with the last script.`;
 const ANSWER_FORMAT = (id, notesId) => `Answer with one code block. Use a fence of four backticks. The block has the script between the mark "%%% COMMANDS ${id}" and the mark "${END_MARK}". Write one command on each line. A line that starts with # is a comment. Do not join commands with ";".${notesId ? ` If the notes change too, add the complete new notes after the script, between the mark "%%% NOTES ${notesId}" and the mark "${END_MARK}". If the notes do not change, leave the notes out.` : ''}
 
 ${FENCE}
@@ -21638,6 +21646,7 @@ notes ? `${FENCE}\n${notes}\n${FENCE}` : 'The notes are empty.',
 ] : []),
 '## Command reference',
 `${FENCE}\n${commandLines(String(request), kinds).join('\n')}\n${FENCE}`,
+...(empty ? ['## Test the script in a browser', SELF_TEST] : []),
 '## Your answer',
 ANSWER_FORMAT(circuitFingerprint(circuit), withNotes ? notesFingerprint(notes) : null),
 ].join('\n\n')}\n`;
@@ -21702,7 +21711,7 @@ if (!changed) return { ok: false, circuit: trial, changed, error: 'The answer do
 return { ok: true, circuit: trial, changed, error: null, problems };
 }
 function circuitCorrectionPrompt(circuit, problems) {
-return `I cannot use your answer as it is:\n\n${problems.map((problem) => `- ${problem}`).join('\n')}\n\nCorrect this. The editor applied nothing: write the complete script again for the drawing as it was. ${ANSWER_FORMAT(circuitFingerprint(circuit), notesFingerprint(circuit.notes))}\n`;
+return `I cannot use your answer as it is:\n\n${problems.map((problem) => `- ${problem}`).join('\n')}\n\nCorrect this. ${KEEP_CONNECTIONS} The editor applied nothing: write the complete script again for the drawing as it was. ${ANSWER_FORMAT(circuitFingerprint(circuit), notesFingerprint(circuit.notes))}\n`;
 }
 __exports.TRANSISTOR_EXAMPLE = TRANSISTOR_EXAMPLE;
 __exports.OPAMP_EXAMPLE = OPAMP_EXAMPLE;
@@ -21712,6 +21721,7 @@ __exports.LOGIC_EXAMPLE = LOGIC_EXAMPLE;
 __exports.BLOCK_DIAGRAM_EXAMPLE = BLOCK_DIAGRAM_EXAMPLE;
 __exports.TWO_PATHS_EXAMPLE = TWO_PATHS_EXAMPLE;
 __exports.SYSTEM_DIAGRAM_EXAMPLE = SYSTEM_DIAGRAM_EXAMPLE;
+__exports.EDITOR_PAGE = EDITOR_PAGE;
 };
 
 __modules["src/core/commands.js"] = function (__require, __exports) {
@@ -27634,6 +27644,8 @@ const drives = (from, to) => parts(from, 'd').some((comp) => parts(to, 'g').incl
 return drives(a, b) && drives(b, a);
 }
 const isLogicBus = (circuit, net) => net.terminals.filter(({ comp }) => /_gate$|^(?:inverter|buffer|mux)/.test(circuit.getComponent(comp).type)).length > 1;
+const ampBetween = (a, b) => a.terminals.find(({ comp, term }) => /^i[pm]$/.test(term)
+&& b.terminals.some((pin) => pin.comp === comp && pin.term !== term && /^i[pm]$/.test(pin.term)))?.comp;
 function repeatedCrossings(circuit, wires) {
 const found = [];
 for (let i = 0; i < wires.length; i += 1) for (let j = i + 1; j < wires.length; j += 1) {
@@ -27642,7 +27654,8 @@ if (count < 2) continue;
 const [a, b] = [wires[i].net, wires[j].net];
 if (isLogicBus(circuit, a) && isLogicBus(circuit, b)) continue;
 if (count === 2 && crossCoupled(a, b)) continue;
-found.push({ key: `cross ${a.id} ${b.id}`, count, message: `The nets ${nameOf(a)} and ${nameOf(b)} cross ${count} times. Change the order of the parts so that they cross one time or not at all.` });
+const amp = ampBetween(a, b);
+found.push({ key: `cross ${a.id} ${b.id}`, count, message: `The nets ${nameOf(a)} and ${nameOf(b)} cross ${count} times. ${amp ? `Turn ${amp} over so that its + and - inputs change places: add --mirrorY to its add command, or remove it. Keep each net on its pin, because a swap changes the circuit.` : 'Change the order of the parts so that they cross one time or not at all.'}` });
 }
 return found;
 }
@@ -39819,7 +39832,12 @@ const axis = apart('x') ? 'x' : 'y';
 const other = axis === 'x' ? 'y' : 'x';
 const near = ([i, j]) => (i === axis && j === axis) || apart(other);
 const all = [[axis, axis], [axis, other], [other, axis], [other, other]];
-const rank = (pair) => 2 * !near(pair) + (pair[1] === 'x' && b.center.x < a.center.x);
+const joins = a.block && b.block && apart('x') && apart('y') && [...circuit.components.values()].some((part) => {
+if (part.type !== 'block' || part === a.block || part === b.block) return false;
+const { center } = endOf(circuit, part.refdes);
+return center.x === a.center.x && center.y - b.center.y === b.center.y - a.center.y;
+});
+const rank = (pair) => 2 * !near(pair) + (pair[1] === 'x' && b.center.x < a.center.x) - (joins && pair[0] === 'x' && pair[1] === 'y');
 const sides = all.sort((one, two) => rank(one) - rank(two));
 const lines = (end, along) => {
 const across = along === 'x' ? 'y' : 'x';
@@ -49199,9 +49217,11 @@ applyAccent(currentAccent());
 };
 
 __modules["src/web/ai-dialog.js"] = function (__require, __exports) {
+__exports.tryAnswer = tryAnswer;
 __exports.openAiDialog = openAiDialog;
 __exports.installAiDialog = installAiDialog;
 let circuitCorrectionPrompt, circuitPrompt, readCircuitAnswer, trialCircuitAnswer; __bind(() => { ({ circuitCorrectionPrompt, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } = __require("src/core/circuit-prompt.js")); });
+let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
 let clearNewLabels; __bind(() => { ({ clearNewLabels } = __require("src/core/tidy.js")); });
 let runCommand; __bind(() => { ({ runCommand } = __require("src/core/commands.js")); });
 let checkNotes, notesCheckCount; __bind(() => { ({ checkNotes, notesCheckCount } = __require("src/core/notes-check.js")); });
@@ -49282,6 +49302,27 @@ prompt: (request) => circuitPrompt(editor.circuit, { name: editor.currentCircuit
 correction: (problems) => circuitCorrectionPrompt(editor.circuit, problems),
 },
 };
+function tryAnswer(text) {
+document.getElementById('answer-test')?.remove();
+const read = readCircuitAnswer(String(text));
+if (!read.ok) return { ok: false, problems: [read.error] };
+const trial = trialCircuitAnswer(new Circuit(), read);
+const problems = trial.error ? [trial.error, ...trial.problems] : trial.problems;
+const picture = el('div', { class: 'ai-preview', role: 'img', 'aria-label': 'The drawing of the tested answer' });
+picture.innerHTML = svgString(trial.circuit, { background: false, themeInk: true, emptyHint: false });
+const close = el('button', { type: 'button', text: 'Close' });
+const dialog = el('dialog', { id: 'answer-test', class: 'confirm-dialog answer-test', 'aria-label': 'Test of an AI answer' }, [
+picture,
+el('p', { class: 'field-hint', text: problems.length ? `${problems.length} problem${problems.length === 1 ? '' : 's'}. The open design did not change.` : 'No problems. The open design did not change.' }),
+el('div', { class: 'dialog-actions' }, [close]),
+]);
+close.addEventListener('click', () => dialog.close());
+dialog.addEventListener('keydown', (ev) => ev.stopPropagation());
+dialog.addEventListener('close', () => dialog.remove(), { once: true });
+document.body.append(dialog);
+dialog.showModal();
+return { ok: trial.ok, problems };
+}
 function openAiDialog({ task = lastTask } = {}) {
 document.getElementById('ai-dialog')?.remove();
 let current = AI_TASKS.includes(task) ? task : 'drawing';
@@ -70966,6 +71007,15 @@ items: [
 ],
 },
 {
+title: 'An AI with a browser',
+items: [
+'Some AI tools can control a web browser. For a new drawing, the prompt tells such an AI to test its script on the public page of the editor.',
+'The page tests the script on an empty drawing. It does not change or save a design.',
+'The AI gets the list of problems and sees the drawing. It then corrects the script before it answers.',
+'A chat without a browser ignores this part of the prompt.',
+],
+},
+{
 title: 'What the editor checks',
 items: [
 'The answer must have its first and last mark lines. Without them the answer is not complete, and the editor does not apply it.',
@@ -75622,7 +75672,7 @@ let axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis, ren
 let acceptArrangeSuggestion, dismissArrangeSuggestion, installArrangeSuggestions, mountArrangeSuggestion, noteDrawingEdit, noteDrawingReplaced, syncArrangeSuggestion; __bind(() => { ({ acceptArrangeSuggestion, dismissArrangeSuggestion, installArrangeSuggestions, mountArrangeSuggestion, noteDrawingEdit, noteDrawingReplaced, syncArrangeSuggestion } = __require("src/web/arrange-suggest.js")); });
 let shortNetsAtPlacedSolder, askNameForNewNetNameConflict; __bind(() => { ({ shortNetsAtPlacedSolder, askNameForNewNetNameConflict } = __require("src/web/net-names.js")); });
 let installRenumberUi; __bind(() => { ({ installRenumberUi } = __require("src/web/renumber-ui.js")); });
-let installAiDialog; __bind(() => { ({ installAiDialog } = __require("src/web/ai-dialog.js")); });
+let installAiDialog, tryAnswer; __bind(() => { ({ installAiDialog, tryAnswer } = __require("src/web/ai-dialog.js")); });
 let installDataPlotUi, openPlotSettings; __bind(() => { ({ installDataPlotUi, openPlotSettings } = __require("src/web/data-plot-ui.js")); });
 let openPictureOptions; __bind(() => { ({ openPictureOptions } = __require("src/web/picture-options.js")); });
 let plotLegendStack, stackPlotLegend, takesFileTraces; __bind(() => { ({ plotLegendStack, stackPlotLegend, takesFileTraces } = __require("src/core/data-plot.js")); });
@@ -82798,6 +82848,7 @@ installMarkupShortcuts();
 installMarkupBar();
 installWebApp();
 window.__run = (line) => runLine(line);
+window.__tryAnswer = tryAnswer;
 window.__load = (json) => { applyJson(typeof json === 'string' ? json : JSON.stringify(json), { document: true }); fitView(); };
 window.__circuit = () => ({
 kind: 'circuit',

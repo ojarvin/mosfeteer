@@ -316,8 +316,8 @@ test('the prompt has only the commands that draw, and the commands of a subject 
   assert.ok(heads('Add beats for the two phases.').includes('beat'));
   assert.ok(heads('Make a full adder from its truth table.').includes('synthesize'));
   // The prompt of an empty design stays short: the user pays for each token.
-  assert.ok(circuitPrompt(new Circuit(), { request: 'Draw an OTA.' }).length < 25000);
-  for (const request of ['Draw a 3-bit counter.', 'Draw a full adder.', 'Draw a block diagram of a receiver.']) assert.ok(circuitPrompt(new Circuit(), { request }).length < 20200, request);
+  assert.ok(circuitPrompt(new Circuit(), { request: 'Draw an OTA.' }).length < 25500);
+  for (const request of ['Draw a 3-bit counter.', 'Draw a full adder.', 'Draw a block diagram of a receiver.']) assert.ok(circuitPrompt(new Circuit(), { request }).length < 21600, request);
 });
 
 test('the prompt has the rules of the kinds of drawing that the request or the drawing has, and all of them if none is named', () => {
@@ -405,4 +405,18 @@ test('the example of two paths draws clean, with the shared blocks halfway betwe
   const y = (ref) => circuit.getComponent(ref).transform.y;
   for (const ref of ['S1', 'D1']) assert.equal(y(ref) * 2, y('A1') + y('B1'));
   assert.equal(y('C1') + y('C2'), y('A1') + y('B1'));
+});
+
+test('the prompt of an empty design tells an AI with a browser how to test the script, with the mark that the page expects', () => {
+  const prompt = circuitPrompt(new Circuit(), { request: 'Draw an OTA.' });
+  assert.match(prompt, /## Test the script in a browser/);
+  assert.ok(prompt.includes('window.__tryAnswer('));
+  assert.ok(prompt.includes(`%%% COMMANDS ${circuitFingerprint(new Circuit())}`));
+  const circuit = new Circuit();
+  run(circuit, 'add nmos M1 --at 0 0');
+  assert.doesNotMatch(circuitPrompt(circuit, { request: 'Add a load.' }), /__tryAnswer/);
+});
+
+test('the message with the problems tells the AI not to change the circuit for the looks of the drawing', () => {
+  assert.match(circuitCorrectionPrompt(new Circuit(), ['The nets A and B cross 2 times.']), /change the places of the parts, and not the connections/);
 });

@@ -122,4 +122,21 @@ describe('Copy for AI', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`document.querySelector('#ai-task [aria-pressed=true]').dataset.task`), 'notes');
     await h.evaluate(`document.getElementById('ai-dialog').close()`);
   });
+
+  test('an AI in the browser tests its answer on an empty drawing: it gets the problems and a picture, and the open design does not change', async () => {
+    const answer = (...lines) => ['````', '%%% COMMANDS adc73fe2', ...lines, '%%% END', '````'].join('\n');
+    const run = (text) => h.evaluate(`JSON.stringify(window.__tryAnswer(${JSON.stringify(text)}))`).then(JSON.parse);
+    const design = () => h.evaluate(`JSON.stringify(window.__circuit())`);
+    const before = await design();
+    assert.deepEqual(await run(answer('add block A --at 0 0', 'add block B --right-of A', 'connect A B')), { ok: true, problems: [] });
+    const box = await h.evaluate(`(() => { const r = document.querySelector('#answer-test[open] svg').getBoundingClientRect(); return [r.width, r.height, innerWidth, innerHeight]; })()`);
+    assert.ok(box[0] > box[2] / 2 && box[1] > box[3] / 2, String(box));
+    const refused = await run(answer('add block A --at 0 0', 'connect A.right Z.a'));
+    assert.equal(refused.ok, false);
+    assert.match(refused.problems[0], /Line 2 "connect A\.right Z\.a"/);
+    assert.equal(await h.evaluate(`document.querySelectorAll('#answer-test').length`), 1);
+    assert.deepEqual(await run('text without a script'), { ok: false, problems: ['The answer has no line "%%% COMMANDS". Copy the complete code block from the chat.'] });
+    assert.equal(await h.evaluate(`!!document.getElementById('answer-test')`), false);
+    assert.equal(await design(), before);
+  });
 });

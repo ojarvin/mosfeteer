@@ -652,7 +652,9 @@ changes nothing on disk (`drawingText`, `windowsChanged` in
 `src/web/document-session.js`).
 
 The browser exposes `window.__circuit()`, `window.__run(command)` (it returns what the command printed, as the log shows it), and
-`window.__load(state)` for isolated verification. Headless browser tests must
+`window.__load(state)` for isolated verification, and `window.__tryAnswer(text)`
+(`tryAnswer`, `src/web/ai-dialog.js`) for an AI that tests its Copy for AI answer: it
+runs the script on a new drawing, never on the open design. Headless browser tests must
 use one persistent CDP connection, temporary ports/directories, real mouse
 events for double-click (`clickCount: 2`), and only terminate processes they
 started. Never use a broad `pkill`.

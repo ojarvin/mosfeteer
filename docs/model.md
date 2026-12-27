@@ -20,7 +20,8 @@ encode them exactly.
   middle of two. It sets the place one time: the part does not follow later.
   `connect` takes the name of a block for its pin that makes the wire straight
   (`facingWires`): a source with inputs on two
-  sides of it gets a wire on each side.
+  sides of it gets a wire on each side, and two paths into one block that is
+  halfway between them go into its top and its bottom.
 - The CLI must omit mirror flags unless the user explicitly supplied them, so
   symbol defaults (notably PMOS source-up and outward-facing output ports)
   remain effective.

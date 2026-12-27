@@ -155,6 +155,10 @@ function crossCoupled(a, b) {
  *  products cross each other at each gate. */
 const isLogicBus = (circuit, net) => net.terminals.filter(({ comp }) => /_gate$|^(?:inverter|buffer|mux)/.test(circuit.getComponent(comp).type)).length > 1;
 
+/** The op-amp or the comparator that has one net on each of its two inputs. */
+const ampBetween = (a, b) => a.terminals.find(({ comp, term }) => /^i[pm]$/.test(term)
+  && b.terminals.some((pin) => pin.comp === comp && pin.term !== term && /^i[pm]$/.test(pin.term)))?.comp;
+
 function repeatedCrossings(circuit, wires) {
   const found = [];
   for (let i = 0; i < wires.length; i += 1) for (let j = i + 1; j < wires.length; j += 1) {
@@ -163,7 +167,8 @@ function repeatedCrossings(circuit, wires) {
     const [a, b] = [wires[i].net, wires[j].net];
     if (isLogicBus(circuit, a) && isLogicBus(circuit, b)) continue;
     if (count === 2 && crossCoupled(a, b)) continue;
-    found.push({ key: `cross ${a.id} ${b.id}`, count, message: `The nets ${nameOf(a)} and ${nameOf(b)} cross ${count} times. Change the order of the parts so that they cross one time or not at all.` });
+    const amp = ampBetween(a, b);
+    found.push({ key: `cross ${a.id} ${b.id}`, count, message: `The nets ${nameOf(a)} and ${nameOf(b)} cross ${count} times. ${amp ? `Turn ${amp} over so that its + and - inputs change places: add --mirrorY to its add command, or remove it. Keep each net on its pin, because a swap changes the circuit.` : 'Change the order of the parts so that they cross one time or not at all.'}` });
   }
   return found;
 }
