@@ -34,6 +34,7 @@ import { joinLineAnnotations } from './line-join.js';
 import { addBeat, beatTitle, frameAt, mergeBeats, moveBeat, phaseBeats, removeBeat, renameBeat, resolveBeat, setFrameFrom, setPresenceFrom, setSwitchFrom } from './beats.js';
 import { selectionSubset } from './selection-drawing.js';
 import { addTimingDiagram, existingTimingDiagram, renameTimingSignal, timingBeatBands, timingPhaseNamed, timingPhases, timingStates } from './timing-diagram.js';
+import { connectPins, drawPastGateNames } from './gate-bus-labels.js';
 import { addTerminalStubs } from './stubs.js';
 import { SYNTHESIS_GATES, SYNTHESIS_STYLES, drawSynthesis, gateSummary, signalNames, synthesizeLogic } from './analysis/logic-synthesis.js';
 import { addBoxAround } from './wrap-box.js';
@@ -547,6 +548,7 @@ export function commandHelp() {
     '  help | version',
     '  clear                          - Start an empty circuit.',
     '  add <type> [refdes] [--at X Y] [--rot D] [--mirrorX] [--mirrorY] [--value V] [--inputs N] [--size W H]',
+    '                                  --mirrorX swaps left and right, and --mirrorY swaps top and bottom, from how the part is drawn without them.',
     `                                  --size is for a block: each side is a multiple of ${2 * GRID} units. In the --value of a block, \\n starts a new line.`,
     '                                  types: ' + symbolTypeNames.join(' '),
     `  move <refdes> <X> <Y>          - Move a part. The position snaps to the ${GRID}-unit grid.`,
@@ -627,6 +629,7 @@ export function commandHelp() {
     '  box ID... [--text TEXT] [--shape circle] - Draw a dashed box one cell around parts, nets, and labels. --shape circle draws a circle.',
     '  stubs <refdes> ...             - Add a wire stub with a label (net1, net2, ...) to each terminal that is not connected.',
     '                                   The command skips a stub that makes a short circuit.',
+    '  stub REF.TERM ... [--name NAME] - Add a wire stub with the label NAME to each of these terminals.',
     '  find TEXT [--case] [--regex]   - List the labels, block captions, and net names that contain TEXT.',
     '                                   Without markup, TEXT also finds text with markup (M1 finds M_{1}). --regex matches the text as written.',
     '  replace FIND WITH [--case] [--regex] - Replace FIND in all of these texts, with the correct rename for each item.',
@@ -1266,10 +1269,10 @@ function dispatch(circuit, cmd, pos, flags, io) {
       x,
       y,
       rotation,
-      // Omit the mirror flags when not given so the symbol's own defaults apply
-      // (for example output ports default to mirrorX, pmos to mirrorY).
-      mirrorX: flags.mirrorX ? true : undefined,
-      mirrorY: flags.mirrorY ? true : undefined,
+      // Without a flag, the symbol's own default applies (an output port has
+      // mirrorX, a pmos has mirrorY). A flag mirrors the part from there.
+      mirrorX: flags.mirrorX ? !getSymbol(type)?.defaultMirrorX : undefined,
+      mirrorY: flags.mirrorY ? !getSymbol(type)?.defaultMirrorY : undefined,
       value: flags.value ? (type === 'block' ? blockCaption(flags.value[0]) : flags.value[0]) : undefined,
       inputs: flags.inputs ? addInputs(type, flags.inputs[0]) : undefined,
     });
@@ -1521,7 +1524,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) throw new Error(usage);
     const end = pinAt(circuit, { x: snap(at.x), y: snap(at.y) });
     const direct = wireDirection(circuit, pos[0], end);
-    const net = circuit.wireTo(pos[0], at, via);
+    const net = drawPastGateNames(circuit, [circuit.resolveTerm(pos[0])], () => circuit.wireTo(pos[0], at, via));
     if (!net) throw new Error(`cannot draw a wire from ${pos[0]} to (${snap(at.x)},${snap(at.y)}): nothing to join there, or no legal route`);
     direct();
     if (flags.name && flags.name[0]) circuit.renameNet(net, flags.name[0]);
@@ -1532,7 +1535,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     if (pos.length < 2) throw new Error('usage: connect REF.TERM REF.TERM [...] | connect REF.TERM --at X Y [--via X,Y;...]');
     const explanation = flags.explain ? routeExplanation(circuit, pos.slice(0, 2)) : null;
     const directions = pos.slice(1).map((ref) => wireDirection(circuit, pos[0], ref));
-    const net = circuit.connect(...pos);
+    const net = connectPins(circuit, pos.map((ref) => circuit.resolveTerm(ref)));
     for (const direct of directions) direct();
     if (flags.name && flags.name[0]) circuit.renameNet(net, flags.name[0]);
     const terms = net.terminals.map((t) => termInfo(circuit, t.comp, t.term));
@@ -1740,8 +1743,17 @@ function dispatch(circuit, cmd, pos, flags, io) {
     return result(`${marker.refdes} (${type}) on ${ref.comp}.${ref.term}`, { refdes: marker.refdes }, true);
   }
   if (cmd === 'stubs' || cmd === 'stub') {
-    if (!pos.length) throw new Error('usage: stubs <refdes> ...');
-    const { stubs, skipped } = addTerminalStubs(circuit, pos);
+    const usage = 'usage: stubs <refdes> ... | stub REF.TERM ... --name NAME';
+    if (!pos.length) throw new Error(usage);
+    const name = flags.name?.[0];
+    if (flags.name && !name) throw new Error(usage);
+    const pins = pos.filter((ref) => ref.includes('.')).map((ref) => circuit.resolveTerm(ref));
+    if (pins.length ? pins.length < pos.length : name) throw new Error(usage);
+    const terms = pins.map(({ comp, term }) => `${comp}.${term}`);
+    const wired = terms.find((ref) => circuit.netOfTerminal(ref));
+    if (wired) throw new Error(`${wired} is already on a net`);
+    const { stubs, skipped } = addTerminalStubs(circuit, pins.length ? [...new Set(pins.map(({ comp }) => comp))] : pos,
+      pins.length ? { terms, names: name ? Object.fromEntries(terms.map((ref) => [ref, name])) : null } : {});
     const added = stubs.map((stub) => `${stub.ref} ${stub.name}`).join(', ');
     const message = `${stubs.length} stub${stubs.length === 1 ? '' : 's'}${added ? `: ${added}` : ''}${skipped.length ? `; skipped (short circuit) ${skipped.join(', ')}` : ''}`;
     return result(message, { stubs, skipped }, stubs.length > 0);

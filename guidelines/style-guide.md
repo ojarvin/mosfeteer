@@ -148,8 +148,8 @@ topology plan, not as a sequence of local additions:
   (160 units) is a useful starting gap for MOS rows when labels and vertical
   branches must pass between them.
 - Use shared columns for stacked devices: align the upper source with the lower
-  drain, and keep the stack pitch equal to the device height so the shared node
-  is a clean boundary connection.
+  drain, with a straight wire of two cells between them, or more where a wire
+  taps the shared node (§4.4).
 - Put differential pairs and matched loads on wide, symmetric pitches. Choose
   the polarity-aware orientation that keeps both input terminals readable from
   the input side; reserve an open centerline for tail/current circuitry and
@@ -254,8 +254,8 @@ wire has two bends, one at its tap's x and one at its sum's x.
 Command shape: `add <type> [refdes] [--at X Y] [--rot D] [--mirrorX] [--mirrorY] [--value V]`
 
 `--mirrorX` / `--mirrorY` are **optional**: when omitted, the symbol's own
-defaults apply (PMOS source-up, output ports mirrored outward). Only pass a
-mirror flag to override that default.
+defaults apply (PMOS source-up, output ports facing right). A flag mirrors the
+part from there: `add output --mirrorX` faces left.
 
 | type | terminals | bbox (local units) |
 |------|-----------|--------------------|
@@ -371,26 +371,33 @@ overlap.
 - If several devices carry the **same gate bias**, align them vertically
   (same `y`) and draw **one horizontal wire across the row** connecting all
   their gates.
-- Keep that bus clear of bodies: run it on the row's bbox **edge** and
-  drop a short tap at each gate column — taps that run along a gate
-  column touch only bbox *edges*, which `eval` does not count as crossings.
-- Sanctioned exception: a shared gate bus may pass *through* a MOS body's
+- With three or more gates, connect them in one command (`connect M1.g M2.g
+  M3.g`). The bus runs **straight through** the devices between its ends, and
+  the name of each device it passes moves one cell off the gate row, to the
+  side of the source. Do not loop the bus around a device.
+- Connect a diode-connected device's drain in the same command. Its wire then
+  has the one standard shape: a cell out from the drain, across, and onto the
+  gate wire.
+- The bus may pass *through* a MOS body's
   interior, including a bulk variant, when every MOS gate it crosses belongs
   to the same physical net. The crossing must touch that component's gate
   terminal and follow the gate axis; diode-connected gate/drain terminals and
   a current-source feed may share the net. `eval` and the autorouter recognize
-  only this constrained MOS exception. Flag and justify it; never use it for
-  any other net.
+  only this constrained MOS case; never use it for any other net.
 
 ### 4.4 Columns: shared source / drain
 
-- When stacking (columns), **align the shared terminal pair on one
-  horizontal line**: the upper device's `s` and the lower device's `d`
-  must match both `x` and `y`, giving a straight, ideally zero-length,
-  connection.
-- Device pitch for a clean stack equals the symbol's own height (160
-  units for MOS, 240 for BJT), so `s` / `d` coincide exactly on the shared
-  boundary.
+- When stacking (columns), put the shared terminal pair on one `x`: the upper
+  device's lower pin and the lower device's upper pin join with a straight
+  wire. Do not let the bodies touch.
+- Leave **two cells** between the bodies: a pitch of 240 for MOS and 320 for
+  BJT. Leave four where another wire or a port taps the shared node, as the
+  input pair of a folded cascode does, and seven where wires cross the stacks
+  above a bias port with its name.
+- A net leaves its column to the side one cell from the drain. Its ports and
+  parts (an output, a compensation capacitor) sit on that row. Two nets that
+  cross in one corridor take two rows: one cell below the upper drains, and
+  one cell above the lower drains.
 
 ### 4.5 Differential symmetry
 
@@ -449,6 +456,9 @@ Use the topology—not a named amplifier—as the source of truth for orientatio
   boundaries on the same rows.
 - Place output ports at the outer routing corners, with enough open space for
   their labels; never let a port label cross a feedback route or device body.
+- Both outputs sit on one row, the middle one, each wired straight out from its
+  own column to its port. The two crossing wires run one cell above and one
+  cell below that row.
 - Draw cross-coupling routes as a matched pair. Their horizontal legs must be
   at equal `+/-` grid offsets from the vertical midpoint, with corresponding
   bends and clearances mirrored.
@@ -733,6 +743,13 @@ available mirror / orientation that places the instance label in the
 clearest open space. For example, a horizontal resistor with room above
 should be mirrored vertically so its label is above the body rather than
 below it.
+
+**Clock phases.** A switch shows its phase, not its name: `value S1 φ_{1}`,
+with φ₁ and φ₂ for two phases that do not overlap. The letter is φ (varphi),
+not ϕ (phi). A clock or a bias that
+goes to devices far apart gets no long wire: one device, such as the tail
+transistor, has the input port `CLK`, and the others get a stub with the net's
+name, `stub S1.g S2.g --name CLK`, as `Space` draws it in the editor.
 
 ### 8.1 Net label placement
 

@@ -568,7 +568,7 @@ export function steinerBranches(terminals, env = { rects: [], pins: new Map(), w
     }
     return reduceBranches(paths, unique, false, { prune: true });
   }
-  return branchesFromSegments(centreBars(tree.segs, tree.graph, env), tree.graph, pts, env);
+  return branchesFromSegments(straightenBars(centreBars(tree.segs, tree.graph, env), tree.graph, env), tree.graph, pts, env);
 }
 
 /**
@@ -693,6 +693,91 @@ function centreBars(segs, graph, env) {
     out.add(segKey(graph.id(ax, ay), graph.id(bx, by)));
   }
   return out;
+}
+
+/**
+ * Slide a straight run of a Steiner tree to the row or the column of a pin,
+ * where that takes away a bend and adds no length. The shortest tree puts the
+ * run on one of many equal rows, and a pin one cell away then has a small step
+ * in its wire. Returns the segment set.
+ */
+function straightenBars(segs, graph, env) {
+  const cell = (v) => { const p = graph.px(v); return [p.x / GRID, p.y / GRID]; };
+  const edgeOf = (a, b) => segKey(graph.id(...a), graph.id(...b));
+  const pins = graph.terminalIds.map(cell);
+  const pinKeys = new Set(pins.map(String));
+  const neighbors = (edges) => {
+    const out = new Map();
+    for (const e of edges) {
+      const [a, b] = e.split('|').map((v) => cell(Number(v)));
+      for (const [p, q] of [[a, b], [b, a]]) out.set(String(p), [...(out.get(String(p)) ?? []), q]);
+    }
+    return out;
+  };
+  const bends = (near) => [...near.values()].filter((ends) => ends.length === 2 && ends[0][0] !== ends[1][0] && ends[0][1] !== ends[1][1]).length;
+  const isTree = (edges, near) => {
+    if (edges.size !== near.size - 1) return false;
+    const seen = new Set([String(pins[0])]);
+    const stack = [pins[0]];
+    while (stack.length) for (const q of near.get(String(stack.pop())) ?? []) if (!seen.has(String(q))) { seen.add(String(q)); stack.push(q); }
+    return seen.size === near.size && pins.every((p) => seen.has(String(p)));
+  };
+  const weight = (edges) => [...edges].reduce((sum, e) => {
+    const [a, b] = e.split('|').map((v) => graph.px(Number(v)));
+    return sum + (edgeWeight(a, b, env) ?? Infinity);
+  }, 0);
+  const improve = (edges) => {
+    const near = neighbors(edges);
+    const before = bends(near);
+    if (!before) return null;
+    // `along` is the axis of the run (0 is x), and `across` is the other one.
+    for (const along of [0, 1]) {
+      const across = 1 - along;
+      const at = (u, w) => (along === 0 ? [u, w] : [w, u]);
+      const has = (u, w) => edges.has(edgeOf(at(u, w), at(u + 1, w)));
+      for (const start of near.keys()) {
+        const p = start.split(',').map(Number);
+        const w = p[across];
+        const u0 = p[along];
+        if (has(u0 - 1, w) || !has(u0, w)) continue;
+        let u1 = u0 + 1;
+        while (has(u1, w)) u1++;
+        for (const target of new Set(pins.map((pin) => pin[across]))) {
+          if (target === w) continue;
+          const next = new Set(edges);
+          const toggle = (a, b) => { const e = edgeOf(a, b); if (!next.delete(e)) next.add(e); };
+          for (let u = u0; u < u1; u++) {
+            next.delete(edgeOf(at(u, w), at(u + 1, w)));
+            next.add(edgeOf(at(u, target), at(u + 1, target)));
+          }
+          const step = Math.sign(target - w);
+          for (let u = u0; u <= u1; u++) {
+            // A leg away from the new row, or a pin on the run, gets longer.
+            // A leg toward the new row gets shorter.
+            const behind = edges.has(edgeOf(at(u, w), at(u, w - step))) || pinKeys.has(String(at(u, w)));
+            for (let k = w; k !== target; k += step) {
+              const e = edgeOf(at(u, k), at(u, k + step));
+              if (behind !== next.has(e)) toggle(at(u, k), at(u, k + step));
+            }
+          }
+          if (next.size > edges.size) continue;
+          const around = neighbors(next);
+          if (bends(around) >= before || !isTree(next, around)) continue;
+          // The new wire must be permitted, and not nearer to a label.
+          if (weight(next) > weight(edges)) continue;
+          return next;
+        }
+      }
+    }
+    return null;
+  };
+  let edges = new Set(segs);
+  for (let pass = 0; pass < 8; pass++) {
+    const next = improve(edges);
+    if (!next) break;
+    edges = next;
+  }
+  return edges;
 }
 
 /** Compute the Steiner tree's segment set, growing the routing region until all
@@ -944,6 +1029,12 @@ function overlapSpan(a, b, c, d) {
   return false;
 }
 
+/** Whether the grid point `p` is on the horizontal or vertical segment a-b. */
+function segmentHas(a, b, p) {
+  return (a.x === b.x && p.x === a.x && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y))
+    || (a.y === b.y && p.y === a.y && p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x));
+}
+
 function wireConflicts(pts, env) {
   let cross = 0;
   let overlap = 0;
@@ -956,6 +1047,8 @@ function wireConflicts(pts, env) {
         const d = wire[j];
         if (segmentsCross(a, b, c, d)) cross++;
         else if (overlapSpan(a, b, c, d)) overlap++;
+        // A bend on the wire of a different net looks like a connection.
+        else if ((i < pts.length - 1 && segmentHas(c, d, b)) || (j < wire.length - 1 && segmentHas(a, b, d))) overlap++;
       }
     }
   }

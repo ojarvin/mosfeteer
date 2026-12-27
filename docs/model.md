@@ -11,6 +11,7 @@ encode them exactly.
 - Component transforms are origin-anchored and pure. `r` rotates clockwise;
   horizontal and vertical mirrors use world axes. A component's
   `defaultMirrorX/Y` applies only when the corresponding option is omitted.
+  The `add` command's `--mirrorX/Y` mirrors the part from that default.
 - The CLI must omit mirror flags unless the user explicitly supplied them, so
   symbol defaults (notably PMOS source-up and outward-facing output ports)
   remain effective.
@@ -397,6 +398,9 @@ The model is topological; geometry is a route, not connectivity.
   detour allows ([`wiring-architecture.md`](wiring-architecture.md)).
   Terminal escape directions are preferred. Cross-net collinear overlap is a
   Design Check error and is never auto-merged.
+- `connect` with three or more MOS gates on one row draws one straight wire
+  through the devices, and moves the name of each device it passes one cell off
+  the row (`gate-bus-labels.js`). The other pins of the net join that wire.
 - Fresh multi-terminal layouts may use the bounded Steiner router; topology
   growth normally appends one branch and preserves existing geometry (an
   editor join to a small net the router drew lays it out fresh,

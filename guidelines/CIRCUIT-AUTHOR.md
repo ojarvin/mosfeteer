@@ -331,7 +331,8 @@ filter_*:    in out
 ```
 
 `--mirrorX`/`--mirrorY` are optional: omitted, the symbol's defaults apply
-(PMOS source up, output ports facing out). Pass one only to override.
+(PMOS source up, output ports facing right). A flag mirrors the part from
+there: an output with `--mirrorX` faces left.
 
 In the editor, `:` opens the same command line, which also runs editor
 actions by description; `?` opens Learn, whose guides cover the windows and

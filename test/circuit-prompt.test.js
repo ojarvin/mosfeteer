@@ -2,11 +2,49 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
-import { BLOCK_DIAGRAM_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, TRUNK_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
+import { BLOCK_DIAGRAM_EXAMPLE, CROSS_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, TRUNK_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
 import { markedBlock, textFingerprint, withoutFence } from '../src/core/ai-exchange.js';
 import { notesFingerprint } from '../src/core/notes-prompt.js';
 
 const run = (circuit, ...lines) => lines.map((line) => runCommand(circuit, line));
+
+test('an answer with a wire that ends in space gets a problem', () => {
+  const circuit = new Circuit();
+  const text = answer(circuitFingerprint(circuit), ['add resistor R1 --at 0 0', 'add resistor R2 --at 400 0', 'connect R1.b R2.a', 'connect R1.a --at -120 200 --via -120,0']);
+  const tried = trialCircuitAnswer(circuit, readCircuitAnswer(text));
+  assert.ok(tried.problems.some((problem) => /wire from R1\.a ends at \(-120,200\)/.test(problem)), tried.problems.join('\n'));
+});
+
+test('the cross-coupled example is symmetrical, and each of its nets is one net', () => {
+  assert.ok(circuitPrompt(new Circuit(), { request: 'x' }).includes(CROSS_EXAMPLE));
+  const circuit = new Circuit();
+  run(circuit, ...CROSS_EXAMPLE.split('\n'));
+  const pins = (ref) => circuit.netOfTerminal(ref).terminals.map(({ comp, term }) => `${comp}.${term}`).sort().join(' ');
+  assert.equal(pins('VOUTN.p'), 'M3.d M4.g M5.d M6.g VOUTN.p');
+  assert.equal(pins('VOUTP.p'), 'M3.g M4.d M5.g M6.d VOUTP.p');
+  assert.deepEqual(circuit.openWireEnds(), []);
+  assert.deepEqual(evaluate(circuit).issues.filter((issue) => !/M\d\.s/.test(issue.message)), []);
+  const dots = (ref) => circuit.netOfTerminal(ref).junctions.map(({ x, y }) => `${Math.abs(x)},${Math.abs(y - 160)}`).sort();
+  assert.deepEqual(dots('VOUTN.p'), dots('VOUTP.p'));
+});
+
+test('a switch shows a phase with a subscript', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add switch_open S1 --at 0 0 --value φ_{1}');
+  assert.equal(circuit.labelOf('S1').text, 'φ_{1}');
+});
+
+test('stub gives pins a short wire with one name, joined by that name to the port', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add nmos M1 --at 0 0', 'add nmos M2 --at 600 0 --mirrorX', 'add nmos M7 --at 0 400', 'add input CLK --at -160 400',
+    'connect CLK.p M7.g --name CLK', 'stub M1.g M2.g --name CLK');
+  assert.deepEqual(['M1.g', 'M2.g', 'M7.g'].map((ref) => circuit.netOfTerminal(ref).name), ['CLK', 'CLK', 'CLK']);
+  assert.equal(circuit.netOfTerminal('M1.d'), null);
+  assert.deepEqual([...circuit.labels.values()].filter((label) => label.isNetLabel()).map((label) => label.netSide), ['above', 'above']);
+  for (const [line, error] of [['stub M1.g --name X', /already on a net/], ['stub M1 --name X', /usage/], ['stub M1 M2.d', /usage/], ['stub M1.x --name X', /terminal/]]) {
+    assert.throws(() => run(circuit, line), error);
+  }
+});
 
 function stage() {
   const circuit = new Circuit();

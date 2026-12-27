@@ -61,8 +61,8 @@ function partLines(circuit) {
     return `- ${part.refdes}: ${[
       `${part.type} at ${point({ x, y })}`,
       rotation ? `rot ${rotation}` : null,
-      mirrorX ? 'mirrorX' : null,
-      mirrorY ? 'mirrorY' : null,
+      mirrorX !== !!part.def.defaultMirrorX ? 'mirrorX' : null,
+      mirrorY !== !!part.def.defaultMirrorY ? 'mirrorY' : null,
       part.type === 'block' ? `size ${part.blockSize.w} ${part.blockSize.h}; caption ${JSON.stringify(part.value ?? '')}` : null,
       label && label !== part.refdes ? `label ${label}` : null,
       ...partValues(part).filter(({ field }) => field === 'size' || field === 'value').map(({ field, text }) => `${field} ${text}`),
@@ -102,34 +102,61 @@ export const TRUNK_EXAMPLE = `connect A.p B.p
 connect C.q --at 160 160 --via 0,160`;
 
 /** How to draw: the rules of the style guide that a script must keep. */
+/** Two pairs of devices with crossed gates, as the prompt shows them. */
+export const CROSS_EXAMPLE = `add pmos M5 --at -240 0 --mirrorX
+add pmos M6 --at 240 0
+add nmos M3 --at -240 320 --mirrorX
+add nmos M4 --at 240 320
+add output V_{OUTN} --at -400 160 --mirrorX
+add output V_{OUTP} --at 400 160
+connect M5.d M3.d VOUTN.p --name V_{OUTN}
+connect M6.d M4.d VOUTP.p --name V_{OUTP}
+connect M5.g M3.g
+connect M6.g M4.g
+connect M5.g --at 240 200 --via -80,0;-80,200
+connect M6.g --at -240 120 --via 80,0;80,120`;
+
 const DRAWING = `- x increases to the right and y increases down. The grid is ${GRID} units. Put each part origin, pin, wire point, and label on a multiple of ${GRID}.
-- --rot turns a part clockwise about its origin: at 90, a pin at (x,y) goes to (-y,x). --mirrorX changes x to -x after the turn, --mirrorY changes y to -y.
+- --rot turns a part clockwise about its origin: at 90, a pin at (x,y) goes to (-y,x). --mirrorX changes x to -x after the turn, --mirrorY changes y to -y. The list of part types shows each part without these options.
 - Plan the placement of all parts before you write the first wire. You place each part: the editor does not move parts or arrange them.
 - Place on columns and rows. First write a list of columns (x values) and a list of rows (y values), with equal empty gaps between the bodies. Put the lists at the top of the script as comments. Then give each part one column and one row from the lists. Do not use an x or a y that is not in a list.
 - Each part in a second row or in a branch takes a column that a part of the main row has. A place between two columns looks random, unless the part is on a wire that goes up or down there.
 - Parts with the same function share a line: the loads are one row, the input devices are one row, the ports of one side are one column. Two parts that a straight wire can connect have their pins on the same x or the same y.
 - In a transistor circuit a column is one line of drains and sources, and a row is one line of devices. The columns of a symmetrical circuit are at equal distances from its center line.
 - In a drawing that has parts, use its columns and rows. Add new ones with the same gaps.
-- Leave space. Keep at least one empty grid cell around each body, and two cells (${2 * GRID} units) between rows. Bodies must not overlap.
+- Leave space. Keep at least one empty grid cell around each body, and two cells (${2 * GRID} units) between the bodies of two rows. Bodies must not overlap.
 - Signals go from left to right: inputs at the left, outputs at the right. Supplies are at the top, and grounds are at the bottom.
 - Put PMOS on the upper rows and NMOS on the lower rows, with an open corridor between them (about ${4 * GRID} units).
-- Stack devices in columns: the source of the upper device and the drain of the lower device are at the same point.
+- Stack devices in columns: the source of the upper device is directly above the drain of the lower device, with a straight wire of two cells between them. Two stacked transistors are then ${160 + 2 * GRID} units apart. Where a different wire or a port joins the wire between them, use four cells: ${160 + 4 * GRID} units apart.
+- Where a wire crosses a pair of stacks above a bias port, use seven cells: ${160 + 7 * GRID} units apart. A port above a wire, with its name, takes four cells of height, and no wire can go through that place.
+- The wire that leaves a column to the side is one cell (${GRID} units) from the drain pin. Put the ports and the parts on that net on this row, for example a compensation capacitor and the output port. Two nets that cross each other between the same two rows of devices use two rows: one is one cell below the upper drains, and the other is one cell above the lower drains.
 - Draw a differential pair as mirror images: one side has --mirrorX, and the shared tail is on the center line.
-- Draw a current mirror, and each pair of devices with one gate net, side by side with the gates facing each other and one short bus between them.
+- Keep a differential circuit symmetrical about its center line, in all its parts and wires. If a device, a port, or a junction of one half is at (-x,y), then its partner is at (x,y). Write the commands of the two halves in pairs. The two outputs are on one row, and the two inputs are on one row. Only the crossing wires of a cross-coupled pair can be different.
+- For a cross-coupled pair, first connect each output with its own column and its port, on the middle row. Then connect the gates of each side. Then draw the two crossing wires, one cell above and one cell below the middle row:
+${CROSS_EXAMPLE}
+- Draw a current mirror, and each pair of devices with one gate net, side by side with the gates facing each other and one short wire between them. This includes the loads and the cascodes of a differential circuit: only the two input devices have their gates to the outside. A bias port for such a pair goes above the middle of the wire between the gates.
+- When three or more devices have one gate net, put them on one row and connect all their gates in one command: connect M1.g M2.g M3.g. The editor draws one straight wire through the devices, and moves the name of a device that is in its way. Only the first device has --mirrorX.
 - Put the bias circuit at the left of the signal path, on the same rows. A complete circuit includes its bias from one reference current I_{BIAS}, unless the request gives the bias voltages.
 - All supplies are on one line and all grounds are on one line. The highest pin that needs a supply sets the supply line: it is one cell (${GRID} units) above that pin. The lowest pin that needs a ground sets the ground line: it is one cell below that pin. Do not put these lines farther away.
 - For the pins that set a line, use rail: rail M1.s supply, rail M2.s ground. The command adds the symbol one cell from the pin, and draws the wire. Use it before you connect another wire to that pin.
 - For a pin that is farther from its line, put the symbol on the line, directly above or below the pin: add supply VDD1 --at X Y, then connect VDD1.p to the pin. If a part is in the way of that straight wire, use rail there also.
 - Give each supply or ground connection its own supply or ground symbol. Do not draw wires between supply symbols or between ground symbols.
-- connect without --at routes the wire. To give a route yourself, use connect REF.TERM --at X Y --via X,Y;X,Y. Keep wires horizontal and vertical, with few bends and few crossings.
-- A wire leaves a pin in the direction of the pin, away from the body. It goes at least one cell (${GRID} units) in that direction before it turns. Never let a wire turn at the pin, and never put an --at or --via point directly above or below a pin that points left or right, or directly beside a pin that points up or down. The editor then adds a step to the wire, and the step looks like a mistake.
+- Connect all pins of a net in one command: connect M1.s M2.s M5.d. The editor finds the wires, the junctions, and the dots. Do not make the net from many short commands, and do not calculate where the editor puts a wire.
+- A diode connection is the drain and the gate of one device in the same command as the other pins of that net: connect M3.d M3.g M4.g M1.d. The editor draws all diode connections in the same shape. Do not draw one with --at.
+- Use --at and --via only for a wire that must go around parts, for example a feedback wire: connect REF.TERM --at X Y --via X,Y;X,Y. X Y must be a pin, or a point on a wire that you gave the places of. If you are not sure that a wire is there, name a pin of the net. A wire that ends beside a wire is not connected.
+- Keep wires horizontal and vertical, with few bends and few crossings. Two parallel wires of different nets are at least two cells apart.
+- A wire leaves a pin in the direction of the pin, away from the body. It goes at least one cell (${GRID} units) in that direction before it turns. Never put an --at or --via point directly above or below a pin that points left or right, or directly beside a pin that points up or down. The editor then adds a step to the wire, and the step looks like a mistake.
 - When pins of one net are on one column or on one row and point in the same direction, connect them to each other first. The editor draws one straight line one cell outside the pins. This line is the trunk.
 - Then join each other wire of that net to the trunk, or to the straight wire between two pins, with --at. The point is on that line, at the middle between its two pins. Do not join at a pin or at a corner.
 - For example, A.p is at (200,0), B.p is at (200,320), and the two pins point left. C.q is at (0,80) and points down. The trunk is at x 160, and its middle is at y 160:
 ${TRUNK_EXAMPLE}
 - A signal that goes from one stage to the next stays on one row: the middle of the trunk of a stage has the same y as the middle of the output wire of the stage before it. Then the wire between the stages is one straight line. Put that row in your list of rows.
 - A wire between two pins has two bends at most, and a wire that joins a trunk has one at most. Only a feedback wire that goes around the circuit has more. If a wire needs more, change its points or the place of a part.
+- Put a port one cell (${GRID} units) from its pin, on the same row: the pin of an input is ${GRID} units to the left of the gate that it drives. A port on the wire between two stacked devices is two cells to the side of that wire. A port at the right side that is an input has --mirrorX, and a port at the left side that is an output has --mirrorX.
+- Put an op-amp that controls transistors at the left of them, on the row of their gates or lower. Do not put it above the supply line.
 - A wire ends at a port. Join a load to the wire between junctions, not on the port pin. Never add a solder part: the editor draws the dots.
+- When a clock or a bias goes to devices that are far apart, do not draw long wires. Put one port with the name of the signal at one of the devices, for example at the tail transistor: add input CLK --at X Y, and then connect CLK.p M7.g --name CLK. Give each other pin a short wire with that name: stub S1.g S2.g --name CLK. The editor draws the wire and puts the name above it. Nets with the same name are connected.
+- Show the clock phase of each switch as its value, with the Greek letter and a subscript: add switch_open S1 --at X Y --value φ_{1}. Use φ_{1} and φ_{2} for two phases that do not overlap. Use the letter φ (varphi, U+03C6), and not ϕ (phi). The drawing then shows the phase and not the name of the switch.
 - Name each signal net with connect --name. A name with markup is a label: V_{OUT}, I_{BIAS}. The commands use the plain name, its letters and digits only (VOUT).
 - Give a port the name of its signal when you add it: add input V_{INP} --at X Y. The port shows that name.
 - Give matched devices one unit size, and set the ratio with the multiplier: size M3 2u/1u x4.
@@ -333,6 +360,15 @@ export function trialCircuitAnswer(circuit, read, { io = {}, designs = null } = 
   const found = [...new Set([...checkProblems(trial)].filter(([key]) => !before.has(key)).map(([, message]) => message))];
   problems.push(...found.slice(0, MAX_CHECK_PROBLEMS).map((message) => `Design Check: ${message}`));
   if (found.length > MAX_CHECK_PROBLEMS) problems.push(`Design Check: ${found.length - MAX_CHECK_PROBLEMS} more problems.`);
+  // A wire that ends beside a line is not connected to it, and the Design Check permits a free end.
+  const endKey = ({ point: { x, y } }) => `${x},${y}`;
+  const endsBefore = new Set(circuit.openWireEnds().map(endKey));
+  for (const end of trial.openWireEnds().filter((entry) => !endsBefore.has(endKey(entry))).slice(0, MAX_CHECK_PROBLEMS)) {
+    const net = trial.nets.get(end.netId);
+    if ([...trial.labels.values()].some((label) => label.netId === end.netId)) continue;
+    const pins = net.terminals.map(({ comp, term }) => `${comp}.${term}`).join(', ');
+    problems.push(`The wire from ${pins || net.id} ends at (${end.point.x},${end.point.y}), where there is no pin and no wire of the same net. Connect all pins of the net in one connect command.`);
+  }
   if (read.notes) {
     if (read.notes.notes !== normalizeNotes(circuit.notes)) changed = true;
     // The check compares the new notes with the notes before, and reads the names of the new drawing.

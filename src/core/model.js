@@ -3405,10 +3405,17 @@ export class Circuit {
     return true;
   }
 
+  /** The one part with the letters and digits of `refdes`: `CC` finds `C_C`. */
+  _componentLike(refdes) {
+    const plain = (name) => String(name).replace(/[_{}]/g, '');
+    const found = [...this.components.values()].filter((c) => plain(c.refdes) === plain(refdes));
+    return found.length === 1 ? found[0] : undefined;
+  }
+
   /** The part `refdes` names, as its id or as its markup (`I_{BIAS}`,
    *  `M_{2}`: the same id flattened). */
   getComponent(refdes) {
-    const c = this.components.get(refdes) ?? this.components.get(componentNameIdentity(refdes));
+    const c = this.components.get(refdes) ?? this.components.get(componentNameIdentity(refdes)) ?? this._componentLike(refdes);
     if (!c) throw new Error(`unknown component "${refdes}"`);
     return c;
   }
