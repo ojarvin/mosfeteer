@@ -123,6 +123,9 @@ const authorRule = (notes) => {
     : `- ${author ? `Replace the line "${OUTLINE_AUTHOR}" with` : 'Directly below the # title, add'} the line "Author: NAME". NAME is your own name and version as a language model.`;
 };
 
+/** How an AI writes the text of a design: the notes, captions, and labels. */
+export const TEXT_STYLE = '- Write all text in ASD-STE100 Simplified Technical English: short sentences with one idea each, active voice, simple present tense, and one word for one meaning. Keep the usual technical terms. If the request asks for a different style or language, use that.';
+
 /** What the pin names of the netlist mean, where the name does not say it. */
 const PINS = 'Pins with no connection are not listed. ip and im are the + and - inputs; op and om are the + and - outputs. Pin a of a diode is the anode. Pin a of a voltage source is its + side. The arrow of a current source points from a to b.\n';
 
@@ -152,7 +155,7 @@ export function notesPrompt(circuit, { name = 'Design', request = '', designs = 
     '## Rules',
     `- Change only what the request needs. Copy all other lines without a change.
 - Use only facts from the notes and from the design below. If you do not know a number or a reason, write TODO and say what is missing.
-- Write short, clear sentences, as in a technical report.
+${TEXT_STYLE}
 - Give a caption to each figure and table that you add, and to each one that has none. A caption is one short sentence or phrase that says what the reader sees, for example "Loop gain at @V_{OUT} with the two poles." Do not repeat the name of the figure.
 ${authorRule(notes)}
 - The netlist is correct. Use it, and not a picture, to find what connects to what.

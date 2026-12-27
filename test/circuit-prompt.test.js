@@ -7,7 +7,7 @@ import { analyzeLogic } from '../src/core/analysis/logic.js';
 import { symbolTypeNames } from '../src/core/components/index.js';
 import { BLOCK_DIAGRAM_EXAMPLE, CROSS_EXAMPLE, LOGIC_EXAMPLE, OPAMP_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, TWO_PATHS_EXAMPLE, TRANSISTOR_EXAMPLE, X_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
 import { markedBlock, textFingerprint, withoutFence } from '../src/core/ai-exchange.js';
-import { notesFingerprint } from '../src/core/notes-prompt.js';
+import { notesFingerprint, notesPrompt } from '../src/core/notes-prompt.js';
 
 const run = (circuit, ...lines) => lines.map((line) => runCommand(circuit, line));
 
@@ -419,4 +419,8 @@ test('the prompt of an empty design tells an AI with a browser how to test the s
 
 test('the message with the problems tells the AI not to change the circuit for the looks of the drawing', () => {
   assert.match(circuitCorrectionPrompt(new Circuit(), ['The nets A and B cross 2 times.']), /change the places of the parts, and not the connections/);
+});
+
+test('the prompts for a drawing and for the notes ask for Simplified Technical English', () => {
+  for (const prompt of [circuitPrompt, notesPrompt]) assert.match(prompt(new Circuit(), { request: 'Draw an OTA.' }), /^- Write all text in ASD-STE100 Simplified Technical English/m);
 });
