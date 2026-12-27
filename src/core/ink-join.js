@@ -61,9 +61,10 @@ function meeting(a, b) {
 
 /**
  * Join the pieces of `ds` (path data strings of one ink path, square caps,
- * stroke `width`) into as few lines as the ink allows. Returns path data.
+ * stroke `width`) into as few lines as the ink allows. Returns path data,
+ * each line written by `toPath`.
  */
-export function joinInkPaths(ds, width) {
+export function joinInkPaths(ds, width, toPath = lineD) {
   const half = width / 2;
   const kept = [];
   const lines = [];
@@ -72,7 +73,7 @@ export function joinInkPaths(ds, width) {
     if (parsed) lines.push(...parsed);
     else kept.push(d);
   }
-  if (!(half > 0)) return [...kept, ...lines.map(lineD)].join(' ');
+  if (!(half > 0)) return [...kept, ...lines.map((line) => toPath(line))].join(' ');
   // Each end. Its point and the reach of its cap find it.
   const ends = lines.flatMap((line, index) => [lineEnd(line, index, true, half), lineEnd(line, index, false, half)]);
   const byPoint = new Map();
@@ -133,7 +134,7 @@ export function joinInkPaths(ds, width) {
   }
   // Loops left: walked from anywhere, left open (the caps close them).
   for (let index = 0; index < lines.length; index++) if (!used.has(index)) out.push(walk(index, true));
-  return [...kept, ...out.map((points) => lineD(dropRepeats(points)))].join(' ');
+  return [...kept, ...out.map((points) => toPath(dropRepeats(points)))].join(' ');
 }
 
 function dropRepeats(points) {

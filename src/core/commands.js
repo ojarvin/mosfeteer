@@ -105,7 +105,7 @@ const FLAG_ARITY = {
   mirrorY: 0,
   json: 0,
   explain: 0,
-  grid: 0,
+  grid: 0, hops: 0,
   after: 1,
   beat: 1,
   case: 0,
@@ -785,7 +785,7 @@ export function commandHelp() {
     '                                   and TEXT below the arrow. --break N,... removes time from slot N with two S curves through all rows.',
     '                                   N:rows breaks each row. --clear arrows,marks,spans,breaks (or all) removes these items first.',
     '                                   These items move with their edges when the waves change. If an edge is removed, its item waits for it.',
-    '  svg [file] [--grid] [--beat N] - Show the drawing, or one beat of it, as SVG. The CLI writes it to the file. Else --json contains it.',
+    '  svg [file] [--grid] [--hops] [--beat N] - Show the drawing, or one beat of it, as SVG. The CLI writes it to the file. Else --json contains it.',
     '  save <file> | load <file>      - Save or load a JSON snapshot.',
     `Flags: --json prints a machine-readable result. All coordinates are on the ${GRID}-unit grid.`,
   ].join('\n');
@@ -1864,7 +1864,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
   if (cmd === 'svg' || cmd === 'export') {
     const file = flags.file ? flags.file[0] : pos[0] || 'data/preview.svg';
     const beat = flags.beat ? resolveBeat(circuit, beatIndex(circuit, flags.beat[0])) : null;
-    const svg = svgString(circuit, { grid: !!flags.grid, terminals: false, junctions: false, background: true, ...(beat ? { beat: { view: beat, timing: timingBeatBands(circuit, beat.index) } } : {}) });
+    const svg = svgString(circuit, { grid: !!flags.grid, ...(flags.hops ? { wireHops: true } : {}), terminals: false, junctions: false, background: true, ...(beat ? { beat: { view: beat, timing: timingBeatBands(circuit, beat.index) } } : {}) });
     if (io?.writeTextFile) {
       io.writeTextFile(file, svg);
       return result(`wrote ${file} (${svg.length} bytes)`, null);

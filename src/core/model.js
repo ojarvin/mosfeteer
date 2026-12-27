@@ -15,11 +15,11 @@ import { roomyType } from './components/categories.js';
 import { SOURCE_WAVEFORMS, WAVEFORM_TYPES } from './components/current.js';
 import { netUnroutedPins } from './unrouted-pins.js';
 import { balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute, wireAround } from './router.js';
-import { crossNetFeedback, crossPinFeedback } from './cross-coupling.js';
+import { crossNet, crossPins, netsOfPins } from './cross-coupling.js';
 import { collapseCollinear } from './wireedit.js';
 import { busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } from './bus.js';
 import { DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth } from './style.js';
-import { cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, unitEdges, validateWiring, wireSegments } from './wiring.js';
+import { cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, sameEdges, unitEdges, validateWiring, wireSegments } from './wiring.js';
 import { arrowheadEnds, arrowheadOf, bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } from './line-style.js';
 import { SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } from './beats.js';
 import { TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines } from './transfer-function.js';
@@ -3053,9 +3053,9 @@ function pathHasDiagonal(path = []) {
  * clicked points, target). Legs between clicked points are literal and can be
  * diagonal; a leg that starts or ends on a component pin is auto-routed so it
  * leaves and enters the pin like any managed wire. Returns null when a pin leg
- * cannot be routed safely.
+ * cannot be routed safely. `literal`: the legs at a pin are literal too.
  */
-export function diagonalDraftPath(circuit, endpoints, env) {
+export function diagonalDraftPath(circuit, endpoints, env, literal = false) {
   const points = endpoints.map((p) => snapPoint(p.x, p.y));
   const pinAt = (p) => [...circuit.components.values()].some((c) => c.type !== 'solder' &&
     c.terminalDefs.some((t) => {
@@ -3067,7 +3067,7 @@ export function diagonalDraftPath(circuit, endpoints, env) {
     const a = points[i - 1];
     const b = points[i];
     if (a.x === b.x && a.y === b.y) continue;
-    const pinLeg = (i === 1 && pinAt(a)) || (i === points.length - 1 && pinAt(b));
+    const pinLeg = !literal && ((i === 1 && pinAt(a)) || (i === points.length - 1 && pinAt(b)));
     const leg = pinLeg ? smartRoute(a, b, { ...env, allowDiagonal: false }) : [a, b];
     if (!leg) return null;
     for (const point of leg.slice(1)) path.push({ x: point.x, y: point.y });
@@ -3214,10 +3214,6 @@ class LabelMap extends Map {
     this.version += 1;
     super.clear();
   }
-}
-
-function sameEdges(a, b) {
-  return !!a && !!b && a.size === b.size && [...a].every((e) => b.has(e));
 }
 
 export class Circuit {
@@ -5241,6 +5237,8 @@ export class Circuit {
     // Block-diagram and signal-flow parts, which wires keep two cells from.
     const roomRects = [];
     const roomPins = new Set();
+    // The cell in front of each pin -> the pins.
+    const exits = new Map();
     const gateCandidates = [];
     const gateCounts = new Map();
     const netOfPin = this.netsByPin();
@@ -5252,7 +5250,12 @@ export class Circuit {
       if (roomy) roomRects.push(body);
       for (const t of c.terminalDefs) {
         const w = c.terminalWorld(t.name);
-        pins.set(`${w.x},${w.y}`, this._pinDir(c, t, w.x, w.y));
+        const dir = this._pinDir(c, t, w.x, w.y);
+        pins.set(`${w.x},${w.y}`, dir);
+        if (dir) {
+          const exit = `${w.x + dir.x * GRID},${w.y + dir.y * GRID}`;
+          exits.set(exit, [...(exits.get(exit) || []), `${w.x},${w.y}`]);
+        }
         if (roomy) roomPins.add(`${w.x},${w.y}`);
         const key = `${w.x},${w.y}`;
         if (!pinRects.has(key)) pinRects.set(key, []);
@@ -5285,7 +5288,7 @@ export class Circuit {
       if (l.isNetLabel() && excluded.has(l.netId)) continue;
       labelRects.push(l.inkRect());
     }
-    const env = { rects, pins, pinRects, gatePassages, wires, labelRects, roomRects, roomPins };
+    const env = { rects, pins, pinRects, gatePassages, wires, labelRects, roomRects, roomPins, exits };
     this._routingEnvCache.set(key, env);
     return env;
   }
@@ -6318,14 +6321,14 @@ export class Circuit {
   }
 
   /** A net just joined or made: its name as its reference markers give it,
-   *  its analysis attributes, its interface pins' labels; then (`settle`)
-   *  the cross-coupling it can make and the solder dots. */
-  _syncJoinedNet(net, { settle = true } = {}) {
+   *  its analysis attributes, its interface pins' labels; then (with the nets
+   *  of the pins `before`) the X that it completes and the solder dots. */
+  _syncJoinedNet(net, before = null) {
     this._syncReferenceMarkerNetName(net);
     this._syncAnalysisAttributes(net);
     this._syncInterfacePinLabels(net, { enforceName: true });
-    if (!settle) return;
-    this._drawCrossings(net);
+    if (!before) return;
+    this.drawCrossings(net, before);
     this.syncJunctionSolders();
   }
 
@@ -6419,6 +6422,7 @@ export class Circuit {
    */
   connect(...refs) {
     this.invalidateRoutingCache();
+    const before = netsOfPins(this);
     const okRefs = refs.map((r) => this.resolveTerm(r));
     for (let i = 0; i < okRefs.length; i++) {
       for (let j = i + 1; j < okRefs.length; j++) {
@@ -6436,7 +6440,7 @@ export class Circuit {
     this._mergeNameConflict(involvedNets, { allowConflict: true });
     if (involvedNets.length === 1 &&
         okRefs.every((r) => involved.has(`${r.comp}.${r.term}`))) {
-      this._syncJoinedNet(involvedNets[0], { settle: false });
+      this._syncJoinedNet(involvedNets[0]);
       return involvedNets[0];
     }
     const topology = this._snapshotNetTopology();
@@ -6465,7 +6469,7 @@ export class Circuit {
       primary.junctions = [...junctions, ...primary.junctions].filter((point, index, all) =>
         all.findIndex((other) => other.x === point.x && other.y === point.y) === index);
       this._reduceNet(primary);
-      this._syncJoinedNet(primary);
+      this._syncJoinedNet(primary, before);
       return primary;
     }
     let net;
@@ -6495,7 +6499,7 @@ export class Circuit {
           }
         }
         if (net) {
-          this._syncJoinedNet(net, { settle: false });
+          this._syncJoinedNet(net);
           return net;
         }
       } catch (err) {
@@ -6533,14 +6537,14 @@ export class Circuit {
     const addedNew = okRefs.some((r) => !involved.has(`${r.comp}.${r.term}`));
     if (addedNew && net.terminals.length >= 2) {
       try {
-        if (this.rerouteNet(net, 'refresh') === false && !crossNetFeedback(this, net)) throw new Error('there is no clear route for the wire. Move a part to make room.');
+        if (this.rerouteNet(net, 'refresh') === false && !crossNet(this, net, before)) throw new Error('there is no clear route for the wire. Move a part to make room.');
       } catch (err) {
         this._restoreNetTopology(topology);
         throw err;
       }
     }
     this._reduceNet(net);
-    this._syncJoinedNet(net);
+    this._syncJoinedNet(net, before);
     return net;
   }
 
@@ -6929,6 +6933,7 @@ export class Circuit {
       throw error;
     }
     this.invalidateRoutingCache();
+    const before = netsOfPins(this);
     const primary = nets.find((net) => name && canonicalNetName(net.name) === name) || nets[0];
     const others = nets.filter((net) => net !== primary);
     const allowDiagonal = nets.some((net) => net.allowDiagonal);
@@ -6942,7 +6947,7 @@ export class Circuit {
     this._splitBranchesAt(primary, [p]);
     primary.route = clonePath(primary.branches[0], allowDiagonal);
     primary.junctions = uniquePoints([...this._netJunctions(primary, primary.branches), ...junctions, p]);
-    this._syncJoinedNet(primary);
+    this._syncJoinedNet(primary, before);
     return primary;
   }
 
@@ -7149,10 +7154,11 @@ export class Circuit {
     return true;
   }
 
-  /** The X of a pair that `net` completes: of two transistors, or of the
-   *  feedback of two gates. */
-  _drawCrossings(net) {
-    if (!this._inferCrossCoupling(new Set([net]))) crossNetFeedback(this, net);
+  /** The X that `net` completes: of a cross-coupled pair, or of the feedback
+   *  of two gates. `before`: the net of each pin before the edit (netsOfPins).
+   *  True when it changed the wires. */
+  drawCrossings(net, before) {
+    return this._inferCrossCoupling(new Set([net])) || !!crossNet(this, net, before);
   }
 
   /**
@@ -7226,10 +7232,13 @@ export class Circuit {
    * terminal and `meet`. If `meet` lies in the interior of an existing branch,
    * that branch is split at `meet`. Terminal membership and cross-net merging
    * are handled here, and junction solder dots are recomputed from the geometry
-   * (never placed by hand). Returns the resulting net.
+   * (never placed by hand). Returns the resulting net. An X that the wire
+   * completes (drawCrossings) is drawn too: not for a wire with waypoints,
+   * unless `options.cross` says so.
    */
   wireTo(termRef, meet, points = [], options = null) {
     this.invalidateRoutingCache();
+    const before = netsOfPins(this);
     if (!Array.isArray(points)) { options = points; points = []; }
     const allowDiagonal = diagonalRouteRequested(options);
     const term = this.resolveTerm(termRef);
@@ -7303,14 +7312,14 @@ export class Circuit {
       }
     }
     const newPath = allowDiagonal
-      ? diagonalDraftPath(this, [srcPos, ...waypoints, P], env) ??
+      ? diagonalDraftPath(this, [srcPos, ...waypoints, P], env, options.literal) ??
         // The last leg can go along a wire of the net that it joins.
-        (targetNet && !mergingExisting ? diagonalDraftPath(this, [srcPos, ...waypoints, P], this._netEnv(targetNet.id)) : null)
+        (targetNet && !mergingExisting ? diagonalDraftPath(this, [srcPos, ...waypoints, P], this._netEnv(targetNet.id), options.literal) : null)
       : waypoints.length
       ? clonePath([srcPos, ...waypoints, P])
       : routed || direct;
     if (!newPath) {
-      const crossed = crossPinFeedback(this, term, P);
+      const crossed = crossPins(this, term, P);
       if (crossed) return crossed;
       throw new Error('there is no clear route for the wire. Move a part to make room.');
     }
@@ -7386,7 +7395,7 @@ export class Circuit {
     if (relay) this.rerouteNet(net, 'refresh');
     this._syncReferenceMarkerNetName(net);
     this._syncInterfacePinLabels(net, { enforceName: true });
-    this._drawCrossings(net);
+    if (options?.cross ?? !points.length) this.drawCrossings(net, before);
     this.syncJunctionSolders();
     return net;
   }
@@ -7431,6 +7440,7 @@ export class Circuit {
    */
   wirePointTo(point, meet, points = [], netId = null, options = null) {
     this.invalidateRoutingCache();
+    const before = netsOfPins(this);
     if (!Array.isArray(points)) { options = points; points = []; }
     if (netId && typeof netId === 'object' && options == null) { options = netId; netId = null; }
     const allowDiagonal = diagonalRouteRequested(options);
@@ -7516,7 +7526,7 @@ export class Circuit {
     else this._joinGrownBranches(net);
     this._syncReferenceMarkerNetName(net);
     this._syncInterfacePinLabels(net, { enforceName: true });
-    this._drawCrossings(net);
+    if (options?.cross ?? !points.length) this.drawCrossings(net, before);
     this.syncJunctionSolders();
     return net;
   }
@@ -7990,10 +8000,11 @@ export class Circuit {
     if (net.terminals.some((t) => t.comp === r.comp && t.term === r.term)) return net;
     const other = this.netOfTerminal(r);
     if (other) throw new Error(`${r.comp}.${r.term} is on net ${other.id}. Connect it to a pin of ${net.id} to join the two nets, or disconnect it first.`);
+    const before = netsOfPins(this);
     net.terminals.push(r);
     this._syncReferenceMarkerNetName(net);
     this._syncInterfacePinLabels(net, { enforceName: true });
-    this._drawCrossings(net);
+    this.drawCrossings(net, before);
     this.syncJunctionSolders();
     return net;
   }

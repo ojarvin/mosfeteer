@@ -17,7 +17,7 @@ import { showNotes } from './notes-window.js';
 import { noteTip } from './onboarding.js';
 import { brokenLinkPlaces, brokenLinks } from '../core/workspace-check.js';
 import { element as el, darkTheme } from './dom.js';
-import { svgString } from '../core/render.js';
+import { svgString, wireHopsOn } from '../core/render.js';
 import { designIndex, parseTags, searchDesign, tagsText } from '../core/design-index.js';
 import { DRAWING_EXPORT_OPTIONS } from '../core/selection-drawing.js';
 import { symbolSheet } from '../core/symbol-sheet.js';
@@ -115,8 +115,10 @@ const LINKS_KEY = 'mosfeteer.atlas.links';
 // The cached drawings' and images' versions: bump them when the renderer
 // draws designs differently, or the desk keeps showing the old drawings
 // until each file changes.
-const DRAWING_CACHE = 'svg-v4';
-const IMAGE_CACHE = 'v5';
+// The stored drawings with wire hops (Settings) are not the ones without.
+const hopsKey = () => (wireHopsOn() ? '-hops' : '');
+const drawingCache = () => `svg-v4${hopsKey()}`;
+const imageCache = () => `v5${hopsKey()}`;
 
 /** The workspace search outlives one visit, so a design found, opened, and
  *  left can be followed by the next match. Session state only. */
@@ -409,7 +411,7 @@ async function drawingFor(documentInfo, edited) {
     const circuit = openDesignAsSaved();
     return { svg: drawingSvg(circuit), index: designIndex(circuit), revision: null };
   }
-  const key = documentInfo.revision && renderingKey(documentInfo.path, documentInfo.revision, DRAWING_CACHE);
+  const key = documentInfo.revision && renderingKey(documentInfo.path, documentInfo.revision, drawingCache());
   const indexKey = documentInfo.revision && renderingKey(documentInfo.path, documentInfo.revision, INDEX_CACHE);
   const [cached, cachedIndex] = key ? await Promise.all([cacheGet(key), cacheGet(indexKey)]) : [null, null];
   if (cached && cachedIndex) return { svg: cached, index: cachedIndex, revision: documentInfo.revision };
@@ -540,7 +542,7 @@ function imageLayer() {
 }
 
 function bitmapStem(entry, revision = entry.revision) {
-  return `${entry.id}\n${revision ?? 'live'}\n${theme()}\n${imageLayer()}`;
+  return `${entry.id}\n${revision ?? 'live'}\n${theme()}\n${imageLayer()}${hopsKey()}`;
 }
 
 function bitmapKey(entry, level) {
@@ -701,7 +703,7 @@ async function rasterize(entry, level) {
 async function bake(entry, level) {
   if (!hasImages(entry)) throw new Error('nothing to draw');
   const layer = imageLayer() === 'pictures' ? 'pictures-' : '';
-  const cacheKey = entry.revision && renderingKey(entry.path, entry.revision, `${theme()}-${layer}${level}-${IMAGE_CACHE}`);
+  const cacheKey = entry.revision && renderingKey(entry.path, entry.revision, `${theme()}-${layer}${level}-${imageCache()}`);
   const blob = cacheKey && await cacheGet(cacheKey);
   if (blob) return createImageBitmap(blob, BITMAP_OPTIONS);
   // Drawing an SVG into a bitmap blocks the page; let a zoom finish first.
@@ -2507,7 +2509,7 @@ async function saveTags(entry, text) {
       const index = { ...(entry.index || designIndex(loadDocument(document))), tags };
       const revision = saved?.revision || null;
       if (revision) {
-        await cachePut(renderingKey(entry.path, revision, DRAWING_CACHE), entry.svg);
+        await cachePut(renderingKey(entry.path, revision, drawingCache()), entry.svg);
         await cachePut(renderingKey(entry.path, revision, INDEX_CACHE), index);
         for (const level of IMAGE_LEVELS) {
           const bitmap = state?.bitmaps.get(bitmapKey(entry, level));
@@ -3129,6 +3131,11 @@ function deskState(generation, source, startup = false) {
     arranged: null, arrangeTimer: null, motion: null, layouts: new Map(),
     arrived: new Map(), flight: null, opening: false,
   };
+}
+
+/** The designs on the desk are drawn again, after a setting that changes each drawing. */
+export function redrawDesk() {
+  if (state) void reloadDesk({ quiet: true, pick: state.selected });
 }
 
 /** Lay the desk out again from the document list, after another folder or

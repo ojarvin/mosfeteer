@@ -53,7 +53,9 @@ Candidate paths are ordered by:
 5. visible bend count,
 6. Manhattan length, each segment within two cells of a block-diagram or
    signal-flow part counting three cells more (`roomScore`),
-7. bends near the route's midpoint, then crossings with existing wires.
+7. the pins that it closes in: a wire along the one cell in front of a pin
+   leaves no way out for that pin's own wire (`closedPins`),
+8. bends near the route's midpoint, then crossings with existing wires.
 
 When no usual shape is safe, a wire between two pins goes out from one pin,
 along a free row or column, and back to the other, with four bends
@@ -87,10 +89,14 @@ through a label costs two cells for each cell of it, and a wire keeps two cells 
 short detour gives that (`BESIDE_WIRE_COST`). `cross` draws two mirrored nets
 that change sides as an X on their center line (`drawMirroredCross`,
 `src/core/cross-coupling.js`): up to four cells wide and high, clear of
-bodies, pins, and other wires, and at most twice as wide as high where one fits. The feedback of two mirrored
-gates to each other becomes the same X on its own, when `connect`, `wireTo`, or a
-wire of the editor completes it (`crossNetFeedback`, `crossPinFeedback`); a wire that the user
-shaped, or no room for the X, leaves the wires as they are. A bar of the tree with legs off
+bodies, pins, and other wires, and at most twice as wide as high where one fits. Two wires become the same X
+on their own when `connect`, `wireTo`, or a wire of the editor completes the second one, the two
+are mirror images, and each goes to the other side of the center line (`crossNet`, `crossPins`):
+between the parts of a transistor circuit, or the feedback of gates (`canCross`). Wires that go
+forward from gate to gate, and block diagrams, stay square. The X stays away where the user shaped
+a wire, where a net has a label, and where it has no room. In the editor it is an undo entry of its
+own (`commitWire`, main.js): one Undo gives the square wires, and a pair whose pins were joined
+before the edit (`netsOfPins`) never gets the X again. A bar of the tree with legs off
 both its sides, each running straight to a pin, then slides to halfway between
 those pins (`centreBars`), so a tail node under a pair is a tee whose bar sits
 halfway between the sources and the tail drain. A fresh layout routes between

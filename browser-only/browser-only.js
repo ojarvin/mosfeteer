@@ -21785,7 +21785,7 @@ show: 0,
 mirrorY: 0,
 json: 0,
 explain: 0,
-grid: 0,
+grid: 0, hops: 0,
 after: 1,
 beat: 1,
 case: 0,
@@ -22431,7 +22431,7 @@ return [
 '                                   and TEXT below the arrow. --break N,... removes time from slot N with two S curves through all rows.',
 '                                   N:rows breaks each row. --clear arrows,marks,spans,breaks (or all) removes these items first.',
 '                                   These items move with their edges when the waves change. If an edge is removed, its item waits for it.',
-'  svg [file] [--grid] [--beat N] - Show the drawing, or one beat of it, as SVG. The CLI writes it to the file. Else --json contains it.',
+'  svg [file] [--grid] [--hops] [--beat N] - Show the drawing, or one beat of it, as SVG. The CLI writes it to the file. Else --json contains it.',
 '  save <file> | load <file>      - Save or load a JSON snapshot.',
 `Flags: --json prints a machine-readable result. All coordinates are on the ${GRID}-unit grid.`,
 ].join('\n');
@@ -23417,7 +23417,7 @@ return result(`${group.map((c) => c.refdes).join(' ')} drawn ${state}`, null, tr
 if (cmd === 'svg' || cmd === 'export') {
 const file = flags.file ? flags.file[0] : pos[0] || 'data/preview.svg';
 const beat = flags.beat ? resolveBeat(circuit, beatIndex(circuit, flags.beat[0])) : null;
-const svg = svgString(circuit, { grid: !!flags.grid, terminals: false, junctions: false, background: true, ...(beat ? { beat: { view: beat, timing: timingBeatBands(circuit, beat.index) } } : {}) });
+const svg = svgString(circuit, { grid: !!flags.grid, ...(flags.hops ? { wireHops: true } : {}), terminals: false, junctions: false, background: true, ...(beat ? { beat: { view: beat, timing: timingBeatBands(circuit, beat.index) } } : {}) });
 if (io?.writeTextFile) {
 io.writeTextFile(file, svg);
 return result(`wrote ${file} (${svg.length} bytes)`, null);
@@ -25849,8 +25849,9 @@ __exports.vcm = vcm;
 
 __modules["src/core/cross-coupling.js"] = function (__require, __exports) {
 __exports.drawMirroredCross = drawMirroredCross;
-__exports.crossNetFeedback = crossNetFeedback;
-__exports.crossPinFeedback = crossPinFeedback;
+__exports.netsOfPins = netsOfPins;
+__exports.crossNet = crossNet;
+__exports.crossPins = crossPins;
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
 let samePoint, segmentsIntersect; __bind(() => { ({ samePoint, segmentsIntersect } = __require("src/core/geometry.js")); });
 let segThroughInterior; __bind(() => { ({ segThroughInterior } = __require("src/core/router.js")); });
@@ -25858,7 +25859,7 @@ let pointOnPath, unitEdges; __bind(() => { ({ pointOnPath, unitEdges } = __requi
 const FULL_SIZE = 4 * GRID;
 const FLAT = 2;
 const REACH = 12;
-const within = (edges, all) => [...edges].every((edge) => all.has(edge));
+const within = (edges, all) => !!edges && !!all && [...edges].every((edge) => all.has(edge));
 const segments = (path) => path.slice(1).map((p, i) => [path[i], p]);
 function mirroredFrame(circuit, refs, env) {
 const pins = refs.map((ref) => {
@@ -25870,15 +25871,15 @@ for (const [u, v] of [['x', 'y'], ['y', 'x']]) {
 const [a1, a2, b1, b2] = pins;
 const center = (a1.at[u] + b1.at[u]) / 2;
 const mirrored = (a, b) => a.at[v] === b.at[v] && a.at[u] + b.at[u] === 2 * center && a.dir[u] === -b.dir[u] && a.dir[v] === b.dir[v];
-if (center % GRID || !mirrored(a1, b1) || !mirrored(a2, b2)) continue;
+if (center % (GRID / 2) || !mirrored(a1, b1) || !mirrored(a2, b2)) continue;
 const frame = ({ ref, at, dir }) => ({ ref, u: at[u] - center, v: at[v], du: dir[u], dv: dir[v] });
 const [near, far] = [[a1, b1], [a2, b2]].map((pair) => pair.map(frame)).sort((p, q) => Math.abs(p[0].u) - Math.abs(q[0].u) || wired(p) - wired(q));
 if (!near[0].u || Math.sign(near[0].u) === Math.sign(far[0].u)) continue;
-return { pairs: [[near[0], far[0]], [near[1], far[1]]], world: (pu, pv) => ({ [u]: pu + center, [v]: pv }) };
+return { offset: Math.abs(center % GRID), pairs: [[near[0], far[0]], [near[1], far[1]]], world: (pu, pv) => ({ [u]: pu + center, [v]: pv }) };
 }
 return null;
 }
-function* candidates([near, far]) {
+function* candidates([near, far], offset) {
 const side = Math.sign(near.u);
 const s = Math.abs(near.u);
 const e = Math.abs(far.u);
@@ -25886,8 +25887,8 @@ if (!far.dv) return;
 const inward = near.du === -side;
 if (!inward && !near.dv) return;
 const from = inward ? far.dv : near.dv;
-const widest = inward ? s - GRID : s;
-for (let w = GRID; w <= widest; w += GRID) {
+const widest = inward && s >= 2 * GRID ? s - GRID : s;
+for (let w = offset || GRID; w <= widest; w += GRID) {
 for (let i = inward ? 0 : 1; i <= REACH; i++) {
 const start = near.v + from * i * GRID;
 for (let j = 1; j <= REACH; j++) {
@@ -25900,7 +25901,7 @@ const square = Math.max(height, 2 * w) / Math.min(height, 2 * w);
 const sharp = !inward && w === s && Math.sign(end - start) !== near.dv ? 1 : 0;
 yield { path, rank: [Math.max(FLAT, square), -Math.min(height, FULL_SIZE) - Math.min(2 * w, FULL_SIZE), sharp, square, i, j] };
 if (height <= FLAT * 2 * w) continue;
-const middle = snap((start + end) / 2);
+const middle = snap((start + end) / 2 - offset) + offset;
 const half = Math.sign(end - start) * w;
 const long = [[near.u, near.v], ...lead, [side * w, start], [side * w, middle - half], [-side * w, middle + half], [-side * w, end], [-side * e, end], [far.u, far.v]];
 yield { path: long, rank: [FLAT, -2 * Math.min(2 * w, FULL_SIZE), sharp, FLAT, i, j] };
@@ -25948,7 +25949,7 @@ return { drawn, wire, crossings, names, passed };
 };
 let best = null;
 const flip = (path) => path.map(([u, v]) => [-u, v]);
-for (const { path, rank } of candidates(frame.pairs[0])) {
+for (const { path, rank } of candidates(frame.pairs[0], frame.offset)) {
 const legs = [path, flip(path)].map((one, i) => examine(one, nets[i], frame.pairs[i].map(({ ref }) => `${ref.comp}.${ref.term}`)));
 if (legs.some((leg) => !leg)) continue;
 const meets = segments(legs[0].drawn).flatMap((p) => segments(legs[1].drawn).filter((q) => segmentsIntersect(...p, ...q)));
@@ -25960,44 +25961,71 @@ if (!best || (first >= 0 && order[first] < best.order[first])) best = { order, l
 if (!best) throw new Error('there is no room for the X. Put the rows farther apart, and then use cross');
 const topology = circuit._snapshotNetTopology();
 try {
-return best.legs.map(({ wire }, i) => circuit.wireTo(frame.pairs[i][0].ref, wire.at(-1), wire.slice(1, -1), { allowDiagonal: true }));
+return best.legs.map(({ wire }, i) => circuit.wireTo(frame.pairs[i][0].ref, wire.at(-1), wire.slice(1, -1), { allowDiagonal: true, literal: true, cross: false }));
 } catch (err) {
 circuit._restoreNetTopology(topology);
 throw err;
 }
 }
 const GATE = /_gate$|^(?:inverter|buffer|tristate_)/;
-function mirrorGate(circuit, part, axis, center) {
-const image = (p) => ({ ...p, [axis]: 2 * center - p[axis] });
-const pins = part.terminalDefs.map((t) => [t.name, image(part.terminalWorld(t.name))]);
-const input = (name) => name !== 'y' && name !== 'en';
-return [...circuit.components.values()].find((other) => other !== part && other.type === part.type && pins.every(([name, at]) =>
-other.terminalDefs.some((t) => (t.name === name || (input(t.name) && input(name))) && samePoint(other.terminalWorld(t.name), at))));
+const PASSIVE = /^(?:variable_)?(?:resistor|capacitor|inductor)$|^impedance$|^switch_/;
+const ANALOG = /^(?:[np]mosb?|npn|pnp|diode|gm|opamp)$/;
+const isAnalog = (part) => ANALOG.test(part.type) || PASSIVE.test(part.type);
+function canCross(circuit, from, to, along) {
+const [a, b] = [from, to].map(({ comp }) => circuit.components.get(comp));
+if (!a || !b || a === b) return false;
+if (isAnalog(a) && isAnalog(b)) return true;
+if (!GATE.test(a.type) || !GATE.test(b.type) || from.term !== 'y' || to.term === 'y' || to.term === 'en') return false;
+const [out, body, end] = [a.terminalWorld('y'), a.terminalWorld('a'), b.terminalWorld(to.term)].map((p) => p[along]);
+return out !== body && Math.sign(out - body) === Math.sign(out - end);
 }
-function reciprocalFeedback(circuit, from, to) {
-const [gate, reader] = [from, to].map(({ comp }) => circuit.components.get(comp));
-if (![gate, reader].every((part) => part && GATE.test(part.type)) || from.term !== 'y' || to.term === 'y' || to.term === 'en') return null;
-const p = gate.terminalWorld('y');
-const q = reader.terminalWorld(to.term);
-for (const [axis, along] of [['y', 'x'], ['x', 'y']]) {
-const body = gate.terminalWorld('a')[along];
-if (p[along] === body || Math.sign(p[along] - body) !== Math.sign(p[along] - q[along])) continue;
+function mirrorPin(circuit, ref, axis, center) {
+const part = circuit.components.get(ref.comp);
+const image = (name) => { const p = part.terminalWorld(name); return { ...p, [axis]: 2 * center - p[axis] }; };
+const equal = PASSIVE.test(part.type) ? () => true : GATE.test(part.type) ? (name) => name !== 'y' && name !== 'en' : () => false;
+const pinAt = (other, name) => other.terminalDefs.find((t) => (t.name === name || (equal(t.name) && equal(name))) && samePoint(other.terminalWorld(t.name), image(name)));
 for (const other of circuit.components.values()) {
-if (other === reader || other.type !== reader.type) continue;
-const center = (other.terminalWorld('y')[axis] + reader.terminalWorld('y')[axis]) / 2;
-if (Math.sign(p[axis] - center) !== -Math.sign(q[axis] - center) || mirrorGate(circuit, reader, axis, center) !== other) continue;
-const pin = other.terminalDefs.find((t) => samePoint(other.terminalWorld(t.name), { ...q, [axis]: 2 * center - q[axis] }));
-const source = mirrorGate(circuit, gate, axis, center);
-const refs = source && [{ comp: source.refdes, term: 'y' }, { comp: other.refdes, term: pin.name }, from, to];
-const first = refs && circuit.netOfTerminal(refs[0]);
+if (other === part || other.type !== part.type || !part.terminalDefs.every((t) => pinAt(other, t.name))) continue;
+return { comp: other.refdes, term: pinAt(other, ref.term).name };
+}
+return null;
+}
+function mirroredWire(circuit, from, to) {
+const [p, q] = [from, to].map((ref) => circuit.components.get(ref.comp).terminalWorld(ref.term));
+const reader = circuit.components.get(to.comp);
+for (const [axis, along] of [['y', 'x'], ['x', 'y']]) {
+if (!canCross(circuit, from, to, along)) continue;
+const centers = new Set([...circuit.components.values()].filter((other) => other !== reader && other.type === reader.type)
+.flatMap((other) => other.worldTerminals().filter((t) => t[along] === q[along]).map((t) => (t[axis] + q[axis]) / 2)));
+for (const center of centers) {
+if (Math.sign(p[axis] - center) !== -Math.sign(q[axis] - center)) continue;
+if (isAnalog(reader) && Math.abs(q[axis] - center) > Math.abs(p[axis] - center)) continue;
+const refs = [mirrorPin(circuit, from, axis, center), mirrorPin(circuit, to, axis, center), from, to];
+const first = refs[0] && refs[1] && circuit.netOfTerminal(refs[0]);
 if (first && first === circuit.netOfTerminal(refs[1])) return { first, refs };
 }
 }
 return null;
 }
-function crossFeedback(circuit, pins) {
-const [from, to] = pins[0].term === 'y' ? pins : [...pins].reverse();
-const found = reciprocalFeedback(circuit, from, to);
+function legOf(circuit, net, pin) {
+const branches = net.paths();
+const own = branches.filter((path) => pointOnPath(pin, path));
+const from = own.length === 1 && [own[0], [...own[0]].reverse()].find((path) => samePoint(path[0], pin));
+if (!from) return null;
+const stops = [...net.junctions, ...net.terminalWorlds().filter((p) => p && !samePoint(p, pin))];
+for (let i = 1; i < from.length; i++) {
+const [a, b] = [from[i - 1], from[i]];
+const [stop] = stops.filter((p) => pointOnPath(p, [a, b])).sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y));
+if (!stop) continue;
+const kept = [stop, ...from.slice(i)].filter((p, k) => !k || !samePoint(p, stop));
+const others = branches.filter((path) => path !== own[0]);
+const double = segments(kept).every(([p, q]) => others.some((path) => segments(path).some((ends) => pointOnPath(p, ends) && pointOnPath(q, ends))));
+return { path: [...from.slice(0, i), stop], rest: double ? others : [...others, kept] };
+}
+return null;
+}
+function crossWires(circuit, from, to) {
+const found = mirroredWire(circuit, from, to);
 if (!found) return null;
 const { first, refs } = found;
 const net = circuit.netOfTerminal(from);
@@ -26005,11 +26033,21 @@ if (net === first || (circuit.netOfTerminal(to) ?? net) !== net) return null;
 const nets = net ? [first, net] : [first];
 if ([...circuit.labels.values()].some((label) => nets.some((one) => one.id === label.netId))) return null;
 const drawn = nets.map((one) => unitEdges(one.paths()));
+const legs = [];
 const routed = (one, i) => {
 const [output, input] = [refs[2 * i], refs[2 * i + 1]];
-if (one.allowDiagonal || Object.keys(one.wireStyles).length) return false;
-if (!drawn[i].size || !one.terminals.some((ref) => ref.comp === input.comp && ref.term === input.term)) return true;
+if (Object.keys(one.wireStyles).length) return false;
 const ends = [output, input].map((ref) => circuit.getComponent(ref.comp).terminalWorld(ref.term));
+const wired = one.terminals.some((ref) => ref.comp === input.comp && ref.term === input.term);
+if (one.allowDiagonal) {
+legs[i] = wired ? legOf(circuit, one, ends[1]) : { rest: one.paths() };
+if (!legs[i]?.path) return !!legs[i];
+const { path } = legs[i];
+const edges = unitEdges([path]);
+return [ends[0], path.at(-1)].some((end) => [[one.id], nets.map(({ id }) => id)].some((without) =>
+circuit._pairRoutes(end, path[0], circuit._netEnv(new Set(without))).some((route) => within(edges, unitEdges([route])))));
+}
+if (!drawn[i]?.size || !wired) return true;
 return [[one.id], nets.map(({ id }) => id)].some((without) => circuit._routerMade(one, without) ||
 circuit._pairRoutes(...ends, circuit._netEnv(new Set(without))).some((path) => within(unitEdges([path]), drawn[i])));
 };
@@ -26019,11 +26057,13 @@ try {
 for (const [i, one] of nets.entries()) {
 const input = refs[2 * i + 1];
 one.terminals = one.terminals.filter((ref) => ref.comp !== input.comp || ref.term !== input.term);
-Object.assign(one, { branches: null, route: null, junctions: [], preserveEmpty: true });
+if (legs[i]) circuit._installLiteralPaths(one, legs[i].rest);
+else Object.assign(one, { branches: null, route: null, junctions: [] });
+one.preserveEmpty = true;
 }
 circuit.invalidateRoutingCache();
 for (const [i, one] of nets.entries()) {
-if (one.terminals.length < 2) continue;
+if (legs[i] || one.terminals.length < 2) continue;
 if (circuit.rerouteNet(one, 'refresh') === false || !within(unitEdges(one.paths()), drawn[i])) throw new Error('the other wires change');
 }
 drawMirroredCross(circuit, refs);
@@ -26034,20 +26074,25 @@ circuit.syncJunctionSolders();
 return null;
 }
 }
-function crossNetFeedback(circuit, net) {
-if (net.allowDiagonal) return null;
-for (const from of net.terminals.filter((ref) => ref.term === 'y')) {
-for (const to of net.terminals) {
-const drawn = to !== from && crossFeedback(circuit, [from, to]);
-if (drawn) return drawn;
+const keyOf = (ref) => `${ref.comp}.${ref.term}`;
+function netsOfPins(circuit) {
+return new Map([...circuit.nets.values()].flatMap((net) => net.terminals.map((ref) => [keyOf(ref), net.id])));
 }
+function crossNet(circuit, net, before) {
+const joined = (from, to) => before.has(keyOf(from)) && before.get(keyOf(from)) === before.get(keyOf(to));
+for (const from of net.terminals) for (const to of net.terminals) {
+const drawn = to !== from && !joined(from, to) && crossWires(circuit, from, to);
+if (drawn) return drawn;
 }
 return null;
 }
-function crossPinFeedback(circuit, ref, point) {
+function crossPins(circuit, ref, point) {
+const one = { comp: ref.comp, term: ref.term };
 for (const part of circuit.components.values()) {
-const pin = GATE.test(part.type) && part.terminalDefs.find((t) => samePoint(part.terminalWorld(t.name), point));
-if (pin) return crossFeedback(circuit, [{ comp: ref.comp, term: ref.term }, { comp: part.refdes, term: pin.name }]);
+const pin = part.terminalDefs.find((t) => samePoint(part.terminalWorld(t.name), point));
+const other = pin && { comp: part.refdes, term: pin.name };
+const drawn = other && (crossWires(circuit, one, other) || crossWires(circuit, other, one));
+if (drawn) return drawn;
 }
 return null;
 }
@@ -28181,7 +28226,7 @@ const square = Math.abs(dot) < 1e-6;
 if (!straight && !square) return false;
 return a.pKey === b.pKey || a.reachKey === b.pKey || b.reachKey === a.pKey;
 }
-function joinInkPaths(ds, width) {
+function joinInkPaths(ds, width, toPath = lineD) {
 const half = width / 2;
 const kept = [];
 const lines = [];
@@ -28190,7 +28235,7 @@ const parsed = polylines(d);
 if (parsed) lines.push(...parsed);
 else kept.push(d);
 }
-if (!(half > 0)) return [...kept, ...lines.map(lineD)].join(' ');
+if (!(half > 0)) return [...kept, ...lines.map((line) => toPath(line))].join(' ');
 const ends = lines.flatMap((line, index) => [lineEnd(line, index, true, half), lineEnd(line, index, false, half)]);
 const byPoint = new Map();
 const at = (k) => {
@@ -28244,7 +28289,7 @@ if (!startFree && !endFree) continue;
 out.push(walk(index, startFree));
 }
 for (let index = 0; index < lines.length; index++) if (!used.has(index)) out.push(walk(index, true));
-return [...kept, ...out.map((points) => lineD(dropRepeats(points)))].join(' ');
+return [...kept, ...out.map((points) => toPath(dropRepeats(points)))].join(' ');
 }
 function dropRepeats(points) {
 return points.filter((p, i) => i === 0 || key(p) !== key(points[i - 1]));
@@ -29123,11 +29168,11 @@ let roomyType; __bind(() => { ({ roomyType } = __require("src/core/components/ca
 let SOURCE_WAVEFORMS, WAVEFORM_TYPES; __bind(() => { ({ SOURCE_WAVEFORMS, WAVEFORM_TYPES } = __require("src/core/components/current.js")); });
 let netUnroutedPins; __bind(() => { ({ netUnroutedPins } = __require("src/core/unrouted-pins.js")); });
 let balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute, wireAround; __bind(() => { ({ balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute, wireAround } = __require("src/core/router.js")); });
-let crossNetFeedback, crossPinFeedback; __bind(() => { ({ crossNetFeedback, crossPinFeedback } = __require("src/core/cross-coupling.js")); });
+let crossNet, crossPins, netsOfPins; __bind(() => { ({ crossNet, crossPins, netsOfPins } = __require("src/core/cross-coupling.js")); });
 let collapseCollinear; __bind(() => { ({ collapseCollinear } = __require("src/core/wireedit.js")); });
 let busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect; __bind(() => { ({ busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } = __require("src/core/bus.js")); });
 let DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth; __bind(() => { ({ DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth } = __require("src/core/style.js")); });
-let cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, unitEdges, validateWiring, wireSegments; __bind(() => { ({ cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, unitEdges, validateWiring, wireSegments } = __require("src/core/wiring.js")); });
+let cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, sameEdges, unitEdges, validateWiring, wireSegments; __bind(() => { ({ cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, sameEdges, unitEdges, validateWiring, wireSegments } = __require("src/core/wiring.js")); });
 let arrowheadEnds, arrowheadOf, bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry; __bind(() => { ({ arrowheadEnds, arrowheadOf, bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } = __require("src/core/line-style.js")); });
 let SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey; __bind(() => { ({ SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } = __require("src/core/beats.js")); });
 let TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines; __bind(() => { ({ TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines } = __require("src/core/transfer-function.js")); });
@@ -31311,7 +31356,7 @@ function pathHasDiagonal(path = []) {
 for (let i = 1; i < path.length; i++) if (isDiagonalSegment(path[i - 1], path[i])) return true;
 return false;
 }
-function diagonalDraftPath(circuit, endpoints, env) {
+function diagonalDraftPath(circuit, endpoints, env, literal = false) {
 const points = endpoints.map((p) => snapPoint(p.x, p.y));
 const pinAt = (p) => [...circuit.components.values()].some((c) => c.type !== 'solder' &&
 c.terminalDefs.some((t) => {
@@ -31323,7 +31368,7 @@ for (let i = 1; i < points.length; i++) {
 const a = points[i - 1];
 const b = points[i];
 if (a.x === b.x && a.y === b.y) continue;
-const pinLeg = (i === 1 && pinAt(a)) || (i === points.length - 1 && pinAt(b));
+const pinLeg = !literal && ((i === 1 && pinAt(a)) || (i === points.length - 1 && pinAt(b)));
 const leg = pinLeg ? smartRoute(a, b, { ...env, allowDiagonal: false }) : [a, b];
 if (!leg) return null;
 for (const point of leg.slice(1)) path.push({ x: point.x, y: point.y });
@@ -31452,9 +31497,6 @@ clear() {
 this.version += 1;
 super.clear();
 }
-}
-function sameEdges(a, b) {
-return !!a && !!b && a.size === b.size && [...a].every((e) => b.has(e));
 }
 class Circuit {
 get labels() {
@@ -33057,6 +33099,7 @@ const pins = new Map();
 const pinRects = new Map();
 const roomRects = [];
 const roomPins = new Set();
+const exits = new Map();
 const gateCandidates = [];
 const gateCounts = new Map();
 const netOfPin = this.netsByPin();
@@ -33068,7 +33111,12 @@ const roomy = roomyType(c.type);
 if (roomy) roomRects.push(body);
 for (const t of c.terminalDefs) {
 const w = c.terminalWorld(t.name);
-pins.set(`${w.x},${w.y}`, this._pinDir(c, t, w.x, w.y));
+const dir = this._pinDir(c, t, w.x, w.y);
+pins.set(`${w.x},${w.y}`, dir);
+if (dir) {
+const exit = `${w.x + dir.x * GRID},${w.y + dir.y * GRID}`;
+exits.set(exit, [...(exits.get(exit) || []), `${w.x},${w.y}`]);
+}
 if (roomy) roomPins.add(`${w.x},${w.y}`);
 const key = `${w.x},${w.y}`;
 if (!pinRects.has(key)) pinRects.set(key, []);
@@ -33097,7 +33145,7 @@ if (isShapeKind(l.kind)) continue;
 if (l.isNetLabel() && excluded.has(l.netId)) continue;
 labelRects.push(l.inkRect());
 }
-const env = { rects, pins, pinRects, gatePassages, wires, labelRects, roomRects, roomPins };
+const env = { rects, pins, pinRects, gatePassages, wires, labelRects, roomRects, roomPins, exits };
 this._routingEnvCache.set(key, env);
 return env;
 }
@@ -33912,12 +33960,12 @@ return paths.every((_, i) => find(i) === root);
 _namedNetNames(nets) {
 return [...new Set(nets.map((net) => canonicalNetName(net.name)).filter(Boolean))];
 }
-_syncJoinedNet(net, { settle = true } = {}) {
+_syncJoinedNet(net, before = null) {
 this._syncReferenceMarkerNetName(net);
 this._syncAnalysisAttributes(net);
 this._syncInterfacePinLabels(net, { enforceName: true });
-if (!settle) return;
-this._drawCrossings(net);
+if (!before) return;
+this.drawCrossings(net, before);
 this.syncJunctionSolders();
 }
 _syncAnalysisAttributes(net) {
@@ -33998,6 +34046,7 @@ return primary;
 }
 connect(...refs) {
 this.invalidateRoutingCache();
+const before = netsOfPins(this);
 const okRefs = refs.map((r) => this.resolveTerm(r));
 for (let i = 0; i < okRefs.length; i++) {
 for (let j = i + 1; j < okRefs.length; j++) {
@@ -34015,7 +34064,7 @@ const involvedNets = [...new Set(involved.values())];
 this._mergeNameConflict(involvedNets, { allowConflict: true });
 if (involvedNets.length === 1 &&
 okRefs.every((r) => involved.has(`${r.comp}.${r.term}`))) {
-this._syncJoinedNet(involvedNets[0], { settle: false });
+this._syncJoinedNet(involvedNets[0]);
 return involvedNets[0];
 }
 const topology = this._snapshotNetTopology();
@@ -34041,7 +34090,7 @@ primary.route = primary.branches?.[0] ? clonePath(primary.branches[0], primary.a
 primary.junctions = [...junctions, ...primary.junctions].filter((point, index, all) =>
 all.findIndex((other) => other.x === point.x && other.y === point.y) === index);
 this._reduceNet(primary);
-this._syncJoinedNet(primary);
+this._syncJoinedNet(primary, before);
 return primary;
 }
 let net;
@@ -34070,7 +34119,7 @@ connected.terminals.push({ ...r });
 }
 }
 if (net) {
-this._syncJoinedNet(net, { settle: false });
+this._syncJoinedNet(net);
 return net;
 }
 } catch (err) {
@@ -34104,14 +34153,14 @@ if (!involved.has(key)) net.terminals.push(r);
 const addedNew = okRefs.some((r) => !involved.has(`${r.comp}.${r.term}`));
 if (addedNew && net.terminals.length >= 2) {
 try {
-if (this.rerouteNet(net, 'refresh') === false && !crossNetFeedback(this, net)) throw new Error('there is no clear route for the wire. Move a part to make room.');
+if (this.rerouteNet(net, 'refresh') === false && !crossNet(this, net, before)) throw new Error('there is no clear route for the wire. Move a part to make room.');
 } catch (err) {
 this._restoreNetTopology(topology);
 throw err;
 }
 }
 this._reduceNet(net);
-this._syncJoinedNet(net);
+this._syncJoinedNet(net, before);
 return net;
 }
 _pathEntries(net) {
@@ -34416,6 +34465,7 @@ error.names = names;
 throw error;
 }
 this.invalidateRoutingCache();
+const before = netsOfPins(this);
 const primary = nets.find((net) => name && canonicalNetName(net.name) === name) || nets[0];
 const others = nets.filter((net) => net !== primary);
 const allowDiagonal = nets.some((net) => net.allowDiagonal);
@@ -34429,7 +34479,7 @@ primary.branches = branches;
 this._splitBranchesAt(primary, [p]);
 primary.route = clonePath(primary.branches[0], allowDiagonal);
 primary.junctions = uniquePoints([...this._netJunctions(primary, primary.branches), ...junctions, p]);
-this._syncJoinedNet(primary);
+this._syncJoinedNet(primary, before);
 return primary;
 }
 _gateBusPassThroughs(net) {
@@ -34602,8 +34652,8 @@ this._installLiteralPaths(a, [entry(a, paths[0]).points]);
 this._installLiteralPaths(b, [entry(b, paths[1]).points]);
 return true;
 }
-_drawCrossings(net) {
-if (!this._inferCrossCoupling(new Set([net]))) crossNetFeedback(this, net);
+drawCrossings(net, before) {
+return this._inferCrossCoupling(new Set([net])) || !!crossNet(this, net, before);
 }
 wireDirectTo(startRef, endRef, points = []) {
 this.invalidateRoutingCache();
@@ -34659,6 +34709,7 @@ return net;
 }
 wireTo(termRef, meet, points = [], options = null) {
 this.invalidateRoutingCache();
+const before = netsOfPins(this);
 if (!Array.isArray(points)) { options = points; points = []; }
 const allowDiagonal = diagonalRouteRequested(options);
 const term = this.resolveTerm(termRef);
@@ -34709,13 +34760,13 @@ break;
 }
 }
 const newPath = allowDiagonal
-? diagonalDraftPath(this, [srcPos, ...waypoints, P], env) ??
-(targetNet && !mergingExisting ? diagonalDraftPath(this, [srcPos, ...waypoints, P], this._netEnv(targetNet.id)) : null)
+? diagonalDraftPath(this, [srcPos, ...waypoints, P], env, options.literal) ??
+(targetNet && !mergingExisting ? diagonalDraftPath(this, [srcPos, ...waypoints, P], this._netEnv(targetNet.id), options.literal) : null)
 : waypoints.length
 ? clonePath([srcPos, ...waypoints, P])
 : routed || direct;
 if (!newPath) {
-const crossed = crossPinFeedback(this, term, P);
+const crossed = crossPins(this, term, P);
 if (crossed) return crossed;
 throw new Error('there is no clear route for the wire. Move a part to make room.');
 }
@@ -34772,7 +34823,7 @@ throw new Error('there is no clear route for the wire. Move a part to make room.
 if (relay) this.rerouteNet(net, 'refresh');
 this._syncReferenceMarkerNetName(net);
 this._syncInterfacePinLabels(net, { enforceName: true });
-this._drawCrossings(net);
+if (options?.cross ?? !points.length) this.drawCrossings(net, before);
 this.syncJunctionSolders();
 return net;
 }
@@ -34798,6 +34849,7 @@ return !!route && sameEdges(unitEdges([[from, ...waypoints, to]]), unitEdges([ro
 }
 wirePointTo(point, meet, points = [], netId = null, options = null) {
 this.invalidateRoutingCache();
+const before = netsOfPins(this);
 if (!Array.isArray(points)) { options = points; points = []; }
 if (netId && typeof netId === 'object' && options == null) { options = netId; netId = null; }
 const allowDiagonal = diagonalRouteRequested(options);
@@ -34866,7 +34918,7 @@ if (!preserveExistingGeometry) this._reduceNet(net);
 else this._joinGrownBranches(net);
 this._syncReferenceMarkerNetName(net);
 this._syncInterfacePinLabels(net, { enforceName: true });
-this._drawCrossings(net);
+if (options?.cross ?? !points.length) this.drawCrossings(net, before);
 this.syncJunctionSolders();
 return net;
 }
@@ -35251,10 +35303,11 @@ const r = this.resolveTerm(ref);
 if (net.terminals.some((t) => t.comp === r.comp && t.term === r.term)) return net;
 const other = this.netOfTerminal(r);
 if (other) throw new Error(`${r.comp}.${r.term} is on net ${other.id}. Connect it to a pin of ${net.id} to join the two nets, or disconnect it first.`);
+const before = netsOfPins(this);
 net.terminals.push(r);
 this._syncReferenceMarkerNetName(net);
 this._syncInterfacePinLabels(net, { enforceName: true });
-this._drawCrossings(net);
+this.drawCrossings(net, before);
 this.syncJunctionSolders();
 return net;
 }
@@ -39410,6 +39463,7 @@ __exports.componentShapeSvg = componentShapeSvg;
 __exports.labelShapeSvg = labelShapeSvg;
 __exports.viewportFrame = viewportFrame;
 __exports.viewportGridPath = viewportGridPath;
+__exports.setDrawingPreferences = setDrawingPreferences;
 __exports.svgString = svgString;
 __exports.signalDirectionSvg = signalDirectionSvg;
 __exports.editorOverlay = editorOverlay;
@@ -39437,6 +39491,7 @@ let cursorLayout; __bind(() => { ({ cursorLayout } = __require("src/core/plot-cu
 let mathItalic, mathRuns; __bind(() => { ({ mathItalic, mathRuns } = __require("src/core/math-text.js")); });
 let joinInkPaths; __bind(() => { ({ joinInkPaths } = __require("src/core/ink-join.js")); });
 let parseTabular, tableHtml; __bind(() => { ({ parseTabular, tableHtml } = __require("src/core/tabular.js")); });
+let hopPath, wireHops; __bind(() => { ({ hopPath, wireHops } = __require("src/core/wire-hops.js")); });
 let joinSegments, stackOutline, stackedBoxes, wireEchoes; __bind(() => { ({ joinSegments, stackOutline, stackedBoxes, wireEchoes } = __require("src/core/box-stack.js")); });
 function pt(x, y) {
 return `${fmt(x)} ${fmt(y)}`;
@@ -40283,8 +40338,15 @@ return d.join(' ');
 function viewportGridSvg(vp) {
 return `<path class="grid-line" d="${viewportGridPath(vp)}" fill="none" stroke="${GRID_INK}" stroke-width="1"/>`;
 }
+const drawingPreferences = { wireHops: false };
+function setDrawingPreferences(preferences) {
+Object.assign(drawingPreferences, preferences);
+}
+const wireHopsOn = () => drawingPreferences.wireHops;
+const wireD = (points, hops) => hopPath(points, hops, pt);
+const drawingHops = (circuit) => wireHops([...circuit.nets.values()].map((net) => drawnNetPaths(net)));
 function svgString(circuit, opts = {}) {
-const o = { grid: false, terminals: true, junctions: true, background: true, netNames: false, includeBBox: false, emptyHint: true, ...opts };
+const o = { ...drawingPreferences, grid: false, terminals: true, junctions: true, background: true, netNames: false, includeBBox: false, emptyHint: true, ...opts };
 const ghostRefs = o.ghostRefs instanceof Set ? o.ghostRefs : new Set(o.ghostRefs || []);
 const ghostLabels = o.ghostLabels instanceof Set ? o.ghostLabels : new Set(o.ghostLabels || []);
 const ghostNets = o.ghostNets instanceof Set ? o.ghostNets : new Set(o.ghostNets || []);
@@ -40426,6 +40488,12 @@ parts.push(`<g${childOpacity} data-label-id="${escapeSvg(child.id)}" role="butto
 const underWiresAt = parts.length;
 const underWires = [];
 const nets = [...circuit.nets.values()].sort((a, b) => byDrawOrder(a, b, (x, y) => x.id.localeCompare(y.id)));
+const shownPaths = (net) => {
+const shown = beat?.wires.get(net.id) ?? 'all';
+if (beatFade || shown === 'all') return drawnNetPaths(net);
+return shown === 'none' ? [] : [...shown.shown, ...shown.dimmed].map(({ a, b }) => [a, b]);
+};
+const hops = o.wireHops ? wireHops(nets.map(shownPaths)) : null;
 const ink = new Map();
 const addInk = (attrs, d) => {
 if (!ink.has(attrs)) ink.set(attrs, []);
@@ -40459,8 +40527,9 @@ if (typeof shown === 'object') {
 const faint = new Map();
 const piece = ({ a, b, branch, segment }, opacity, ink = null) => {
 const style = withHighlight({ ...(net.style || {}), ...(net.wireStyles?.[`${branch}:${segment}`] || {}) }, ink || highlight);
-const d = `M ${pt(a.x, a.y)} L ${pt(b.x, b.y)}`;
-if (!opacity && solidStyle(style)) addInk(inkAttrs(style), d);
+const solid = !opacity && solidStyle(style);
+const d = wireD([a, b], solid ? null : hops);
+if (solid) addInk(inkAttrs(style), d);
 else {
 const attrs = `fill="none"${opacity} ${styleAttrs(style, 'wire')}`;
 faint.set(attrs, [...(faint.get(attrs) || []), d]);
@@ -40486,8 +40555,8 @@ if (!pts || pts.length < 2) continue;
 const wireHelp = 'Managed wire — drag orthogonal segments';
 const segmentStyles = net.wireStyles && Object.keys(net.wireStyles).some((key) => key.startsWith(`${branch}:`));
 if (!segmentStyles) {
-const d = pts.map((p, i) => (i === 0 ? `M ${pt(p.x, p.y)}` : `L ${pt(p.x, p.y)}`)).join(' ');
 const inked = !opacity && solidStyle(netStyle);
+const d = wireD(pts, inked ? null : hops);
 const arrowhead = withSignalArrows(netStyle?.arrowhead, signalPins, pts[0], pts.at(-1));
 const geometry = polylineArrowheads(pts, arrowhead, wireArrowheadOptions(pinInsets, pts, arrowhead));
 if (inked) addInk(inkAttrs(netStyle), polylineD(geometry.shaftPoints));
@@ -40502,7 +40571,7 @@ const segmentStyle = withHighlight({ ...(net.style || {}), ...(net.wireStyles[`$
 const inked = !opacity && solidStyle(segmentStyle);
 const arrowhead = withSignalArrows(segmentStyle.arrowhead, signalPins, i === 1 ? a : null, i === pts.length - 1 ? b : null);
 const geometry = polylineArrowheads([a, b], arrowhead, wireArrowheadOptions(pinInsets, [a, b], arrowhead));
-const paintedD = inked ? d : polylineD(geometry.shaftPoints);
+const paintedD = inked ? d : wireD(geometry.shaftPoints, hops);
 if (inked) addInk(inkAttrs(segmentStyle), polylineD(geometry.shaftPoints));
 parts.push(`<path class="wire-managed" d="${paintedD}" fill="none"${opacity} data-net-id="${escapeSvg(net.id)}" data-wire-branch="${branch}" data-wire-segment="${i}" role="button" tabindex="0" aria-label="${escapeSvg(`${wireHelp} on ${net.name || net.id}, segment ${i}`)}" ${styleAttrs(segmentStyle, 'wire')}${inked ? UNPAINTED : ''}><title>${escapeSvg(wireHelp)}</title></path>`);
 parts.push(arrowheadsSvg(geometry.heads, segmentStyle.color, opacity));
@@ -40527,7 +40596,7 @@ const inkLayer = (attrs) => (attrs.includes(FADE_INK) ? 0 : attrs.includes(DIM_I
 for (const [attrs, ds] of [...ink].sort(([a], [b]) => inkLayer(a) - inkLayer(b))) {
 const width = Number(attrs.match(/stroke-width="([\d.]+)"/)?.[1]);
 const joinable = attrs.includes('stroke-linecap="square"') && attrs.includes('stroke-linejoin="miter"');
-parts.push(`<path class="wire-ink" d="${joinable ? joinInkPaths(ds, width) : ds.join(' ')}" fill="none" ${attrs} pointer-events="none"/>`);
+parts.push(`<path class="wire-ink" d="${joinable ? joinInkPaths(ds, width, hops?.size ? (line) => wireD(line, hops) : undefined) : ds.join(' ')}" fill="none" ${attrs} pointer-events="none"/>`);
 }
 const bars = supplyBars(circuit).filter((bar) => !bar.refs.some(beatHiddenRef));
 const barred = new Set(bars.flatMap((bar) => bar.refs));
@@ -40687,6 +40756,8 @@ out.push('</g>');
 return out.join('');
 }
 function editorOverlay(circuit, opts = {}) {
+let hopsFound = null;
+const litD = (points) => wireD(points, (opts.wireHops ?? drawingPreferences.wireHops) ? (hopsFound ||= drawingHops(circuit)) : null);
 const parts = [];
 const beatFrame = opts.beatView?.frame;
 if (beatFrame) {
@@ -40892,12 +40963,12 @@ const net = circuit.nets.get(id);
 if (!net) continue;
 for (const pts of net.paths()) {
 if (!pts || pts.length < 2) continue;
-const d = pts.map((p, i) => (i === 0 ? `M ${pt(p.x, p.y)}` : `L ${pt(p.x, p.y)}`)).join(' ');
+const d = litD(pts);
 parts.push(`<path d="${d}" fill="none" stroke="${SELECT}" stroke-width="7" opacity="0.32" stroke-dasharray="8 5" stroke-linecap="round"/>`);
 }
 }
 for (const { a, b } of opts.previewWireSegments || []) {
-parts.push(`<path d="M ${pt(a.x, a.y)} L ${pt(b.x, b.y)}" fill="none" stroke="${SELECT}" stroke-width="8" opacity="0.55" stroke-dasharray="8 5" stroke-linecap="round"/>`);
+parts.push(`<path d="${litD([a, b])}" fill="none" stroke="${SELECT}" stroke-width="8" opacity="0.55" stroke-dasharray="8 5" stroke-linecap="round"/>`);
 }
 }
 if (opts.netSolder && opts.netSolder.length) {
@@ -40952,7 +41023,7 @@ for (const net of opts.nets || []) {
 const paths = net && typeof net.paths === 'function' ? net.paths() : [net];
 for (const pts of paths) {
 if (!pts || pts.length < 2) continue;
-const d = pts.map((p, i) => (i === 0 ? `M ${pt(p.x, p.y)}` : `L ${pt(p.x, p.y)}`)).join(' ');
+const d = litD(pts);
 parts.push(`<path d="${d}" fill="none" stroke="${SELECT}" stroke-width="16" opacity="0.5" stroke-linecap="round" stroke-linejoin="round"/>`);
 parts.push(`<path d="${d}" fill="none" stroke="${SELECT}" stroke-width="2.4"/>`);
 }
@@ -40970,7 +41041,7 @@ for (const id of opts.diagnostic.nets || []) {
 const net = circuit.nets.get(id);
 for (const pts of net?.paths?.() || []) {
 if (!pts || pts.length < 2) continue;
-const d = pts.map((p, i) => (i === 0 ? `M ${pt(p.x, p.y)}` : `L ${pt(p.x, p.y)}`)).join(' ');
+const d = litD(pts);
 parts.push(`<path d="${d}" fill="none" stroke="${DANGER}" stroke-width="12" opacity="0.3" stroke-linecap="round" stroke-linejoin="round"/>`);
 parts.push(`<path d="${d}" fill="none" stroke="${DANGER}" stroke-width="2.4"/>`);
 }
@@ -40986,7 +41057,7 @@ parts.push(`<circle class="unrouted-pin" cx="${fmt(point.x)}" cy="${fmt(point.y)
 }
 if (opts.wireSegments && opts.wireSegments.length) {
 for (const { a, b } of opts.wireSegments) {
-parts.push(`<path d="M ${pt(a.x, a.y)} L ${pt(b.x, b.y)}" fill="none" stroke="${SELECT}" stroke-width="9" opacity="0.6" stroke-linecap="round"/>`);
+parts.push(`<path d="${litD([a, b])}" fill="none" stroke="${SELECT}" stroke-width="9" opacity="0.6" stroke-linecap="round"/>`);
 }
 }
 if (opts.fixedDrag) {
@@ -41122,6 +41193,7 @@ __exports.plainTexText = plainTexText;
 __exports.texToLabelMarkup = texToLabelMarkup;
 __exports.BEAT_DIM_INK = BEAT_DIM_INK;
 __exports.BEAT_FADE_INK = BEAT_FADE_INK;
+__exports.wireHopsOn = wireHopsOn;
 };
 
 __modules["src/core/renumber.js"] = function (__require, __exports) {
@@ -42982,10 +43054,24 @@ if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
 }
 return a.length - b.length;
 }
+function closedPins(pts, env) {
+if (!env.exits?.size) return 0;
+const ends = [pts[0], pts.at(-1)].map((p) => `${p.x},${p.y}`);
+const closed = new Set();
+for (let i = 1; i < pts.length; i++) {
+const [a, b] = [pts[i - 1], pts[i]];
+const cells = Math.round((Math.abs(b.x - a.x) + Math.abs(b.y - a.y)) / STEP);
+const [dx, dy] = [Math.sign(b.x - a.x) * STEP, Math.sign(b.y - a.y) * STEP];
+for (let k = 0; k <= cells; k++) {
+for (const pin of env.exits.get(`${a.x + k * dx},${a.y + k * dy}`) || []) if (!ends.includes(pin)) closed.add(pin);
+}
+}
+return closed.size;
+}
 function scoreCandidate(pts, env) {
 const { cross, overlap } = wireConflicts(pts, env);
 const midpoint = env.preferMidpoint ? midpointScore(pts) : 0;
-return [bboxCrossings(pts, env), overlap, clearanceScore(pts, env), labelScore(pts, env), conformScore(pts, env), bendCount(pts), routeLength(pts) + ROOM_COST * roomScore(pts, env), midpoint, cross];
+return [bboxCrossings(pts, env), overlap, clearanceScore(pts, env), labelScore(pts, env), conformScore(pts, env), bendCount(pts), routeLength(pts) + ROOM_COST * roomScore(pts, env), closedPins(pts, env), midpoint, cross];
 }
 function routeCandidates(from, to) {
 const out = [];
@@ -47593,6 +47679,78 @@ __exports.CALCULATOR_HISTORY = CALCULATOR_HISTORY;
 __exports.MAX_WINDOW_PICTURE = MAX_WINDOW_PICTURE;
 };
 
+__modules["src/core/wire-hops.js"] = function (__require, __exports) {
+__exports.wireHops = wireHops;
+__exports.hopPath = hopPath;
+let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
+const HOP_RADIUS = 0.35 * GRID;
+function joinRuns(runs) {
+const lines = new Map();
+for (const [key, from, to] of runs) {
+if (!lines.has(key)) lines.set(key, []);
+lines.get(key).push([Math.min(from, to), Math.max(from, to)]);
+}
+for (const [key, list] of lines) {
+const joined = [];
+for (const run of list.sort((a, b) => a[0] - b[0])) {
+const last = joined.at(-1);
+if (last && run[0] <= last[1]) last[1] = Math.max(last[1], run[1]);
+else joined.push([...run]);
+}
+lines.set(key, joined);
+}
+return lines;
+}
+function wireHops(nets) {
+const flat = [];
+const others = [];
+nets.forEach((paths, net) => {
+const [across, down] = [[], []];
+for (const path of paths) for (let i = 1; i < path.length; i++) {
+const [a, b] = [path[i - 1], path[i]];
+if (a.y === b.y) across.push([a.y, a.x, b.x]);
+else if (a.x === b.x) down.push([a.x, a.y, b.y]);
+else others.push({ net, a, b, left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) });
+}
+for (const [y, runs] of joinRuns(across)) for (const [from, to] of runs) flat.push({ net, y, from, to });
+for (const [x, runs] of joinRuns(down)) for (const [top, bottom] of runs) others.push({ net, a: { x, y: top }, b: { x, y: bottom }, left: x, right: x, top, bottom });
+});
+const hops = new Map();
+for (const { net, y, from, to } of flat) {
+for (const { net: other, a, b, left, right, top, bottom } of others) {
+if (other === net || y <= top || y >= bottom || right <= from || left >= to) continue;
+const x = a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y);
+if (x <= from || x >= to) continue;
+if (!hops.has(y)) hops.set(y, new Set());
+hops.get(y).add(x);
+}
+}
+return new Map([...hops].map(([y, xs]) => [y, [...xs].sort((p, q) => p - q)]));
+}
+function hopPath(points, hops, at) {
+const straight = hops?.size ? points.filter((p, i) => {
+const [before, after] = [points[i - 1], points[i + 1]];
+return !before || !after || p.y !== before.y || p.y !== after.y || (p.x - before.x) * (after.x - p.x) < 0;
+}) : points;
+return straight.map((p, i) => {
+if (!i) return `M ${at(p.x, p.y)}`;
+const from = straight[i - 1];
+const way = Math.sign(p.x - from.x);
+let last = from.x;
+const arcs = (from.y === p.y && hops?.get(p.y) || [])
+.slice().sort((a, b) => way * (a - b))
+.filter((x) => {
+const room = way * (x - last) >= HOP_RADIUS && way * (p.x - x) >= HOP_RADIUS;
+if (room) last = x + way * HOP_RADIUS;
+return room;
+})
+.map((x) => `L ${at(x - way * HOP_RADIUS, p.y)} A ${at(HOP_RADIUS, HOP_RADIUS)} 0 0 ${way > 0 ? 1 : 0} ${at(x + way * HOP_RADIUS, p.y)} `);
+return `${arcs.join('')}L ${at(p.x, p.y)}`;
+}).join(' ');
+}
+__exports.HOP_RADIUS = HOP_RADIUS;
+};
+
 __modules["src/core/wire-move.js"] = function (__require, __exports) {
 __exports.managedEndpointMeta = managedEndpointMeta;
 __exports.managedWireBreaks = managedWireBreaks;
@@ -47957,6 +48115,7 @@ __exports.deleteWireSegment = deleteWireSegment;
 __exports.splitByComponent = splitByComponent;
 __exports.pathLength = pathLength;
 __exports.validateWiring = validateWiring;
+__exports.sameEdges = sameEdges;
 __exports.unitEdges = unitEdges;
 let snap, GRID; __bind(() => { ({ snap, GRID } = __require("src/core/grid.js")); });
 const pointKey = (p) => `${snap(p.x)},${snap(p.y)}`;
@@ -48443,6 +48602,9 @@ if (p.x % GRID || p.y % GRID) errors.push(`branch ${bi} has off-grid point (${p.
 try { wireSegments(path, net.allowDiagonal === true); } catch (err) { errors.push(`branch ${bi}: ${err.message}`); }
 }
 return errors;
+}
+function sameEdges(a, b) {
+return !!a && !!b && a.size === b.size && [...a].every((e) => b.has(e));
 }
 function unitEdges(paths) {
 const out = new Set();
@@ -52548,7 +52710,27 @@ continue;
 push([x0, y0, x1, y1, half, cap0, cap1, SEGMENT], strokeColor, style);
 }
 };
+const tagHops = (ends) => {
+const at = (x, y) => `${x.toFixed(2)},${y.toFixed(2)}`;
+const tagAt = new Map(ends.map(([x, y, tag]) => [at(x, y), tag]));
+const slants = [];
+for (let o = 0; o < count * INK_FLOATS; o += INK_FLOATS) {
+if (out[o + 13] === WIRE && out[o + 7] === SEGMENT && out[o] !== out[o + 2] && out[o + 1] !== out[o + 3]) slants.push(o);
+}
+for (let left = slants, before = Infinity; left.length < before;) {
+before = left.length;
+left = left.filter((o) => {
+const [a, b] = [at(out[o], out[o + 1]), at(out[o + 2], out[o + 3])];
+const tag = tagAt.get(a) ?? tagAt.get(b);
+if (tag === undefined) return true;
+out[o + 12] = tag;
+tagAt.set(a, tag).set(b, tag);
+return false;
+});
+}
+};
 const tagWires = () => {
+const ends = [];
 for (let i = 0; i < count; i++) {
 const o = i * INK_FLOATS;
 if (out[o + 13] !== WIRE || out[o + 7] !== SEGMENT) continue;
@@ -52559,8 +52741,11 @@ const along = key[0] === 'h' ? [out[o], out[o + 2]] : [out[o + 1], out[o + 3]];
 const lo = Math.min(...along);
 const hi = Math.max(...along);
 const run = runs.find(([a, b]) => a < hi && b > lo);
-if (run) out[o + 12] = run[2];
+if (!run) continue;
+out[o + 12] = run[2];
+if (key[0] === 'h') ends.push([out[o], out[o + 1], run[2]], [out[o + 2], out[o + 3], run[2]]);
 }
+tagHops(ends);
 };
 const shape = (name, attrs, style) => {
 if (style.hidden) return;
@@ -54277,6 +54462,7 @@ __modules["src/web/atlas.js"] = function (__require, __exports) {
 __exports.atlasOpen = atlasOpen;
 __exports.atlasSnapshot = atlasSnapshot;
 __exports.atlasWorldToClient = atlasWorldToClient;
+__exports.redrawDesk = redrawDesk;
 __exports.openAtlas = openAtlas;
 __exports.leaveAtlasNow = leaveAtlasNow;
 __exports.toggleAtlas = toggleAtlas;
@@ -54290,7 +54476,7 @@ let showNotes; __bind(() => { ({ showNotes } = __require("src/web/notes-window.j
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 let brokenLinkPlaces, brokenLinks; __bind(() => { ({ brokenLinkPlaces, brokenLinks } = __require("src/core/workspace-check.js")); });
 let el, darkTheme; __bind(() => { ({ element: el, darkTheme } = __require("src/web/dom.js")); });
-let svgString; __bind(() => { ({ svgString } = __require("src/core/render.js")); });
+let svgString, wireHopsOn; __bind(() => { ({ svgString, wireHopsOn } = __require("src/core/render.js")); });
 let designIndex, parseTags, searchDesign, tagsText; __bind(() => { ({ designIndex, parseTags, searchDesign, tagsText } = __require("src/core/design-index.js")); });
 let DRAWING_EXPORT_OPTIONS; __bind(() => { ({ DRAWING_EXPORT_OPTIONS } = __require("src/core/selection-drawing.js")); });
 let symbolSheet; __bind(() => { ({ symbolSheet } = __require("src/core/symbol-sheet.js")); });
@@ -54376,8 +54562,9 @@ const listEl = document.getElementById('atlas-list');
 const listPanelEl = document.getElementById('atlas-list-panel');
 const LIST_SORT_KEY = 'mosfeteer.atlas.listSort';
 const LINKS_KEY = 'mosfeteer.atlas.links';
-const DRAWING_CACHE = 'svg-v4';
-const IMAGE_CACHE = 'v5';
+const hopsKey = () => (wireHopsOn() ? '-hops' : '');
+const drawingCache = () => `svg-v4${hopsKey()}`;
+const imageCache = () => `v5${hopsKey()}`;
 let lastQuery = '';
 const HINTS = {
 workspace: 'Drag to move · Double-click to open · / to search · F to see all · Shift+Backspace to go back · ? for all keys',
@@ -54563,7 +54750,7 @@ if (edited) {
 const circuit = openDesignAsSaved();
 return { svg: drawingSvg(circuit), index: designIndex(circuit), revision: null };
 }
-const key = documentInfo.revision && renderingKey(documentInfo.path, documentInfo.revision, DRAWING_CACHE);
+const key = documentInfo.revision && renderingKey(documentInfo.path, documentInfo.revision, drawingCache());
 const indexKey = documentInfo.revision && renderingKey(documentInfo.path, documentInfo.revision, INDEX_CACHE);
 const [cached, cachedIndex] = key ? await Promise.all([cacheGet(key), cacheGet(indexKey)]) : [null, null];
 if (cached && cachedIndex) return { svg: cached, index: cachedIndex, revision: documentInfo.revision };
@@ -54665,7 +54852,7 @@ function imageLayer() {
 return painter().vector ? 'pictures' : 'full';
 }
 function bitmapStem(entry, revision = entry.revision) {
-return `${entry.id}\n${revision ?? 'live'}\n${theme()}\n${imageLayer()}`;
+return `${entry.id}\n${revision ?? 'live'}\n${theme()}\n${imageLayer()}${hopsKey()}`;
 }
 function bitmapKey(entry, level) {
 const stem = bitmapStem(entry);
@@ -54785,7 +54972,7 @@ return drawSvg(themed, Math.max(1, Math.round(entry.box.w * k)), Math.max(1, Mat
 async function bake(entry, level) {
 if (!hasImages(entry)) throw new Error('nothing to draw');
 const layer = imageLayer() === 'pictures' ? 'pictures-' : '';
-const cacheKey = entry.revision && renderingKey(entry.path, entry.revision, `${theme()}-${layer}${level}-${IMAGE_CACHE}`);
+const cacheKey = entry.revision && renderingKey(entry.path, entry.revision, `${theme()}-${layer}${level}-${imageCache()}`);
 const blob = cacheKey && await cacheGet(cacheKey);
 if (blob) return createImageBitmap(blob, BITMAP_OPTIONS);
 while (state?.animation) await new Promise((resolve) => setTimeout(resolve, 50));
@@ -56199,7 +56386,7 @@ const saved = await persistence.save({ path: entry.path }, document, { overwrite
 const index = { ...(entry.index || designIndex(loadDocument(document))), tags };
 const revision = saved?.revision || null;
 if (revision) {
-await cachePut(renderingKey(entry.path, revision, DRAWING_CACHE), entry.svg);
+await cachePut(renderingKey(entry.path, revision, drawingCache()), entry.svg);
 await cachePut(renderingKey(entry.path, revision, INDEX_CACHE), index);
 for (const level of IMAGE_LEVELS) {
 const bitmap = state?.bitmaps.get(bitmapKey(entry, level));
@@ -56648,6 +56835,9 @@ selected: null, hover: null, drag: null, animation: null, colors: null, colorsKe
 arranged: null, arrangeTimer: null, motion: null, layouts: new Map(),
 arrived: new Map(), flight: null, opening: false,
 };
+}
+function redrawDesk() {
+if (state) void reloadDesk({ quiet: true, pick: state.selected });
 }
 async function reloadDesk({ quiet = false, pick = null } = {}) {
 if (!state || state.source !== 'workspace') return false;
@@ -60661,7 +60851,8 @@ let EDITOR_COMMANDS, canonicalDocumentLine, commandLineIntent, commandWord, didY
 let analysisDialog, canvasEl, cmdInput, cmdSuggestionsEl, hardwareAccelerationButton, reduceMotionButton, scrollSchemeButton, tipsButton; __bind(() => { ({ analysisDialog, canvasEl, cmdInput, cmdSuggestionsEl, hardwareAccelerationButton, reduceMotionButton, scrollSchemeButton, tipsButton } = __require("src/web/elements.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let applyLogDrawerEvent, hintLine, logCommand, logLine; __bind(() => { ({ applyLogDrawerEvent, hintLine, logCommand, logLine } = __require("src/web/status-bar-ui.js")); });
-let toggleTheme, setGrid, setCrosshair, setGuides; __bind(() => { ({ toggleTheme, setGrid, setCrosshair, setGuides } = __require("src/web/toolbar-ui.js")); });
+let wireHopsOn; __bind(() => { ({ wireHopsOn } = __require("src/core/render.js")); });
+let toggleTheme, setGrid, setCrosshair, setGuides, setWireHops; __bind(() => { ({ toggleTheme, setGrid, setCrosshair, setGuides, setWireHops } = __require("src/web/toolbar-ui.js")); });
 let netBeamsShown, setNetBeams; __bind(() => { ({ netBeamsShown, setNetBeams } = __require("src/web/net-beams.js")); });
 let picturesFollowTheme, setPicturesFollowTheme; __bind(() => { ({ picturesFollowTheme, setPicturesFollowTheme } = __require("src/web/picture-theme.js")); });
 let arrangeSuggestionsOn, setArrangeSuggestions; __bind(() => { ({ arrangeSuggestionsOn, setArrangeSuggestions } = __require("src/web/arrange-suggest.js")); });
@@ -60715,6 +60906,7 @@ sizing: (state) => windowTo(state, sizingShown, toggleSizing),
 plots: (state) => windowTo(state, plotsShown, togglePlots),
 grid: (state) => setGrid(state ?? !editor.showGrid),
 guides: (state) => setGuides(state ?? !editor.guidesVisible),
+'wire-hops': (state) => setWireHops(state ?? !wireHopsOn()),
 crosshair: (state) => setCrosshair(state ?? !editor.crosshairVisible),
 dark: (state) => toggleTo(state, darkTheme(), toggleTheme),
 beats: (state) => windowTo(state, () => editor.beatStripOpen, toggleBeatStrip),
@@ -60963,6 +61155,7 @@ const EDITOR_COMMANDS = [
 { name: 'analysis', aliases: ['analyze', 'analyse', 'small-signal', 'smallsignal', 'equations'], toggle: true, help: 'show or hide the analysis window (Shift+S)' },
 { name: 'grid', toggle: true, help: 'show or hide the placement grid (#)' },
 { name: 'guides', aliases: ['placement-guides', 'alignment-guides', 'spacing'], toggle: true, help: 'show or hide the spacing and alignment guides (Shift+G)' },
+{ name: 'wire-hops', aliases: ['hops', 'line-jumps', 'jumps', 'bridges'], toggle: true, help: 'a horizontal wire hops over the wires that it crosses (Settings)' },
 { name: 'crosshair', aliases: ['cursor'], toggle: true, help: 'show or hide the crosshair (Shift+C)' },
 { name: 'dark', aliases: ['theme', 'dark-mode', 'darkmode', 'night', 'light'], toggle: true, help: 'switch the dark theme on or off (Shift+D)' },
 { name: 'beats', aliases: ['beat-strip', 'steps', 'slides'], toggle: true, help: 'show or hide the beats window (Shift+B)' },
@@ -66790,6 +66983,7 @@ const sidePanelToggleEl = document.getElementById('btn-side-panel');
 const scrollSchemeButton = document.getElementById('btn-scroll-scheme');
 const reduceMotionButton = document.getElementById('btn-reduce-motion');
 const hardwareAccelerationButton = document.getElementById('btn-hardware-acceleration');
+const wireHopsButton = document.getElementById('btn-wire-hops');
 const netBeamsButton = document.getElementById('btn-net-beams');
 const invertPicturesButton = document.getElementById('btn-invert-pictures');
 const arrangeSuggestionsButton = document.getElementById('btn-arrange-suggestions');
@@ -66895,6 +67089,7 @@ __exports.sidePanelToggleEl = sidePanelToggleEl;
 __exports.scrollSchemeButton = scrollSchemeButton;
 __exports.reduceMotionButton = reduceMotionButton;
 __exports.hardwareAccelerationButton = hardwareAccelerationButton;
+__exports.wireHopsButton = wireHopsButton;
 __exports.netBeamsButton = netBeamsButton;
 __exports.invertPicturesButton = invertPicturesButton;
 __exports.arrangeSuggestionsButton = arrangeSuggestionsButton;
@@ -69915,6 +70110,7 @@ steps: [
 'To put a different part, press `Esc` one time. The parts list opens again. Press `Esc` again to stop.',
 'To put or move a part outside the view, hold it near an edge of the drawing area. The view then moves slowly in that direction.',
 'Press `w`. Click a pin, and then click a different pin. A wire connects the two pins. You can also drag from a pin to start a wire.',
+'If the wire completes a cross-coupled pair with mirrored parts, the two wires become an X. To make them square again, undo one time.',
 'Use the same procedure to add a ``supply``, a ``ground``, an ``input`` port, and an ``output`` port. Connect them to the circuit with wires.',
 'Press `l`, type a net name, and press `Enter`. Click a wire to give that name to its net. Press `Esc` to stop.',
 'Press `Ctrl/Cmd+S` to save the design.',
@@ -70210,6 +70406,7 @@ steps: [
 'Under **Page guide**, select a size, for example **IEEE single column**.',
 'Under **Content**, select the full drawing, the selection only, or one beat.',
 'Click **Export**.',
+'To draw a small arc where a horizontal wire crosses a different wire, switch on **Wire hops** in **Settings**. The arcs show on the canvas and in the exports.',
 'To paste the drawing into a different application, press `Ctrl/Cmd+Shift+C`. This copies the selection as an image. If nothing is selected, it copies the full drawing.',
 ],
 keywords: 'export svg pdf png image picture paper figure copy clipboard ieee',
@@ -72281,6 +72478,7 @@ share: '<path d="M12 15V3m0 0L8 7m4-4 4 4"/><path d="M8 10H5v11h14V10h-3"/>',
 grid: '<path d="M4 4h16v16H4zM4 10h16M4 16h16M10 4v16M16 4v16"/>',
 list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.3" fill="currentColor" stroke="none"/>',
 symbols: '<path d="M2 12h4l1.5-4 3 8 3-8 3 8 1.5-4H22"/>',
+'wire-hop': '<path d="M12 3v18M2 14h5a5 5 0 0 1 10 0h5"/>',
 crosshair: '<circle cx="12" cy="12" r="6"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>',
 guides: '<path d="M5 4v16M12 4v16M19 4v16" stroke-dasharray="3 2.4"/><path d="M5 12h7M12 12h7"/><path d="M5 9.5v5M12 9.5v5M19 9.5v5"/>',
 external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
@@ -74943,7 +75141,8 @@ let tidySelection; __bind(() => { ({ tidySelection } = __require("src/core/tidy.
 let addBoxAround; __bind(() => { ({ addBoxAround } = __require("src/core/wrap-box.js")); });
 let busBits, busWidth, isBusName, netNameMembers, netNamesConnect; __bind(() => { ({ busBits, busWidth, isBusName, netNameMembers, netNamesConnect } = __require("src/core/bus.js")); });
 let circuitPageGuideFrame, normalizePageGuide, pageGuideCaption; __bind(() => { ({ circuitPageGuideFrame, normalizePageGuide, pageGuideCaption } = __require("src/core/page-guide.js")); });
-let drawnBusCounts, editorOverlay, svgString; __bind(() => { ({ drawnBusCounts, editorOverlay, svgString } = __require("src/core/render.js")); });
+let netsOfPins; __bind(() => { ({ netsOfPins } = __require("src/core/cross-coupling.js")); });
+let drawnBusCounts, editorOverlay, setDrawingPreferences, svgString, wireHopsOn; __bind(() => { ({ drawnBusCounts, editorOverlay, setDrawingPreferences, svgString, wireHopsOn } = __require("src/core/render.js")); });
 let timingBeatBands; __bind(() => { ({ timingBeatBands } = __require("src/core/timing-diagram.js")); });
 let MATH_FONT_NAME, themeInkSvg; __bind(() => { ({ MATH_FONT_NAME, themeInkSvg } = __require("src/core/style.js")); });
 let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
@@ -75242,6 +75441,7 @@ try { return localStorage.getItem('mosfeteer.scrollScheme') === 'trackpad' ? 'tr
 })();
 let altHeld = false;
 let pendingKey = null;
+setDrawingPreferences({ wireHops: storedViewToggle('wireHops', false) });
 let showGrid = storedViewToggle('grid', true);
 let history = [];
 let future = [];
@@ -77335,7 +77535,7 @@ for (const id of drag.startAnchors?.keys?.() || []) ghostLabels.add(id);
 }
 const editingLabelId = inlineInput?.dataset.labelId || '';
 const beatView = activeBeatView(modelKey);
-const canvasKey = `${modelKey}|${showGrid}|${editingLabelId}|${beatView ? beatView.index : ''}|${sketchShown() ? sketchRevision() : ''}|${[...ghostRefs].join(',')}|${[...ghostLabels].join(',')}|${[...ghostNets].join(',')}`;
+const canvasKey = `${modelKey}|${showGrid}|${wireHopsOn()}|${editingLabelId}|${beatView ? beatView.index : ''}|${sketchShown() ? sketchRevision() : ''}|${[...ghostRefs].join(',')}|${[...ghostLabels].join(',')}|${[...ghostNets].join(',')}`;
 if (paintMarginNow() && drag?.mode !== 'pan') endPaintedPan();
 const viewKey = `${view.x},${view.y},${view.w},${view.h},${paintMarginNow()}`;
 const canvasRebuilt = canvasKey !== committedCanvasKey || !canvasSvgEl;
@@ -78074,17 +78274,32 @@ return hit ? { x: hit.x, y: hit.y } : snappedWorld(point);
 function cursorWorld(point) {
 return wire && terminalSnap ? terminalSnapWorld(point) : snappedWorld(point);
 }
+function commitWire(before, draw, summary) {
+const placed = wire.points.length > 0;
+const nets = netsOfPins(circuit);
+const net = draw({ cross: false });
+markModelChanged();
+recordHistoryEntry(before);
+logLine(summary(net));
+if (placed || wire.routeStyle === 'diagonal') return;
+const square = snapshot();
+if (!circuit.drawCrossings(net, nets)) return;
+circuit.syncJunctionSolders();
+markModelChanged();
+recordHistoryEntry(square);
+logLine('Drew the two mirrored wires as an X. To make them square again, undo one time.');
+}
 function connectTwo(src, dst, points, before = snapshot()) {
 const meet = circuit.components.get(dst.refdes).terminalWorld(dst.term);
 const direct = wireDirection(circuit, `${src.refdes}.${src.term}`, `${dst.refdes}.${dst.term}`);
-const net = circuit.wireTo(`${src.refdes}.${src.term}`, meet, points, wireRouteOptions());
+commitWire(before, (options) => {
+const drawn = circuit.wireTo(`${src.refdes}.${src.term}`, meet, points, { ...wireRouteOptions(), ...options });
 direct();
-markModelChanged();
-recordHistoryEntry(before);
+return drawn;
+}, netSummary);
 wire = newWireDraft();
 setSelection([]);
 selectedNets = new Set();
-logLine(netSummary(net));
 }
 function finishWireStroke(stroke) {
 const plan = stroke.plan();
@@ -78100,7 +78315,7 @@ nets = applyStrokePlan(circuit, plan, (from, to) => {
 const end = { x: to.x, y: to.y };
 const path = draftRoutePath({ ...newWireDraft(), source: { refdes: from.comp, term: from.term } }, end);
 const direct = wireDirection(circuit, from, to);
-circuit.wireTo(`${from.comp}.${from.term}`, end, path?.length >= 2 ? path.slice(1, -1) : [], wireRouteOptions());
+circuit.wireTo(`${from.comp}.${from.term}`, end, path?.length >= 2 ? path.slice(1, -1) : [], { ...wireRouteOptions(), cross: true });
 direct();
 });
 } catch (err) {
@@ -78303,7 +78518,7 @@ if (!draftPath || draftPath.length < 2) {
 logLine('There is no clear route for the wire. Move a part to make room.');
 return false;
 }
-const points = draftPath ? draftPath.slice(1, -1) : wire.points;
+const points = draftPath.slice(1, -1);
 noteTip('wire-commit');
 if (src.refdes) {
 connectTwo(src, dst, points, before || snapshot());
@@ -78311,13 +78526,13 @@ return true;
 }
 const start = before || snapshot();
 const direct = wireDirection(circuit, null, `${dst.refdes}.${dst.term}`);
-const net = circuit.wirePointTo({ x: src.x, y: src.y }, end, points, src.netId, wireRouteOptions());
+commitWire(start, (options) => {
+const drawn = circuit.wirePointTo({ x: src.x, y: src.y }, end, points, src.netId, { ...wireRouteOptions(), ...options });
 direct();
-markModelChanged();
-recordHistoryEntry(start);
+return drawn;
+}, (net) => `Connected the wire to net ${net.id} at ${dst.refdes}.${dst.term}.`);
 wire = newWireDraft();
 selectedNets = new Set();
-logLine(`Connected the wire to net ${net.id} at ${dst.refdes}.${dst.term}.`);
 return true;
 }
 function joinWireToNet(wireHit, selectedTarget = null) {
@@ -78372,15 +78587,16 @@ return;
 }
 const points = draftPath.slice(1, -1);
 const direct = wireDirection(circuit, src.refdes ? `${src.refdes}.${src.term}` : null, null);
-const net = src.refdes
-? circuit.wireTo(`${src.refdes}.${src.term}`, P, points, wireRouteOptions(targetIdentity))
-: circuit.wirePointTo(src, P, points, src.netId, wireRouteOptions(targetIdentity));
+commitWire(before, (cross) => {
+const options = { ...wireRouteOptions(targetIdentity), ...cross };
+const drawn = src.refdes
+? circuit.wireTo(`${src.refdes}.${src.term}`, P, points, options)
+: circuit.wirePointTo(src, P, points, src.netId, options);
 direct();
-markModelChanged();
-recordHistoryEntry(before);
+return drawn;
+}, (net) => `joined into net ${net.id} at (${P.x},${P.y})`);
 wire = newWireDraft();
 selectedNets = new Set();
-logLine(`joined into net ${net.id} at (${P.x},${P.y})`);
 }
 function collectWireRuns(moveKeys, hit = null) {
 const runs = [];
@@ -96008,12 +96224,15 @@ __exports.toggleTheme = toggleTheme;
 __exports.setGrid = setGrid;
 __exports.setCrosshair = setCrosshair;
 __exports.setGuides = setGuides;
+__exports.setWireHops = setWireHops;
 __exports.syncModeToolbarOverflow = syncModeToolbarOverflow;
 __exports.installToolbarUi = installToolbarUi;
 let PAGE_GUIDE_UNITS, customPageGuide, normalizePageGuide, pageGuideCaption, pageGuideTitle; __bind(() => { ({ PAGE_GUIDE_UNITS, customPageGuide, normalizePageGuide, pageGuideCaption, pageGuideTitle } = __require("src/core/page-guide.js")); });
 let minimalRevealScroll; __bind(() => { ({ minimalRevealScroll } = __require("src/web/toolbar.js")); });
 let chooseToolbarStage, toolbarFits, toolbarStageTokens; __bind(() => { ({ chooseToolbarStage, toolbarFits, toolbarStageTokens } = __require("src/web/toolbar-fit.js")); });
-let canvasEl, circuitNameEl, modeToolbarEl, toolbarEl, railFlyoutProxyEl, railFlyoutEl, reduceMotionButton, hardwareAccelerationButton, scrollSchemeButton, themeButtons, gridBtn, crosshairBtn, guidesBtn; __bind(() => { ({ canvasEl, circuitNameEl, modeToolbarEl, toolbarEl, railFlyoutProxyEl, railFlyoutEl, reduceMotionButton, hardwareAccelerationButton, scrollSchemeButton, themeButtons, gridBtn, crosshairBtn, guidesBtn } = __require("src/web/elements.js")); });
+let canvasEl, circuitNameEl, modeToolbarEl, toolbarEl, railFlyoutProxyEl, railFlyoutEl, reduceMotionButton, hardwareAccelerationButton, scrollSchemeButton, themeButtons, gridBtn, crosshairBtn, guidesBtn, wireHopsButton; __bind(() => { ({ canvasEl, circuitNameEl, modeToolbarEl, toolbarEl, railFlyoutProxyEl, railFlyoutEl, reduceMotionButton, hardwareAccelerationButton, scrollSchemeButton, themeButtons, gridBtn, crosshairBtn, guidesBtn, wireHopsButton } = __require("src/web/elements.js")); });
+let setDrawingPreferences, wireHopsOn; __bind(() => { ({ setDrawingPreferences, wireHopsOn } = __require("src/core/render.js")); });
+let redrawDesk; __bind(() => { ({ redrawDesk } = __require("src/web/atlas.js")); });
 let hardwareAcceleration, setHardwareAcceleration; __bind(() => { ({ hardwareAcceleration, setHardwareAcceleration } = __require("src/web/gpu.js")); });
 let ICON_PATHS, syncToolCursor; __bind(() => { ({ ICON_PATHS, syncToolCursor } = __require("src/web/icons.js")); });
 let logLine, hintLine; __bind(() => { ({ logLine, hintLine } = __require("src/web/status-bar-ui.js")); });
@@ -96446,6 +96665,14 @@ guidesBtn.setAttribute('aria-checked', String(editor.guidesVisible));
 render();
 if (announce) hintLine(editor.guidesVisible ? 'placement guides shown' : 'placement guides hidden');
 }
+function setWireHops(on) {
+setDrawingPreferences({ wireHops: !!on });
+storeViewToggle('wireHops', !!on);
+wireHopsButton?.setAttribute('aria-checked', String(!!on));
+render();
+redrawDesk();
+hintLine(on ? 'wire hops on' : 'wire hops off');
+}
 const PAGE_GUIDE_KEY = 'mosfeteer.pageGuide';
 const CUSTOM_PAGE_GUIDE_KEY = 'mosfeteer.pageGuideCustom';
 let sessionCustomPageGuide = null;
@@ -96651,6 +96878,8 @@ if (gridBtn) {
 gridBtn.addEventListener('click', () => setGrid(!editor.showGrid));
 gridBtn.setAttribute('aria-checked', String(editor.showGrid));
 }
+wireHopsButton?.addEventListener('click', () => setWireHops(!wireHopsOn()));
+wireHopsButton?.setAttribute('aria-checked', String(wireHopsOn()));
 if (guidesBtn) {
 guidesBtn.addEventListener('click', () => setGuides(!editor.guidesVisible));
 guidesBtn.setAttribute('aria-checked', String(editor.guidesVisible));

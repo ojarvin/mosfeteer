@@ -8,7 +8,9 @@
 import { PAGE_GUIDE_UNITS, customPageGuide, normalizePageGuide, pageGuideCaption, pageGuideTitle } from '../core/page-guide.js';
 import { minimalRevealScroll } from './toolbar.js';
 import { chooseToolbarStage, toolbarFits, toolbarStageTokens } from './toolbar-fit.js';
-import { canvasEl, circuitNameEl, modeToolbarEl, toolbarEl, railFlyoutProxyEl, railFlyoutEl, reduceMotionButton, hardwareAccelerationButton, scrollSchemeButton, themeButtons, gridBtn, crosshairBtn, guidesBtn } from './elements.js';
+import { canvasEl, circuitNameEl, modeToolbarEl, toolbarEl, railFlyoutProxyEl, railFlyoutEl, reduceMotionButton, hardwareAccelerationButton, scrollSchemeButton, themeButtons, gridBtn, crosshairBtn, guidesBtn, wireHopsButton } from './elements.js';
+import { setDrawingPreferences, wireHopsOn } from '../core/render.js';
+import { redrawDesk } from './atlas.js';
 import { hardwareAcceleration, setHardwareAcceleration } from './gpu.js';
 import { ICON_PATHS, syncToolCursor } from './icons.js';
 import { logLine, hintLine } from './status-bar-ui.js';
@@ -548,6 +550,18 @@ export function setGuides(on, announce = true) {
   if (announce) hintLine(editor.guidesVisible ? 'placement guides shown' : 'placement guides hidden');
 }
 
+/** Settings → Wire hops: a horizontal wire hops over the wires that it crosses
+ *  (src/core/wire-hops.js), on each drawing that this browser shows, copies,
+ *  or exports. */
+export function setWireHops(on) {
+  setDrawingPreferences({ wireHops: !!on });
+  storeViewToggle('wireHops', !!on);
+  wireHopsButton?.setAttribute('aria-checked', String(!!on));
+  render();
+  redrawDesk();
+  hintLine(on ? 'wire hops on' : 'wire hops off');
+}
+
 // Page guide: an app preference, like the other view toggles. It shows the
 // width an export will be padded to (see core/page-guide.js). The custom
 // guide's width and text size are kept beside it, to choose it again.
@@ -813,6 +827,9 @@ export function installToolbarUi() {
     gridBtn.addEventListener('click', () => setGrid(!editor.showGrid));
     gridBtn.setAttribute('aria-checked', String(editor.showGrid));
   }
+
+  wireHopsButton?.addEventListener('click', () => setWireHops(!wireHopsOn()));
+  wireHopsButton?.setAttribute('aria-checked', String(wireHopsOn()));
 
   if (guidesBtn) {
     guidesBtn.addEventListener('click', () => setGuides(!editor.guidesVisible));

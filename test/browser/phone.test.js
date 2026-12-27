@@ -1512,3 +1512,26 @@ test('taps on the pins of two gates draw the feedback of a latch as an X, from e
     await h.stop();
   }
 });
+
+test('taps on a cross-coupled pair draw an X; one Undo gives the square wires, and the next wire leaves them', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tap, tapAt, world } = helpers(h);
+    const pin = async (x, y) => tapAt(await world(x, y));
+    const diagonals = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.nets.values()].map((net) => net.paths().flatMap((path) => path.slice(1).filter((q, i) => q.x !== path[i].x && q.y !== path[i].y)).length))`);
+    await h.evaluate(`['clear', 'add nmos M1 --at 0 0 --mirrorX', 'add nmos M2 --at 480 0', 'add resistor R1 --at -240 -240'].forEach((line) => window.__run(line))`);
+    await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+    await tap('#btn-mode-wire');
+    for (const [x, y] of [[0, -80], [360, 0], [480, -80], [120, 0]]) await pin(x, y);
+    assert.deepEqual(await diagonals(), [1, 1]);
+    await tap('#btn-undo');
+    assert.deepEqual(await diagonals(), [0, 0]);
+    await pin(-160, -240);
+    await pin(0, -80);
+    assert.deepEqual(await diagonals(), [0, 0]);
+  } finally {
+    await h.stop();
+  }
+});

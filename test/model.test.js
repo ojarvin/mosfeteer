@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit, componentNameIdentity, NET_HIGHLIGHT_COLORS, referenceMarkerNameConflicts, Net, parseTermRef, applyMarkup, containedWireSegments, extractWireFragments, transformWorldPoints, transformComponentWorld, parseLabelRuns } from '../src/core/model.js';
 import { GRID, onGrid } from '../src/core/grid.js';
-import { segThroughInterior } from '../src/core/router.js';
+import { segThroughInterior, smartRoute } from '../src/core/router.js';
 import { svgString } from '../src/core/render.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
 import { moveWireRun } from '../src/core/wireedit.js';
+import { pointOnPath } from '../src/core/wiring.js';
 
 test('parseTermRef parses REFDES.TERM and rejects malformed', () => {
   assert.deepEqual(parseTermRef('R1.a'), { comp: 'R1', term: 'a' });
@@ -1664,14 +1665,77 @@ test('cross-coupling inference rejects unmirrored component transforms', () => {
   assert.deepEqual(evaluate(c).issues.filter((issue) => issue.severity === 'error' && issue.kind !== 'unconnected-terminal'), []);
 });
 
-test('cross-coupling inference rejects already routed multi-terminal structures', () => {
+/** Wire the pins as two clicks in the editor do. */
+const click = (c, from, to) => {
+  const [comp, term] = to.split('.');
+  return c.wireTo(from, c.getComponent(comp).terminalWorld(term), [], { freshJoin: true });
+};
+const diagonals = (c) => [...c.nets.values()].map((net) => net.paths().flatMap((path) => path.slice(1).filter((q, i) => q.x !== path[i].x && q.y !== path[i].y)).length);
+const faults = (c) => evaluate(c).issues.filter((issue) => issue.kind !== 'unconnected-terminal');
+
+test('two mirrored wires of a transistor circuit that change sides are an X, whichever pin comes first', () => {
+  const cross = [['M1.d', 'M2.g'], ['M2.d', 'M1.g']];
+  for (const type of ['nmos', 'pmos']) for (const gap of [360, 400, 480, 640]) {
+    for (const wires of [cross, cross.map(([a, b]) => [b, a]), [...cross].reverse()]) {
+      const c = new Circuit();
+      runCommand(c, `add ${type} M1 --at 0 0 --mirrorX`);
+      runCommand(c, `add ${type} M2 --at ${gap} 0`);
+      for (const [a, b] of wires) click(c, a, b);
+      assert.deepEqual(diagonals(c), [1, 1], `${type} ${gap}`);
+      assert.deepEqual(faults(c), []);
+    }
+  }
+  // Two pairs: the second X, on nets that have one X already.
+  const pairs = [...cross, ['M4.g', 'M3.d'], ['M3.g', 'M4.d']];
+  const drains = [['M1.d', 'M3.d'], ['M2.d', 'M4.d']];
+  for (const wires of [[...drains, ...pairs], [...pairs, ...drains]]) {
+    const c = new Circuit();
+    for (const line of ['add nmos M1 --at 0 400 --mirrorX', 'add nmos M2 --at 480 400', 'add pmos M3 --at 0 0 --mirrorX', 'add pmos M4 --at 480 0']) runCommand(c, line);
+    for (const [a, b] of wires) click(c, a, b);
+    assert.deepEqual(diagonals(c), [2, 2]);
+    assert.deepEqual(faults(c), []);
+  }
+});
+
+test('an X that the user does not want stays away: with corners of their own, and after they have the square wires back', () => {
+  const pair = (load) => {
+    const c = new Circuit();
+    for (const line of ['add nmos M1 --at 0 0 --mirrorX', 'add nmos M2 --at 480 0', ...(load ? ['add resistor R1 --at 0 -320 --rot 90'] : [])]) runCommand(c, line);
+    return c;
+  };
+  // The first wire has corners that the router does not give.
+  const shaped = pair();
+  shaped.wireTo('M1.d', shaped.getComponent('M2').terminalWorld('g'), [{ x: 0, y: -240 }, { x: 320, y: -240 }, { x: 320, y: 0 }]);
+  click(shaped, 'M2.d', 'M1.g');
+  assert.deepEqual(diagonals(shaped), [0, 0]);
+  // The square wires (the editor's Undo of the X): one more wire on the net does not draw the X.
+  const square = pair(true);
+  click(square, 'M1.d', 'M2.g');
+  square.wireTo('M2.d', square.getComponent('M1').terminalWorld('g'), [], { freshJoin: true, cross: false });
+  assert.deepEqual(diagonals(square), [0, 0]);
+  click(square, 'R1.b', 'M1.d');
+  square.connect('R1.b', 'M1.d');
+  assert.deepEqual(diagonals(square), [0, 0]);
+});
+
+test('a wire between two pins leaves the cell in front of a different pin free', () => {
   const c = new Circuit();
-  mirroredMosPair(c);
-  c.connect('M1.d', 'M2.s', 'M1.g');
-  const net = c.connect('M1.s', 'M2.d');
-  assert.ok(!net.allowDiagonal, 'the wire goes around, and no diagonal is a guess');
-  assertOrthogonal(net);
-  assert.deepEqual(evaluate(c).issues.filter((issue) => issue.severity === 'error' && issue.kind !== 'unconnected-terminal'), []);
+  for (const line of ['add nmos M1 --at 0 0 --mirrorX', 'add nmos M2 --at 480 0']) runCommand(c, line);
+  const at = (ref, term) => c.getComponent(ref).terminalWorld(term);
+  const route = smartRoute(at('M1', 'd'), at('M2', 'g'), { ...c._netEnv(), preferMidpoint: true });
+  // The gate of M1 at (120, 0) leaves to the right, through (160, 0).
+  assert.equal(route.some((p, i) => i && pointOnPath({ x: 160, y: 0 }, [route[i - 1], p])), false);
+});
+
+test('wires that go forward from gate to gate, and between blocks, stay square', () => {
+  for (const [type, inputs] of [['nand2_gate', ['a', 'b']], ['gain', ['in', 'in']]]) {
+    const c = new Circuit();
+    for (const [ref, x, y] of [['T1', 0, 0], ['B1', 0, 400], ['T2', 640, 0], ['B2', 640, 400]]) runCommand(c, `add ${type} ${ref} --at ${x} ${y}${ref[0] === 'B' ? ' --mirrorY' : ''}`);
+    const out = type === 'gain' ? 'out' : 'y';
+    c.connect(`T1.${out}`, `B2.${inputs[1]}`);
+    c.connect(`B1.${out}`, `T2.${inputs[1]}`);
+    assert.deepEqual(diagonals(c), [0, 0], type);
+  }
 });
 
 test('cross-coupling inference requires exactly one candidate', () => {

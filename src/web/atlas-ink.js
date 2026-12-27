@@ -664,8 +664,31 @@ export function svgInk(svg, tags = createTags()) {
     }
   };
 
+  /** The pieces of the wire hops take the tag of the run that they start at.
+   *  `ends`: the ends of the tagged horizontal runs, a point -> its tag. */
+  const tagHops = (ends) => {
+    const at = (x, y) => `${x.toFixed(2)},${y.toFixed(2)}`;
+    const tagAt = new Map(ends.map(([x, y, tag]) => [at(x, y), tag]));
+    const slants = [];
+    for (let o = 0; o < count * INK_FLOATS; o += INK_FLOATS) {
+      if (out[o + 13] === WIRE && out[o + 7] === SEGMENT && out[o] !== out[o + 2] && out[o + 1] !== out[o + 3]) slants.push(o);
+    }
+    for (let left = slants, before = Infinity; left.length < before;) {
+      before = left.length;
+      left = left.filter((o) => {
+        const [a, b] = [at(out[o], out[o + 1]), at(out[o + 2], out[o + 3])];
+        const tag = tagAt.get(a) ?? tagAt.get(b);
+        if (tag === undefined) return true;
+        out[o + 12] = tag;
+        tagAt.set(a, tag).set(b, tag);
+        return false;
+      });
+    }
+  };
+
   /** Each straight wire run takes the tag of the net whose own run it lies along. */
   const tagWires = () => {
+    const ends = [];
     for (let i = 0; i < count; i++) {
       const o = i * INK_FLOATS;
       if (out[o + 13] !== WIRE || out[o + 7] !== SEGMENT) continue;
@@ -676,8 +699,11 @@ export function svgInk(svg, tags = createTags()) {
       const lo = Math.min(...along);
       const hi = Math.max(...along);
       const run = runs.find(([a, b]) => a < hi && b > lo);
-      if (run) out[o + 12] = run[2];
+      if (!run) continue;
+      out[o + 12] = run[2];
+      if (key[0] === 'h') ends.push([out[o], out[o + 1], run[2]], [out[o + 2], out[o + 3], run[2]]);
     }
+    tagHops(ends);
   };
 
   const shape = (name, attrs, style) => {

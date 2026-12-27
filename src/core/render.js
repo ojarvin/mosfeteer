@@ -22,6 +22,7 @@ import { cursorLayout } from './plot-cursors.js';
 import { mathItalic, mathRuns } from './math-text.js';
 import { joinInkPaths } from './ink-join.js';
 import { parseTabular, tableHtml } from './tabular.js';
+import { hopPath, wireHops } from './wire-hops.js';
 import { joinSegments, stackOutline, stackedBoxes, wireEchoes } from './box-stack.js';
 
 function pt(x, y) {
@@ -1260,6 +1261,22 @@ function viewportGridSvg(vp) {
   return `<path class="grid-line" d="${viewportGridPath(vp)}" fill="none" stroke="${GRID_INK}" stroke-width="1"/>`;
 }
 
+/** What each drawing has, unless its own options say another thing: the
+ *  editor puts the reader's preferences here. `wireHops`: a horizontal wire
+ *  hops over the wires that it crosses (wire-hops.js). */
+const drawingPreferences = { wireHops: false };
+export function setDrawingPreferences(preferences) {
+  Object.assign(drawingPreferences, preferences);
+}
+/** Whether the drawings have wire hops now. */
+export const wireHopsOn = () => drawingPreferences.wireHops;
+
+/** The path of drawn wire through `points`, with the `hops` on it. */
+const wireD = (points, hops) => hopPath(points, hops, pt);
+
+/** The hops of the whole drawing, as its wires are drawn. */
+const drawingHops = (circuit) => wireHops([...circuit.nets.values()].map((net) => drawnNetPaths(net)));
+
 /**
  * Render a Circuit to an SVG string.
  * opts.grid: draw the coarse 40-unit grid. opts.terminals / opts.junctions:
@@ -1272,6 +1289,8 @@ function viewportGridSvg(vp) {
  * absent, the view auto-fits the circuit contents (used for exports / PNG).
  * opts.extras {bounds, svg}: drawing beside the circuit -- rects that widen
  * the frame, and markup drawn above everything (linked-design bubbles).
+ * opts.wireHops: a horizontal wire hops over the wires that it crosses
+ *   (else as setDrawingPreferences says).
  * opts.sketch: draw the sketch (sketch.js) above everything, its ink in the frame
  *   (`sketchFrame: false`: drawn over the frame the drawing has without it).
  * opts.beat {view, fade, timing}: draw one beat (beats.js resolveBeat). What it dims
@@ -1282,7 +1301,7 @@ function viewportGridSvg(vp) {
  * beat has a frame of its own (beats.js frameAt): then that is framed.
  */
 export function svgString(circuit, opts = {}) {
-  const o = { grid: false, terminals: true, junctions: true, background: true, netNames: false, includeBBox: false, emptyHint: true, ...opts };
+  const o = { ...drawingPreferences, grid: false, terminals: true, junctions: true, background: true, netNames: false, includeBBox: false, emptyHint: true, ...opts };
   const ghostRefs = o.ghostRefs instanceof Set ? o.ghostRefs : new Set(o.ghostRefs || []);
   const ghostLabels = o.ghostLabels instanceof Set ? o.ghostLabels : new Set(o.ghostLabels || []);
   const ghostNets = o.ghostNets instanceof Set ? o.ghostNets : new Set(o.ghostNets || []);
@@ -1476,6 +1495,13 @@ export function svgString(circuit, opts = {}) {
   // therefore drawn together as a single path ("ink"), which is rasterized one time.
   // Per-segment wire elements stay in place, unpainted, for hit targets and
   // keyboard access; ghosts and dashed strokes keep their own elements.
+  // A beat draws only the wires that it shows, and they hop only over those.
+  const shownPaths = (net) => {
+    const shown = beat?.wires.get(net.id) ?? 'all';
+    if (beatFade || shown === 'all') return drawnNetPaths(net);
+    return shown === 'none' ? [] : [...shown.shown, ...shown.dimmed].map(({ a, b }) => [a, b]);
+  };
+  const hops = o.wireHops ? wireHops(nets.map(shownPaths)) : null;
   const ink = new Map();
   const addInk = (attrs, d) => {
     if (!ink.has(attrs)) ink.set(attrs, []);
@@ -1514,8 +1540,9 @@ export function svgString(circuit, opts = {}) {
       const faint = new Map();
       const piece = ({ a, b, branch, segment }, opacity, ink = null) => {
         const style = withHighlight({ ...(net.style || {}), ...(net.wireStyles?.[`${branch}:${segment}`] || {}) }, ink || highlight);
-        const d = `M ${pt(a.x, a.y)} L ${pt(b.x, b.y)}`;
-        if (!opacity && solidStyle(style)) addInk(inkAttrs(style), d);
+        const solid = !opacity && solidStyle(style);
+        const d = wireD([a, b], solid ? null : hops);
+        if (solid) addInk(inkAttrs(style), d);
         else {
           const attrs = `fill="none"${opacity} ${styleAttrs(style, 'wire')}`;
           faint.set(attrs, [...(faint.get(attrs) || []), d]);
@@ -1545,8 +1572,8 @@ export function svgString(circuit, opts = {}) {
       const wireHelp = 'Managed wire — drag orthogonal segments';
       const segmentStyles = net.wireStyles && Object.keys(net.wireStyles).some((key) => key.startsWith(`${branch}:`));
       if (!segmentStyles) {
-        const d = pts.map((p, i) => (i === 0 ? `M ${pt(p.x, p.y)}` : `L ${pt(p.x, p.y)}`)).join(' ');
         const inked = !opacity && solidStyle(netStyle);
+        const d = wireD(pts, inked ? null : hops);
         const arrowhead = withSignalArrows(netStyle?.arrowhead, signalPins, pts[0], pts.at(-1));
         const geometry = polylineArrowheads(pts, arrowhead, wireArrowheadOptions(pinInsets, pts, arrowhead));
         if (inked) addInk(inkAttrs(netStyle), polylineD(geometry.shaftPoints));
@@ -1565,7 +1592,7 @@ export function svgString(circuit, opts = {}) {
         // and ghosted wires paint their own element. Use the same shortened
         // shaft for those visible strokes so a dash cannot run underneath an
         // endpoint arrowhead.
-        const paintedD = inked ? d : polylineD(geometry.shaftPoints);
+        const paintedD = inked ? d : wireD(geometry.shaftPoints, hops);
         if (inked) addInk(inkAttrs(segmentStyle), polylineD(geometry.shaftPoints));
         parts.push(`<path class="wire-managed" d="${paintedD}" fill="none"${opacity} data-net-id="${escapeSvg(net.id)}" data-wire-branch="${branch}" data-wire-segment="${i}" role="button" tabindex="0" aria-label="${escapeSvg(`${wireHelp} on ${net.name || net.id}, segment ${i}`)}" ${styleAttrs(segmentStyle, 'wire')}${inked ? UNPAINTED : ''}><title>${escapeSvg(wireHelp)}</title></path>`);
         parts.push(arrowheadsSvg(geometry.heads, segmentStyle.color, opacity));
@@ -1598,7 +1625,7 @@ export function svgString(circuit, opts = {}) {
     // for a viewer to paint twice.
     const width = Number(attrs.match(/stroke-width="([\d.]+)"/)?.[1]);
     const joinable = attrs.includes('stroke-linecap="square"') && attrs.includes('stroke-linejoin="miter"');
-    parts.push(`<path class="wire-ink" d="${joinable ? joinInkPaths(ds, width) : ds.join(' ')}" fill="none" ${attrs} pointer-events="none"/>`);
+    parts.push(`<path class="wire-ink" d="${joinable ? joinInkPaths(ds, width, hops?.size ? (line) => wireD(line, hops) : undefined) : ds.join(' ')}" fill="none" ${attrs} pointer-events="none"/>`);
   }
 
   // A joined supply bar is drawn as one shape (below), so the slabs it covers
@@ -1830,6 +1857,9 @@ function alignToolSvg({ outline, source, hover, features, focus, preview, target
 }
 
 export function editorOverlay(circuit, opts = {}) {
+  // What lights a wire follows its hops. They are found when a wire is lit.
+  let hopsFound = null;
+  const litD = (points) => wireD(points, (opts.wireHops ?? drawingPreferences.wireHops) ? (hopsFound ||= drawingHops(circuit)) : null);
   const parts = [];
   // A framed beat: what its figure shows. The padding is that of an export.
   const beatFrame = opts.beatView?.frame;
@@ -2107,12 +2137,12 @@ export function editorOverlay(circuit, opts = {}) {
       if (!net) continue;
       for (const pts of net.paths()) {
         if (!pts || pts.length < 2) continue;
-        const d = pts.map((p, i) => (i === 0 ? `M ${pt(p.x, p.y)}` : `L ${pt(p.x, p.y)}`)).join(' ');
+        const d = litD(pts);
         parts.push(`<path d="${d}" fill="none" stroke="${SELECT}" stroke-width="7" opacity="0.32" stroke-dasharray="8 5" stroke-linecap="round"/>`);
       }
     }
     for (const { a, b } of opts.previewWireSegments || []) {
-      parts.push(`<path d="M ${pt(a.x, a.y)} L ${pt(b.x, b.y)}" fill="none" stroke="${SELECT}" stroke-width="8" opacity="0.55" stroke-dasharray="8 5" stroke-linecap="round"/>`);
+      parts.push(`<path d="${litD([a, b])}" fill="none" stroke="${SELECT}" stroke-width="8" opacity="0.55" stroke-dasharray="8 5" stroke-linecap="round"/>`);
     }
   }
 
@@ -2182,7 +2212,7 @@ export function editorOverlay(circuit, opts = {}) {
     const paths = net && typeof net.paths === 'function' ? net.paths() : [net];
     for (const pts of paths) {
       if (!pts || pts.length < 2) continue;
-      const d = pts.map((p, i) => (i === 0 ? `M ${pt(p.x, p.y)}` : `L ${pt(p.x, p.y)}`)).join(' ');
+      const d = litD(pts);
       parts.push(`<path d="${d}" fill="none" stroke="${SELECT}" stroke-width="16" opacity="0.5" stroke-linecap="round" stroke-linejoin="round"/>`);
       parts.push(`<path d="${d}" fill="none" stroke="${SELECT}" stroke-width="2.4"/>`);
     }
@@ -2202,7 +2232,7 @@ export function editorOverlay(circuit, opts = {}) {
       const net = circuit.nets.get(id);
       for (const pts of net?.paths?.() || []) {
         if (!pts || pts.length < 2) continue;
-        const d = pts.map((p, i) => (i === 0 ? `M ${pt(p.x, p.y)}` : `L ${pt(p.x, p.y)}`)).join(' ');
+        const d = litD(pts);
         parts.push(`<path d="${d}" fill="none" stroke="${DANGER}" stroke-width="12" opacity="0.3" stroke-linecap="round" stroke-linejoin="round"/>`);
         parts.push(`<path d="${d}" fill="none" stroke="${DANGER}" stroke-width="2.4"/>`);
       }
@@ -2223,7 +2253,7 @@ export function editorOverlay(circuit, opts = {}) {
 
   if (opts.wireSegments && opts.wireSegments.length) {
     for (const { a, b } of opts.wireSegments) {
-      parts.push(`<path d="M ${pt(a.x, a.y)} L ${pt(b.x, b.y)}" fill="none" stroke="${SELECT}" stroke-width="9" opacity="0.6" stroke-linecap="round"/>`);
+      parts.push(`<path d="${litD([a, b])}" fill="none" stroke="${SELECT}" stroke-width="9" opacity="0.6" stroke-linecap="round"/>`);
     }
   }
 

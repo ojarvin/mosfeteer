@@ -607,6 +607,10 @@ export function validateWiring(net) {
   return errors;
 }
 
+export function sameEdges(a, b) {
+  return !!a && !!b && a.size === b.size && [...a].every((e) => b.has(e));
+}
+
 /** A drawing's grid edges, one per cell step, as a set of keys. */
 export function unitEdges(paths) {
   const out = new Set();

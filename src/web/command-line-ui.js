@@ -9,7 +9,8 @@ import { EDITOR_COMMANDS, canonicalDocumentLine, commandLineIntent, commandWord,
 import { analysisDialog, canvasEl, cmdInput, cmdSuggestionsEl, hardwareAccelerationButton, reduceMotionButton, scrollSchemeButton, tipsButton } from './elements.js';
 import { editor } from './editor-state.js';
 import { applyLogDrawerEvent, hintLine, logCommand, logLine } from './status-bar-ui.js';
-import { toggleTheme, setGrid, setCrosshair, setGuides } from './toolbar-ui.js';
+import { wireHopsOn } from '../core/render.js';
+import { toggleTheme, setGrid, setCrosshair, setGuides, setWireHops } from './toolbar-ui.js';
 import { netBeamsShown, setNetBeams } from './net-beams.js';
 import { picturesFollowTheme, setPicturesFollowTheme } from './picture-theme.js';
 import { arrangeSuggestionsOn, setArrangeSuggestions } from './arrange-suggest.js';
@@ -75,6 +76,7 @@ export const ACTIONS = {
   plots: (state) => windowTo(state, plotsShown, togglePlots),
   grid: (state) => setGrid(state ?? !editor.showGrid),
   guides: (state) => setGuides(state ?? !editor.guidesVisible),
+  'wire-hops': (state) => setWireHops(state ?? !wireHopsOn()),
   crosshair: (state) => setCrosshair(state ?? !editor.crosshairVisible),
   dark: (state) => toggleTo(state, darkTheme(), toggleTheme),
   beats: (state) => windowTo(state, () => editor.beatStripOpen, toggleBeatStrip),

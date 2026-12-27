@@ -522,7 +522,11 @@ follow the theme (`invert-pictures`; in the dark theme, a pasted picture whose
 edge is near white, or whose edge is transparent and ink dark, is shown
 inverted with its hues kept, on the drawing, in the notes, and in a reference
 window; the stored picture and exports are unchanged), Net beams
-(`net-beams` on the command line; on by default), and Arrange suggestions (off by default;
+(`net-beams` on the command line; on by default), Wire hops (`wire-hops`;
+off by default: where the wires of two nets cross, the horizontal one is drawn
+with a half circle over the other, `src/core/wire-hops.js`; it shows in each
+drawing of this browser, copies, exports, and the Atlas, and it changes no
+wire and no saved design; `svg --hops` does it for the CLI), and Arrange suggestions (off by default;
 [`docs/arrange.md`](arrange.md)). Every Settings choice is a browser
 preference, kept between visits (`localStorage`). Hovering a Settings item shows
 one plain sentence that says what it does (its `title`). With net

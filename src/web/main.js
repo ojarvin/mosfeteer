@@ -28,7 +28,8 @@ import { tidySelection } from '../core/tidy.js';
 import { addBoxAround } from '../core/wrap-box.js';
 import { busBits, busWidth, isBusName, netNameMembers, netNamesConnect } from '../core/bus.js';
 import { circuitPageGuideFrame, normalizePageGuide, pageGuideCaption } from '../core/page-guide.js';
-import { drawnBusCounts, editorOverlay, svgString } from '../core/render.js';
+import { netsOfPins } from '../core/cross-coupling.js';
+import { drawnBusCounts, editorOverlay, setDrawingPreferences, svgString, wireHopsOn } from '../core/render.js';
 import { timingBeatBands } from '../core/timing-diagram.js';
 import { MATH_FONT_NAME, themeInkSvg } from '../core/style.js';
 import { loadDocument } from '../core/document.js';
@@ -393,6 +394,7 @@ let scrollScheme = (() => {
 })();
 let altHeld = false;
 let pendingKey = null; // { key, at } for dd chord
+setDrawingPreferences({ wireHops: storedViewToggle('wireHops', false) });
 let showGrid = storedViewToggle('grid', true); // '#' toggles the placement grid
 let history = []; // undo stack (JSON blobs)
 let future = []; // redo stack
@@ -3165,7 +3167,7 @@ export function renderCanvas(modelKey) {
   const beatView = activeBeatView(modelKey);
   // The drawing is in world coordinates; only its frame depends on the view.
   // Pan and zoom therefore re-apply the frame and keep the drawing's DOM.
-  const canvasKey = `${modelKey}|${showGrid}|${editingLabelId}|${beatView ? beatView.index : ''}|${sketchShown() ? sketchRevision() : ''}|${[...ghostRefs].join(',')}|${[...ghostLabels].join(',')}|${[...ghostNets].join(',')}`;
+  const canvasKey = `${modelKey}|${showGrid}|${wireHopsOn()}|${editingLabelId}|${beatView ? beatView.index : ''}|${sketchShown() ? sketchRevision() : ''}|${[...ghostRefs].join(',')}|${[...ghostLabels].join(',')}|${[...ghostNets].join(',')}`;
   // A pan the pointer has let go of without a release (a lost capture): the
   // drawing is painted as usual again.
   if (paintMarginNow() && drag?.mode !== 'pan') endPaintedPan();
@@ -4104,20 +4106,41 @@ function cursorWorld(point) {
   return wire && terminalSnap ? terminalSnapWorld(point) : snappedWorld(point);
 }
 
+/** Record the wire that `draw` commits. When it completes two mirrored wires
+ *  that change sides, they become an X as an undo entry of its own: one Undo
+ *  gives the square wires back, and no later edit draws that X again. A wire
+ *  with corners that the user placed stays as it is. `summary` gives the log
+ *  line of the net. */
+function commitWire(before, draw, summary) {
+  const placed = wire.points.length > 0;
+  const nets = netsOfPins(circuit);
+  const net = draw({ cross: false });
+  markModelChanged();
+  recordHistoryEntry(before);
+  logLine(summary(net));
+  if (placed || wire.routeStyle === 'diagonal') return;
+  const square = snapshot();
+  if (!circuit.drawCrossings(net, nets)) return;
+  circuit.syncJunctionSolders();
+  markModelChanged();
+  recordHistoryEntry(square);
+  logLine('Drew the two mirrored wires as an X. To make them square again, undo one time.');
+}
+
 function connectTwo(src, dst, points, before = snapshot()) {
   const meet = circuit.components.get(dst.refdes).terminalWorld(dst.term);
   const direct = wireDirection(circuit, `${src.refdes}.${src.term}`, `${dst.refdes}.${dst.term}`);
-  const net = circuit.wireTo(`${src.refdes}.${src.term}`, meet, points, wireRouteOptions());
-  direct();
-  markModelChanged(); // wireTo grew / spliced a net
-  recordHistoryEntry(before);
+  commitWire(before, (options) => {
+    const drawn = circuit.wireTo(`${src.refdes}.${src.term}`, meet, points, { ...wireRouteOptions(), ...options });
+    direct();
+    return drawn;
+  }, netSummary);
   // Stay in wiring mode so the next click can start another connection.
   wire = newWireDraft();
   // Like each wire commit, nothing is selected after it: the new wire
   // draws itself in (commit-flash.js) with nothing over it.
   setSelection([]);
   selectedNets = new Set();
-  logLine(netSummary(net));
 }
 
 /** Wire the nets a finished stroke planned, as one undo entry. */
@@ -4136,7 +4159,7 @@ function finishWireStroke(stroke) {
       const end = { x: to.x, y: to.y };
       const path = draftRoutePath({ ...newWireDraft(), source: { refdes: from.comp, term: from.term } }, end);
       const direct = wireDirection(circuit, from, to);
-      circuit.wireTo(`${from.comp}.${from.term}`, end, path?.length >= 2 ? path.slice(1, -1) : [], wireRouteOptions());
+      circuit.wireTo(`${from.comp}.${from.term}`, end, path?.length >= 2 ? path.slice(1, -1) : [], { ...wireRouteOptions(), cross: true });
       direct();
     });
   } catch (err) {
@@ -4379,7 +4402,7 @@ export function connectWireToTerminal(dst, before = null) {
     logLine('There is no clear route for the wire. Move a part to make room.');
     return false;
   }
-  const points = draftPath ? draftPath.slice(1, -1) : wire.points;
+  const points = draftPath.slice(1, -1);
   noteTip('wire-commit');
   if (src.refdes) {
     connectTwo(src, dst, points, before || snapshot());
@@ -4387,13 +4410,13 @@ export function connectWireToTerminal(dst, before = null) {
   }
   const start = before || snapshot();
   const direct = wireDirection(circuit, null, `${dst.refdes}.${dst.term}`);
-  const net = circuit.wirePointTo({ x: src.x, y: src.y }, end, points, src.netId, wireRouteOptions());
-  direct();
-  markModelChanged(); // a draft spliced into the target net
-  recordHistoryEntry(start);
+  commitWire(start, (options) => {
+    const drawn = circuit.wirePointTo({ x: src.x, y: src.y }, end, points, src.netId, { ...wireRouteOptions(), ...options });
+    direct();
+    return drawn;
+  }, (net) => `Connected the wire to net ${net.id} at ${dst.refdes}.${dst.term}.`);
   wire = newWireDraft();
   selectedNets = new Set();
-  logLine(`Connected the wire to net ${net.id} at ${dst.refdes}.${dst.term}.`);
   return true;
 }
 
@@ -4451,15 +4474,16 @@ function joinWireToNet(wireHit, selectedTarget = null) {
   }
   const points = draftPath.slice(1, -1);
   const direct = wireDirection(circuit, src.refdes ? `${src.refdes}.${src.term}` : null, null);
-  const net = src.refdes
-    ? circuit.wireTo(`${src.refdes}.${src.term}`, P, points, wireRouteOptions(targetIdentity))
-    : circuit.wirePointTo(src, P, points, src.netId, wireRouteOptions(targetIdentity));
-  direct();
-  markModelChanged(); // a draft joined into an existing net
-  recordHistoryEntry(before);
+  commitWire(before, (cross) => {
+    const options = { ...wireRouteOptions(targetIdentity), ...cross };
+    const drawn = src.refdes
+      ? circuit.wireTo(`${src.refdes}.${src.term}`, P, points, options)
+      : circuit.wirePointTo(src, P, points, src.netId, options);
+    direct();
+    return drawn;
+  }, (net) => `joined into net ${net.id} at (${P.x},${P.y})`);
   wire = newWireDraft();
   selectedNets = new Set();
-  logLine(`joined into net ${net.id} at (${P.x},${P.y})`);
 }
 
 /**

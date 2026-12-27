@@ -1480,6 +1480,24 @@ function cmpScore(a, b) {
   return a.length - b.length;
 }
 
+/** How many other pins the path closes in: it goes along the one cell in
+ *  front of the pin, where the pin's own wire must leave (`env.exits`, that
+ *  cell -> the pins). */
+function closedPins(pts, env) {
+  if (!env.exits?.size) return 0;
+  const ends = [pts[0], pts.at(-1)].map((p) => `${p.x},${p.y}`);
+  const closed = new Set();
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]];
+    const cells = Math.round((Math.abs(b.x - a.x) + Math.abs(b.y - a.y)) / STEP);
+    const [dx, dy] = [Math.sign(b.x - a.x) * STEP, Math.sign(b.y - a.y) * STEP];
+    for (let k = 0; k <= cells; k++) {
+      for (const pin of env.exits.get(`${a.x + k * dx},${a.y + k * dy}`) || []) if (!ends.includes(pin)) closed.add(pin);
+    }
+  }
+  return closed.size;
+}
+
 function scoreCandidate(pts, env) {
   const { cross, overlap } = wireConflicts(pts, env);
   // Crossing is a legal visual operation; collinear overlap is not. Prefer a
@@ -1488,7 +1506,7 @@ function scoreCandidate(pts, env) {
   // clearance steers. Crossing count is the final tie-break among otherwise
   // comparable routes.
   const midpoint = env.preferMidpoint ? midpointScore(pts) : 0;
-  return [bboxCrossings(pts, env), overlap, clearanceScore(pts, env), labelScore(pts, env), conformScore(pts, env), bendCount(pts), routeLength(pts) + ROOM_COST * roomScore(pts, env), midpoint, cross];
+  return [bboxCrossings(pts, env), overlap, clearanceScore(pts, env), labelScore(pts, env), conformScore(pts, env), bendCount(pts), routeLength(pts) + ROOM_COST * roomScore(pts, env), closedPins(pts, env), midpoint, cross];
 }
 
 /** Enumerate straight / L / Z candidates (Z through channel rows and columns). */

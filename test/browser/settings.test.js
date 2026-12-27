@@ -37,4 +37,30 @@ describe('settings', { skip: browserSkip() }, () => {
     assert.deepEqual(await shown(), [false, false, true, false]);
     assert.deepEqual(await checked(), ['false', 'false', 'true', 'false']);
   });
+
+  test('Wire hops draws the arcs at once, keeps the design clean, and stays on after a reload', async () => {
+    const arcs = () => h.evaluate(`(document.querySelector('#canvas path.wire-ink')?.getAttribute('d').match(/A /g) || []).length`);
+    const draw = async () => h.evaluate(`['clear', 'add resistor R1 --at 0 0', 'add resistor R2 --at 400 0', 'add resistor R3 --at 200 -200 --rot 90', 'add resistor R4 --at 200 200 --rot 90', 'connect R1.b R2.a', 'connect R3.b R4.a'].forEach((line) => window.__run(line))`);
+    await draw();
+    await h.settle();
+    assert.equal(await arcs(), 0);
+    const saved = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => JSON.stringify(m.editor.circuit.toJSON().nets))`);
+    const before = await saved();
+    await h.click('#btn-wire-hops');
+    await h.settle();
+    assert.equal(await arcs(), 1);
+    assert.equal(await saved(), before);
+    // The copy and the export draw through the same renderer.
+    assert.ok(await h.evaluate(`${h.module('../core/render.js')}.then((r) => ${h.module('editor-state.js')}.then((m) => r.svgString(m.editor.circuit).includes(' A 14 14 ')))`));
+    await h.evaluate(`window.__beforeReload = true; localStorage.getItem('mosfeteer.wireHops')`);
+    await h.send('Page.reload', {});
+    await h.until(`!window.__beforeReload && typeof window.__circuit === 'function' && document.readyState === 'complete' && !document.getElementById('startup-cover')`, 15000);
+    assert.equal(await h.evaluate(`document.getElementById('btn-wire-hops').getAttribute('aria-checked')`), 'true');
+    await draw();
+    await h.settle();
+    assert.equal(await arcs(), 1);
+    await h.evaluate(`${h.module('command-line-ui.js')}.then((m) => m.ACTIONS['wire-hops'](false))`);
+    await h.settle();
+    assert.equal(await arcs(), 0);
+  });
 });
