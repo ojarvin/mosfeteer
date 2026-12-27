@@ -455,7 +455,8 @@ export const GUIDES = Object.freeze([
         items: [
           'The answer is a script of editor commands, the same commands as the command line. It can also have new notes.',
           'The AI places each part. The editor does not move the parts or change the routes of the script.',
-          'The prompt contains the part types with their pins, the rules of a good drawing, and the commands.',
+          'The prompt contains the part types with their pins, the rules of a good drawing, and the commands that draw.',
+          'To get notes, a timing diagram, beats, a plot, or logic gates from a truth table, name them in the request. The prompt then also contains their syntax.',
           'For a block diagram, the prompt tells the AI how to set the coefficient of a gain and the sign of an input.',
           'For a system diagram, the prompt tells the AI how to set the size and the arrowheads of the blocks.',
           'If the design has parts, the prompt also contains the place of each part, pin, and wire.',

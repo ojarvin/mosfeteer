@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
+import { symbolTypeNames } from '../src/core/components/index.js';
 import { BLOCK_DIAGRAM_EXAMPLE, CROSS_EXAMPLE, SYSTEM_DIAGRAM_EXAMPLE, TRUNK_EXAMPLE, X_EXAMPLE, circuitCorrectionPrompt, circuitFingerprint, circuitPrompt, readCircuitAnswer, trialCircuitAnswer } from '../src/core/circuit-prompt.js';
 import { markedBlock, textFingerprint, withoutFence } from '../src/core/ai-exchange.js';
 import { notesFingerprint } from '../src/core/notes-prompt.js';
@@ -89,16 +90,20 @@ test('the circuit prompt has the request, the part types, the drawing with place
   assert.match(prompt, /change the circuit in the design "amp"/);
   assert.match(prompt, /## Request\n\nAdd a supply above R1\./);
   // Each part type with its pins and body at the origin.
-  assert.match(prompt, /^- nmos \(NMOS Transistor\): pins g\(-120,0\) d\(0,-80\) s\(0,80\); body \(-120,-80\) to \(0,80\)$/m);
+  assert.match(prompt, /^- nmos: pins g\(-120,0\) d\(0,-80\) s\(0,80\); body \(-120,-80\) to \(0,80\)$/m);
   assert.doesNotMatch(prompt, /^- solder /m);
   // The drawing: each part with its place, turn, size, value, and pins on nets.
   assert.match(prompt, /^- R1: resistor at \(0,0\); rot 90; .*value 10.k.; pins a\(0,-80\) b\(0,80\)=V_\{out\}$/m);
   assert.match(prompt, /^- M1: nmos at \(0,240\); .*size 2.µm \/ 400.nm, m.=.4/m);
   assert.match(prompt, /^- N1 "V_\{out\}": pins R1\.b M1\.d \S+\.p; wires \(0,80\)-\(0,120\)/m);
-  assert.match(prompt, /## Command reference\n\n````\nCommands\n/);
+  assert.match(prompt, /## Command reference\n\n````\nadd <type>/);
   assert.match(prompt, /The editor does not move your parts or change your routes\./);
   assert.match(prompt, new RegExp(`%%% COMMANDS ${circuitFingerprint(circuit)}\\n`));
-  assert.match(prompt, new RegExp(`%%% NOTES ${notesFingerprint('')}\\n`));
+  assert.doesNotMatch(prompt, /%%% NOTES|## The notes now/);
+  // The notes are there when the request or the design has them.
+  const noted = circuitPrompt(circuit, { request: 'Draw it and write notes.' });
+  assert.match(noted, new RegExp(`%%% NOTES ${notesFingerprint('')}\\n`));
+  assert.match(noted, /## The notes now\n\nThe notes are empty\./);
 });
 
 test('the circuit prompt of an empty design asks for the complete circuit and lists no drawing', () => {
@@ -106,7 +111,6 @@ test('the circuit prompt of an empty design asks for the complete circuit and li
   assert.match(prompt, /help an engineer to draw a circuit/);
   assert.match(prompt, /The design is empty\. Draw the complete circuit\./);
   assert.doesNotMatch(prompt, /## The drawing now/);
-  assert.match(prompt, /## The notes now\n\nThe notes are empty\./);
 });
 
 test('the shared marks read a block, its fingerprint, and a fence of four backticks', () => {
@@ -290,4 +294,41 @@ test('the system diagram in the prompt draws clean, with equal gaps, and the nex
   const next = circuitPrompt(circuit, { request: 'x' });
   assert.match(next, /^- B2: block at \(400,0\); size 240 160; caption "Analog\\nfront end"; pins /m);
   assert.match(next, /; arrowheads into B2\.T\d+$/m);
+});
+
+test('the prompt has only the commands that draw, and the commands of a subject that the request names', () => {
+  const heads = (request) => circuitPrompt(new Circuit(), { request }).split('## Command reference')[1].split('````')[1].split('\n').filter((line) => /^\S/.test(line)).map((line) => line.split(' ')[0]);
+  const usual = heads('Draw an OTA.');
+  for (const name of ['add', 'connect', 'cross', 'rail', 'stub', 'size', 'partstable', 'polarity', 'arrow', 'netlabel', 'annotation', 'table']) assert.ok(usual.includes(name), name);
+  for (const name of ['analyze', 'beat', 'timing', 'synthesize', 'save', 'notes', 'history', 'picture']) assert.ok(!usual.includes(name), name);
+  assert.match(circuitPrompt(new Circuit(), { request: 'x' }), /^annotation .* add /m);
+  assert.ok(heads('Add a timing diagram.').includes('timing'));
+  assert.ok(heads('Add beats for the two phases.').includes('beat'));
+  assert.ok(heads('Make a full adder from its truth table.').includes('synthesize'));
+  // The prompt of an empty design stays short: the user pays for each token.
+  assert.ok(circuitPrompt(new Circuit(), { request: 'Draw an OTA.' }).length < 34000);
+});
+
+test('the prompt has each part type, with the pins that the part has', () => {
+  const lines = circuitPrompt(new Circuit(), { request: 'x' }).split('## Part types')[1].split('\n## ')[0].split('\n');
+  const named = new Map(lines.filter((line) => line.startsWith('- ')).flatMap((line) => {
+    const [, types, pins, body] = line.match(/^- ([^:]+): pins (.*); body (.*)$/);
+    return types.split(', ').map((type) => [type, { pins, body }]);
+  }));
+  const shape = (type) => {
+    const part = new Circuit().addComponent(type, { x: 0, y: 0 });
+    const box = part.bboxWorld();
+    return { pins: part.worldTerminals().map((pin) => `${pin.name}(${pin.x},${pin.y})`).join(' '), body: `(${box.x},${box.y}) to (${box.x + box.w},${box.y + box.h})` };
+  };
+  for (const type of symbolTypeNames) {
+    if (type === 'solder') continue;
+    if (named.has(type)) { assert.deepEqual(named.get(type), shape(type), type); continue; }
+    // A flip-flop or a latch: its base type with the endings that the prompt gives.
+    const [, base, low, reset, both] = type.match(/^(dff|latch)(_clkb|_enb)?(_rstb?)?(_qb)?$/);
+    let { pins, body } = named.get(base);
+    if (low) pins = pins.replace(/(CLK|EN)\(/, '$1B(');
+    if (both) pins += ' QB(80,40)';
+    if (reset) { pins += ` ${reset.slice(1).toUpperCase()}(0,120)`; body = body.replace('(80,80)', '(80,120)'); }
+    assert.deepEqual({ pins, body }, shape(type), type);
+  }
 });

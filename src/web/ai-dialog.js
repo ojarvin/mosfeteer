@@ -108,7 +108,7 @@ const TASKS = {
   drawing: {
     label: 'Drawing',
     placeholder: () => (partCount(editor.circuit) ? 'Change the circuit, for example: Add a cascode to M1.' : 'Describe the circuit to draw, for example: A two-stage Miller op amp with its bias.'),
-    hint: () => `The prompt contains ${partCount(editor.circuit) ? 'the drawing with the place of each part and wire, ' : ''}the part types with their pins, the rules of a good drawing, the commands, and the notes.`,
+    hint: () => `The prompt contains ${partCount(editor.circuit) ? 'the drawing with the place of each part and wire, ' : ''}the part types with their pins, the rules of a good drawing, ${(editor.circuit.notes || '').trim() ? 'the commands, and the notes' : 'and the commands'}.`,
     prompt: (request) => circuitPrompt(editor.circuit, { name: editor.currentCircuitName || 'Design', request }),
     correction: (problems) => circuitCorrectionPrompt(editor.circuit, problems),
   },

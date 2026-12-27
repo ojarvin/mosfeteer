@@ -44,12 +44,12 @@ describe('Copy for AI', { skip: browserSkip() }, () => {
     // A drawing needs a request.
     await h.click('#ai-copy');
     assert.equal((await state()).error, 'Type what the AI must draw or change.');
-    await h.evaluate(`document.getElementById('ai-request').value = 'A common-source stage.'`);
+    await h.evaluate(`document.getElementById('ai-request').value = 'A common-source stage, with notes.'`);
     await h.click('#ai-copy');
-    await h.until(`window.__copied?.includes('A common-source stage.')`);
+    await h.until(`window.__copied?.includes('A common-source stage, with notes.')`);
     const prompt = await h.evaluate(`window.__copied`);
     assert.match(prompt, /The design is empty\. Draw the complete circuit\./);
-    assert.match(prompt, /^- nmos \(NMOS Transistor\): pins g\(-120,0\)/m);
+    assert.match(prompt, /^- nmos: pins g\(-120,0\)/m);
     const mark = prompt.match(/%%% COMMANDS [0-9a-f]{8}/)[0];
     const notesMark = prompt.match(/%%% NOTES [0-9a-f]{8}/)[0];
     await paste([
