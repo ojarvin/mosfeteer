@@ -941,7 +941,7 @@ function mathTextForMetrics(value) {
   do {
     previous = source;
     source = source
-      .replace(/\\frac\{((?:[^{}]|\{[^{}]*\})*)\}\{((?:[^{}]|\{[^{}]*\})*)\}/g, '($1/$2)')
+      .replace(/\\frac\{((?:[^{}]|\{[^{}]*\})*)\}\{((?:[^{}]|\{[^{}]*\})*)\}/g, (_, over, under) => (over.length > under.length ? over : under))
       .replace(/\\sqrt\{((?:[^{}]|\{[^{}]*\})*)\}/g, '√($1)')
       // A bar is above its letters and takes no width.
       .replace(/\\(?:mathrm|text|operatorname|overline|bar)\{((?:[^{}]|\{[^{}]*\})*)\}/g, '$1');

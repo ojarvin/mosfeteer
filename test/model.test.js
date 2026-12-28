@@ -3817,3 +3817,12 @@ test('a part that turns leaves no loop in its net', () => {
   runCommand(c, 'rotate C1');
   assert.equal(hasLoop(c.netOfTerminal('C1.b').paths()), false);
 });
+
+test('a fraction that no browser measured is as wide as its wider part, not as its two parts in a row', () => {
+  const c = new Circuit();
+  for (const line of ['add nmos M1 --at 0 0', 'size M1 2u/400n beside']) runCommand(c, line);
+  const size = [...c.labels.values()].find((label) => label.text.includes('\\frac'));
+  // Chromium draws it 162 units wide.
+  const { w } = size.inkRect();
+  assert.ok(w > 162 && w < 240, `${w}`);
+});
