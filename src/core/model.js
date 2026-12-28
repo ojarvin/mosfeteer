@@ -19,7 +19,7 @@ import { crossNet, crossPins, netsOfPins } from './cross-coupling.js';
 import { collapseCollinear } from './wireedit.js';
 import { busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } from './bus.js';
 import { DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth } from './style.js';
-import { cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, sameEdges, unitEdges, validateWiring, wireSegments } from './wiring.js';
+import { cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, sameEdges, unitEdges, validateWiring, wireSegments, withoutLoop } from './wiring.js';
 import { arrowheadEnds, arrowheadOf, bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } from './line-style.js';
 import { SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } from './beats.js';
 import { TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines } from './transfer-function.js';
@@ -6491,11 +6491,12 @@ export class Circuit {
         okRefs.some((r) => !involved.has(`${r.comp}.${r.term}`)))) {
       net = involvedNets[0] || null;
       try {
-        const source = () => net.terminals[0];
+        // The wires go between the pins of the call, not from an other pin of a net.
+        const pinOn = (candidate) => okRefs.find((r) => involved.get(`${r.comp}.${r.term}`) === candidate);
+        const sourceRef = pinOn(net);
         const routeOptions = () => ({ allowDiagonal: net.allowDiagonal });
         for (const other of involvedNets.slice(1)) {
-          const target = other.terminals[0];
-          const sourceRef = source();
+          const target = pinOn(other);
           this.wireTo(`${sourceRef.comp}.${sourceRef.term}`, this.getComponent(target.comp).terminalWorld(target.term), [], routeOptions());
         }
         for (const r of okRefs) {
@@ -6506,7 +6507,6 @@ export class Circuit {
             net.terminals.push({ ...r });
             continue;
           }
-          const sourceRef = source();
           const connected = this.wireTo(`${sourceRef.comp}.${sourceRef.term}`, this.getComponent(r.comp).terminalWorld(r.term), [], routeOptions());
           if (!connected.terminals.some((entry) => entry.comp === r.comp && entry.term === r.term)) {
             connected.terminals.push({ ...r });
@@ -7361,6 +7361,11 @@ export class Circuit {
     const relay = options?.freshJoin === true && atPin && joined.length > 0 && !allowDiagonal && terminalCount >= 3 && terminalCount <= 5 &&
       this._legRouterMade(srcPos, P, waypoints, joined) && joined.every((n) => this._routerMade(n));
 
+    // The router does not see the wires of these nets: its route can leave one and come back to it.
+    if (!allowDiagonal && !waypoints.length && srcNet !== targetNet) {
+      newPath = withoutLoop(newPath, srcNet ? this._explicitBranches(srcNet) : [], targetNet ? this._explicitBranches(targetNet) : []);
+    }
+
     const topology = this._snapshotNetTopology();
     let net;
     if (srcNet && targetNet && srcNet !== targetNet) {
@@ -7395,7 +7400,7 @@ export class Circuit {
 
     // Split any branch whose interior contains the meet point, preserving
     // segment styles and keeping arrowheads on the original endpoints.
-    const branches = this._splitBranchesPreservingStyles(net, this._explicitBranches(net), [P]);
+    const branches = this._splitBranchesPreservingStyles(net, this._explicitBranches(net), [P, newPath[0], newPath.at(-1)]);
     // Route the new branch from the terminal to the meet point.
     if (newPath) branches.push(clonePath(newPath, net.allowDiagonal));
 

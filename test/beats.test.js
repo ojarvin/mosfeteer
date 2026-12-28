@@ -463,7 +463,7 @@ test('a phase beat shows capacitors sharing their charge through closed switches
 test('a beat draws a stacked wire\'s fans and repeats as the wire they repeat', () => {
   const circuit = new Circuit();
   run(circuit, 'add gain A1 --at 0 0 --rot 90', 'add port VIN --at 0 -440', 'connect VIN.p A1.in',
-    'add switch_open S1 --at 400 -440', 'connect S1.a A1.in', 'value S1 φ_{1}', 'add switch_open S2 --at 400 -840', 'value S2 φ_{2}');
+    'add switch_open S1 --at 400 -440', 'connect S1.a VIN.p', 'value S1 φ_{1}', 'add switch_open S2 --at 400 -840', 'value S2 φ_{2}');
   const box = circuit.labels.get(run(circuit, 'box A1')[0].json.id);
   const input = circuit.netOfTerminal({ comp: 'A1', term: 'in' });
   run(circuit, `annotation stack ${box.id} 3`, `net ${input.id} fan ${box.id} on`);
