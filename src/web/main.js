@@ -134,7 +134,7 @@ import { syncChromeQuiet } from './chrome-quiet.js';
 import { captureNetGeometry, captureRunNetGeometry, cloneWireStyles, translateNetGeometry } from './net-geometry.js';
 import { copyHoveredReference, fitHoveredReference, installReferenceWindows, toggleReferenceWindows } from './reference-window.js';
 import { enterLinkedDesign, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles } from './hierarchy.js';
-import { askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines } from './annotation-tools.js';
+import { askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitPathAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines } from './annotation-tools.js';
 import { refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste } from './copy-paste.js';
 import { endCanvasHover, hoverMoves, netMarkerRefs, updateCanvasHover } from './hover-preview.js';
 import { syncSnapPulse, annotationReach, cutAlong, withGestureOverlay } from './gesture-overlay.js';
@@ -285,37 +285,6 @@ let labelMetricsRenderPending = false;
 let unrouted = []; // the pins with no wire to their net (unrouted-pins.js)
 let unroutedSettled = []; // the same, without the preview of a drag
 let wiresDirty = true; // set when wire geometry can have changed; recomputes netWarnings
-
-/**
- * Derive the one interaction state used by the toolbar, canvas, and status
- * line. Keeping this small and pure also makes the keyboard vocabulary usable
- * by alternate (Virtuoso-style) control surfaces without duplicating mode
- * precedence rules.
- */
-function deriveInteractionState({ mode = 'normal', labelMode = null, wire = null, moveMode = null, copyMode = false, deleteMode = false, alignMode = false } = {}) {
-  if (wire) return {
-    key: 'wire',
-    canvasClass: 'wire-mode',
-    toolbar: 'wire',
-    label: 'WIRE',
-  };
-  if (labelMode === 'net') return { key: 'net-label', canvasClass: 'mode-net-label', toolbar: 'net-label', label: 'NET LABEL' };
-  if (labelMode === 'highlight') return { key: 'highlight', canvasClass: 'mode-highlight', toolbar: 'highlight', label: 'HIGHLIGHT' };
-  if (labelMode === 'sketch') return { key: 'sketch', canvasClass: 'mode-sketch', toolbar: 'sketch', label: 'SKETCH' };
-  if (labelMode === 'annotation') return { key: 'annotation', canvasClass: 'mode-annotation', toolbar: 'annotation', label: 'ANNOTATION' };
-  if (labelMode === 'equation') return { key: 'equation', canvasClass: 'mode-annotation', toolbar: 'annotation', label: 'EQUATION' };
-  if (labelMode === 'table') return { key: 'table', canvasClass: 'mode-annotation', toolbar: 'table', label: 'TABLE' };
-  if (labelMode === 'line') return { key: 'line', canvasClass: 'mode-annotation', toolbar: 'line', label: 'LINE' };
-  if (labelMode === 'arrow') return { key: 'arrow', canvasClass: 'mode-annotation', toolbar: 'arrow', label: 'ARROW' };
-  if (labelMode === 'box') return editor.boxShape === 'circle' ? { key: 'circle', canvasClass: 'mode-annotation', toolbar: 'circle', label: 'CIRCLE' } : { key: 'box', canvasClass: 'mode-annotation', toolbar: 'box', label: 'BOX' };
-  if (mode === 'insert') return { key: 'place', canvasClass: 'mode-place', toolbar: 'place', label: 'INSERT' };
-  if (copyMode) return { key: 'copy', canvasClass: 'mode-copy', toolbar: 'copy', label: 'COPY' };
-  if (deleteMode) return { key: 'delete', canvasClass: 'mode-delete', toolbar: 'delete', label: 'DELETE' };
-  if (alignMode) return { key: 'align', canvasClass: 'mode-align', toolbar: 'align', label: 'ALIGN' };
-  if (moveMode === 'detached') return { key: 'detached-move', canvasClass: 'mode-detached-move', toolbar: 'move-detached', label: 'DETACHED MOVE' };
-  if (moveMode === 'connected') return { key: 'move', canvasClass: 'mode-move', toolbar: 'move', label: 'MOVE' };
-  return { key: 'normal', canvasClass: 'mode-normal', toolbar: 'normal', label: 'NORMAL' };
-}
 
 // ----- status bar and log drawer ------------------------------------
 // The log is an overlay drawer; the status bar's message chip always shows
@@ -641,58 +610,55 @@ export function applyJson(blob, { document: replacesDocument = false, settled = 
 
 /** The tool in hand, for undo and redo to give back: a slip undone in the
  *  place, wire, label, or any other tool leaves that tool active (placing
- *  the same part), without the draft that belonged to the undone state. */
-function captureToolState() {
-  return {
-    insert: mode === 'insert' ? pendingPlace : null,
-    labelMode,
-    copyMode,
-    moveMode,
-    deleteMode,
-    wire: wire ? { routeStyle: wire.routeStyle } : null,
+ *  the same part), without the draft that belonged to the undone state.
+ *  Returns the function that gives it back. */
+function keptTool() {
+  const kept = { labelMode, copyMode, moveMode, deleteMode };
+  const ghost = mode === 'insert' ? pendingPlace : null;
+  const style = wire?.routeStyle;
+  return () => {
+    ({ labelMode, copyMode, moveMode, deleteMode } = kept);
+    annotationPoints = [];
+    drag = null;
+    movePending = false;
+    copyPending = false;
+    if (ghost) {
+      mode = 'insert';
+      pendingPlace = ghost;
+    }
+    if (style) {
+      wire = newWireDraft();
+      if (style === 'diagonal') wire.routeStyle = style;
+      terminalSnap = !!altHeld;
+    }
   };
 }
 
-function restoreToolState(state) {
-  if (!state) return;
-  labelMode = state.labelMode;
-  annotationPoints = [];
-  drag = null;
-  copyMode = !!state.copyMode;
-  moveMode = state.moveMode || null;
-  deleteMode = !!state.deleteMode;
-  movePending = false;
-  copyPending = false;
-  if (state.insert) {
-    mode = 'insert';
-    pendingPlace = state.insert;
-  }
-  if (state.wire) {
-    wire = { ...newWireDraft(), ...(state.wire.routeStyle === 'diagonal' ? { routeStyle: 'diagonal', allowDiagonal: true } : {}) };
-    terminalSnap = !!altHeld;
-  }
-}
-
-export function undo() {
+/** Go one step back or forward in the history, with the tool in hand kept. */
+function stepHistory(back) {
   putBackDrag();
   // Notes typed a moment ago are the last step.
   endSettingsEdit();
-  const toolState = captureToolState();
-  if (!history.length) {
-    hintLine('nothing to undo');
+  const giveBackTool = keptTool();
+  const steps = back ? history : future;
+  if (!steps.length) {
+    hintLine(`nothing to ${back ? 'undo' : 'redo'}`);
     return;
   }
-  const kept = alignTool && keptAlignSelection();
+  const keepAlign = alignTool && keptAlignSelection();
   const currentData = undoData();
-  future.push(JSON.stringify(currentData));
-  const target = history.pop();
+  const target = steps.pop();
+  if (back) future.push(JSON.stringify(currentData));
+  else rememberHistory(JSON.stringify(currentData));
   applyJson(target);
   settingsRestored(currentData, target);
-  restoreToolState(toolState);
-  if (kept) kept();
+  giveBackTool();
+  if (keepAlign) keepAlign();
   noteDrawingReplaced();
   render();
 }
+export const undo = () => stepHistory(true);
+export const redo = () => stepHistory(false);
 
 /** An undo or redo that changed the settings alone (a slider's numbers)
  *  leaves what was derived current, and shows the numbers again. `from`
@@ -703,26 +669,6 @@ function settingsRestored(from, to) {
   signalFlowSettingsRestored();
   bodeSettingsRestored();
   switchedCapSettingsRestored();
-}
-
-export function redo() {
-  putBackDrag();
-  endSettingsEdit();
-  const toolState = captureToolState();
-  if (!future.length) {
-    hintLine('nothing to redo');
-    return;
-  }
-  const kept = alignTool && keptAlignSelection();
-  const currentData = undoData();
-  rememberHistory(JSON.stringify(currentData));
-  const target = future.pop();
-  applyJson(target);
-  settingsRestored(currentData, target);
-  restoreToolState(toolState);
-  if (kept) kept();
-  noteDrawingReplaced();
-  render();
 }
 
 /** Undo as Ctrl+Z and the toolbar do: in the Sketch tool, undo steps back
@@ -2139,7 +2085,7 @@ function pendingTransform() {
 export function placementJoinPoints() {
   let carried = new Set();
   const pins = [];
-  if (mode === 'insert' && pendingPlace?.kind === 'component') {
+  if (placingPart()) {
     let def;
     try { def = placementDef(pendingPlace.type); } catch { return []; }
     const base = pendingTransform();
@@ -2229,12 +2175,14 @@ export function clearSymmetry() {
   symmetryMemory = null;
 }
 
+/** A part ghost of the insert tool is in hand. */
+const placingPart = () => mode === 'insert' && pendingPlace?.kind === 'component';
+
 /** Arm or drop symmetric placement. It belongs to a component ghost only.
  *  Releasing the modifier takes the twin away but keeps a settled axis, so a
  *  transform between two pairs costs nothing: the next press resumes it. */
 export function setSymmetry(on) {
-  const armed = (mode === 'insert' && pendingPlace?.kind === 'component')
-    || drag?.mode === 'copyghost';
+  const armed = placingPart() || drag?.mode === 'copyghost';
   if (on && armed && !symmetry) {
     const pin = drag?.mode === 'copyghost' ? copyGhostSymmetryPin() : { ...cursor };
     symmetry = symmetryMemory
@@ -3038,7 +2986,7 @@ export function renderCanvas(modelKey) {
           })()
       : undefined;
   // A held symmetry axis is the axis a part being placed is mirrored about.
-  if (!symmetry && mode === 'insert' && pendingPlace?.kind === 'component') symmetry = axisPlacement();
+  if (!symmetry && placingPart()) symmetry = axisPlacement();
   syncSymmetryOperation();
   const ghostTwin = ghost?.def ? (() => {
     const twin = symmetryTwin();
@@ -3796,7 +3744,6 @@ function newWireDraft() {
     source: null,
     points: [],
     routeStyle: style,
-    allowDiagonal: style === 'diagonal',
   };
 }
 
@@ -4323,7 +4270,7 @@ function managedWireDragAt(wireHit, startWorld, startClient, ev, modal = false) 
  *  several, a part, a wire, a label or an annotation, or the empty paper.
  *  With a part on its way to its place, that part. */
 function radialTarget(w) {
-  if (mode === 'insert' && pendingPlace?.kind === 'component') return { kind: 'ghost' };
+  if (placingPart()) return { kind: 'ghost' };
   const target = targetAt(w);
   if (!target) return { kind: 'paper' };
   if (target.kind === 'pin') {
@@ -6336,7 +6283,7 @@ function finishCanvasMouseUp(ev) {
       if (!annotationPoints.length || point.x !== annotationPoints.at(-1).x || point.y !== annotationPoints.at(-1).y) annotationPoints.push(point);
       const doubleClick = ev.detail >= 2 || clickedAgain(editor.lastLineClick, 'line', point);
       editor.lastLineClick = clickAt('line', point);
-      if (doubleClick) commitLineAnnotation(false);
+      if (doubleClick) commitPathAnnotation(false);
     }
   } else if (drag.mode === 'deletemarquee' && drag.knife && drag.moved) {
     cutAlong([...drag.knife, { x: releaseWorld.x, y: releaseWorld.y }]);
@@ -6540,13 +6487,13 @@ function aimsAtRelease() {
 /** A ghost that turns and flips: a part, a copy, or a move on its way to its
  *  place. */
 function turnableGhost() {
-  return (mode === 'insert' && pendingPlace?.kind === 'component') || drag?.mode === 'copyghost' || moveGhostActive();
+  return placingPart() || drag?.mode === 'copyghost' || moveGhostActive();
 }
 
 /** Turn or flip the ghost about the finger that holds it. `operation` is of
  *  transformComponentWorld, `action` of selectedTransform. */
 function transformGhost(operation, action) {
-  if (mode === 'insert') {
+  if (placingPart()) {
     transformPendingComponent(operation);
     render();
   } else selectedTransform(action);
@@ -6884,14 +6831,21 @@ window.addEventListener('mouseup', (ev) => {
   if (ev.button === idleButton) idleButton = null;
   else canvasMouseUp(ev);
 });
-// Releasing Alt drops the mirrored ghost or terminal-snap aid; so does losing the window, because no
-// keyup arrives then and the twin can otherwise be stuck on screen.
 // Shift (square) and Ctrl (keep the center) change a resize drag immediately,
 // without a pointer move.
 function replayResizeModifiers(ev) {
   if (!['Shift', 'Control', 'Meta'].includes(ev.key) || !drag?.lastPointer) return;
   if (drag.mode !== 'blockresize' && drag.mode !== 'boxresize') return;
   canvasMouseMove({ ...drag.lastPointer, shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey });
+}
+/** Alt is a hold-only modifier. In Wire mode it snaps to the terminals; with
+ *  a placement or copy ghost it arms the mirrored preview. `altHeld` tells a
+ *  ghost that a click makes later. Losing the window releases Alt too, because
+ *  no keyup arrives then. */
+function holdAlt(on) {
+  altHeld = on;
+  if (!on || !wire) setSymmetry(on);
+  if (!on || wire) setTerminalSnap(on);
 }
 window.addEventListener('keydown', replayResizeModifiers);
 window.addEventListener('keyup', (ev) => {
@@ -6906,26 +6860,16 @@ window.addEventListener('keyup', (ev) => {
     return;
   }
   if (ev.key !== 'Alt') return;
-  altHeld = false;
   // Letting go of Alt mid-stroke lifts the pen: the stroke moves on without
   // wiring until Alt is held again.
   if (drag?.mode === 'wirestroke') drag.stroke.lift();
-  setSymmetry(false);
-  if (terminalSnap) {
-    terminalSnap = false;
-    render();
-  }
+  holdAlt(false);
 });
 window.addEventListener('blur', () => {
   spaceHeld = false;
   spaceTap = false;
   canvasEl.classList.remove('space-pan');
-  altHeld = false;
-  setSymmetry(false);
-  if (terminalSnap) {
-    terminalSnap = false;
-    render();
-  }
+  holdAlt(false);
 });
 
 // Double-click edits the active document's object. Components edit their owned
@@ -7079,19 +7023,14 @@ export function transformPendingComponent(operation) {
  *  where each printable key is search text. Returns true when handled. */
 function viewKey(key, shiftKey = false) {
   if (mode === 'insert' && !pendingPlace) return false;
-  // Over a reference window, f fits its design instead.
   if (key === 'F' || (key === 'f' && shiftKey)) fitSelection({ animate: true });
+  // Over a reference window, f fits its design instead.
   else if (key === 'f') { if (!fitHoveredReference()) fitView({ animate: true }); }
-  else if (key === '#') setGrid(!editor.showGrid);
-  else if (key === 'C' || (key === 'c' && shiftKey)) setCrosshair(!editor.crosshairVisible);
-  else if (key === 'G' || (key === 'g' && shiftKey)) setGuides(!editor.guidesVisible);
-  else if (key === 'D') toggleTheme();
-  else if (key === 'P') toggleSidePanel();
-  // The canvas keeps focus, so a second Shift+S closes the dock again.
-  else if (key === 'S') toggleAnalysisDock({ focus: false });
-  else if (key === 'V') toggleReferenceWindows();
-  else if (key === '?') showHelp();
-  else return false;
+  else {
+    const letter = /^[CDGPSV]$/.test(key) || (shiftKey && /^[cg]$/.test(key));
+    if (!letter && key !== '#' && key !== '?') return false;
+    EDITOR_KEY_ACTIONS[letter ? `Shift+${key.toUpperCase()}` : key]();
+  }
   return true;
 }
 
@@ -7243,6 +7182,65 @@ function flipSignalInputAtCursor() {
 /** Keys that edit the drawing or its beats, and not the ghost in hand. */
 const EDIT_KEYS = new Set([...'8hHs+zTJQ-gvqpt=']);
 
+/** What a key does on the drawing in normal mode. The keys with more than one
+ *  use, and the arrows, are in onNormalKey. `shift` tells an m or an x typed
+ *  with Caps Lock on. */
+const NORMAL_KEYS = {
+  // 9 arms net highlighting and 8 removes each highlight.
+  9: () => activateHighlight(),
+  8: () => removeAllNetHighlights(),
+  h: () => toggleSelectionInBeat('hide'),
+  H: () => toggleSelectionInBeat('dim'),
+  s: () => flipSelectedSwitches(),
+  '+': () => addBeatHere(),
+  m: (shift) => activateMove(shift ? 'detached' : 'connected'),
+  M: (shift) => activateMove(shift ? 'detached' : 'connected'),
+  a: () => activateShapeAnnotation('arrow'),
+  // b again when drawing boxes draws circles, and back.
+  b: () => activateShapeAnnotation(labelMode === 'box' && !annotationStart && !editor.boxShape ? 'circle' : 'box'),
+  L: () => activateShapeAnnotation('line'),
+  l: () => activateNetLabel(),
+  n: () => activateAnnotation(),
+  e: () => activateEquation(),
+  c: () => activateCopy(),
+  w: () => activateWire(),
+  i: () => activatePlace(),
+  A: () => activateAlign(),
+  // x is a quality check; Shift+x saves without checking.
+  x: (shift) => (shift ? saveCircuit() : runCheck()),
+  X: () => saveCircuit(),
+  // q: the value of what is selected or pointed at (value-edit.js); z: its type.
+  q: () => void editValues(),
+  z: () => openSwap(),
+  // j: the Sketch tool, armed or left (leaving hides the sketch).
+  j: () => (labelMode === 'sketch' ? activateSelect() : activateSketch()),
+  T: () => tidyNow(),
+  // k: hold a vertical symmetry axis, turn it horizontal, release it: edits
+  // are mirrored about it.
+  k: () => cycleSymmetryAxis(),
+  // Shift+Q: arrange the selection like another drawing of it (z changes a
+  // part's type; Shift+Q changes how a group is drawn).
+  Q: () => void openArrangePicker(),
+  J: () => joinSelectedLines(),
+  o: () => toggleLinkBubbles(),
+  O: () => toggleAllLinkBubbles(),
+  // / searches, as Ctrl/Cmd+F does, here and in the Atlas. (When wiring it
+  // flips the draft corner instead; see onWireKey.)
+  '/': () => openFind(),
+  '-': () => flipSignalInputAtCursor(),
+  // p: ports by name, as l places net labels (port-tool.js).
+  p: () => beginPorts(),
+  g: () => railAtPointedPin('ground'),
+  v: () => railAtPointedPin('supply'),
+  t: () => editSelectionText(),
+  '=': () => editSelectionText(),
+  ':': () => openCommandLine(),
+  u: () => undo(),
+  U: () => redo(),
+};
+// The editor keys answer with Caps Lock on also, where no Shift comes with them.
+for (const key of 'BEKNWYZ') NORMAL_KEYS[key] = () => EDITOR_KEY_ACTIONS[`Shift+${key}`]();
+
 function onNormalKey(key, shiftKey = false) {
   if (EDIT_KEYS.has(key)) putBackGhost();
   if (key === 'Enter' && drag?.mode === 'copyghost') {
@@ -7260,200 +7258,16 @@ function onNormalKey(key, shiftKey = false) {
     commitModalMove();
     return;
   }
-  // 9 arms net highlighting and 8 removes each highlight.
-  if (key === '9') {
-    activateHighlight();
-    return;
-  }
-  if (key === '8') {
-    removeAllNetHighlights();
-    return;
-  }
-  if (key === 'h' || key === 'H') {
-    toggleSelectionInBeat(key === 'H' ? 'dim' : 'hide');
-    return;
-  }
-  if (key === 's') {
-    flipSelectedSwitches();
-    return;
-  }
-  if (key === 'B') {
-    toggleBeatStrip();
-    return;
-  }
-  if (key === '+') {
-    addBeatHere();
-    return;
-  }
-  if (key === 'Enter' && labelMode === 'line') {
-    commitLineAnnotation();
-    return;
-  }
-  if (key === 'Enter' && labelMode === 'arrow') {
-    commitArrowAnnotation();
+  if (key === 'Enter' && (labelMode === 'line' || labelMode === 'arrow')) {
+    commitPathAnnotation();
     return;
   }
   if (key === 'Enter' && labelMode === 'box' && wrapSelectionInBox()) return;
-  if (key === 'm' || key === 'M') {
-    activateMove(shiftKey ? 'detached' : 'connected');
-    return;
-  }
-  if (key === 'a') {
-    activateShapeAnnotation('arrow');
-    return;
-  }
-  if (key === 'b') {
-    // b again when drawing boxes draws circles, and back.
-    activateShapeAnnotation(labelMode === 'box' && !annotationStart && !editor.boxShape ? 'circle' : 'box');
-    return;
-  }
-  if (key === 'l') {
-    activateNetLabel();
-    return;
-  }
-
-  if (key === 'c') {
-    activateCopy();
-    return;
-  }
-
-  // x is a quality check now; Shift+x saves without checking.  Mirroring is
-  // intentionally no longer bound to x/X (see r/R below).
-  if (key === 'x' || key === 'X') {
-    if (key === 'X' || shiftKey) saveCircuit();
-    else runCheck();
-    return;
-  }
-
-  if (key === 'L') {
-    activateShapeAnnotation('line');
-    return;
-  }
-
-  if (key === 'n') {
-    activateAnnotation();
-    return;
-  }
-
-  if (key === 'e') {
-    activateEquation();
-    return;
-  }
-
-  // q: the value of what is selected or pointed at (value-edit.js); z: its type.
-  if (key === 'q') {
-    void editValues();
-    return;
-  }
-  // j: the Sketch tool, armed or left (leaving hides the sketch).
-  if (key === 'j') {
-    if (labelMode === 'sketch') activateSelect();
-    else activateSketch();
-    return;
-  }
-  if (key === 'z') {
-    openSwap();
-    return;
-  }
-
-  if (key === 'T') {
-    tidyNow();
-    return;
-  }
-
-  // k: hold a vertical symmetry axis, turn it horizontal, release it: edits
-  // are mirrored about it.
-  if (key === 'k') {
-    cycleSymmetryAxis();
-    return;
-  }
-
-  // Shift+Q: arrange the selection like another drawing of it (z changes a
-  // part's type; Shift+Q changes how a group is drawn).
-  if (key === 'Q') {
-    void openArrangePicker();
-    return;
-  }
-
-  if (key === 'J') {
-    joinSelectedLines();
-    return;
-  }
-
-  // Shift+W: the plots window (W for waveforms), open or closed.
-  if (key === 'W') {
-    togglePlots();
-    return;
-  }
-
-  // Shift+Y: the save history (Y for yesterday's drawing), open or closed.
-  if (key === 'Y') {
-    toggleHistory();
-    return;
-  }
-
-  // Shift+E: the calculator (E for evaluate), open or closed.
-  if (key === 'E') {
-    toggleCalculator();
-    return;
-  }
-
-  // Shift+N: the design's notes, open or closed.
-  if (key === 'N') {
-    toggleNotes();
-    return;
-  }
-
-  // Shift+Z: the sizing window (Z for siZes), open or closed.
-  if (key === 'Z') {
-    toggleSizing();
-    return;
-  }
-
-  // Shift+K: the timing diagram editor (K for clocks), open or closed.
-  if (key === 'K') {
-    toggleTimingDialog();
-    return;
-  }
-
-  if (key === 'o') {
-    toggleLinkBubbles();
-    return;
-  }
-
-  if (key === 'O') {
-    toggleAllLinkBubbles();
-    return;
-  }
-
-  // / searches, as Ctrl/Cmd+F does, here and in the Atlas. (When wiring it
-  // flips the draft corner instead; see onWireKey.)
-  if (key === '/') {
-    openFind();
-    return;
-  }
-
-  if (key === '-') {
-    flipSignalInputAtCursor();
-    return;
-  }
-
-  // p: ports by name, as l places net labels (port-tool.js).
-  if (key === 'p') {
-    beginPorts();
-    return;
-  }
-
-  // g and v over an unconnected pin wire a ground or supply to it.
-  if (key === 'g' || (key === 'v' && pinUnderCursor())) {
-    railAtPointedPin(key === 'g' ? 'ground' : 'supply');
-    return;
-  }
-
-  // Normal-mode t edits only the primary selected label. Insert-mode t keeps
-  // its separate label-placement behavior in onInsertKey.
-  if (key === 't' || key === '=') {
-    editSelectionText();
+  const action = NORMAL_KEYS[key];
+  // g and v over an unconnected pin wire a ground or supply to it; v on
+  // nothing is no key.
+  if (action && !(key === 'v' && !pinUnderCursor())) {
+    action(shiftKey);
     return;
   }
 
@@ -7535,36 +7349,6 @@ function onNormalKey(key, shiftKey = false) {
     } else {
       pendingKey = { key: 'd', at: Date.now() };
     }
-    return;
-  }
-
-  if (key === 'w') {
-    activateWire();
-    return;
-  }
-
-  if (key === 'i') {
-    activatePlace();
-    return;
-  }
-
-  if (key === 'A') {
-    activateAlign();
-    return;
-  }
-
-  if (key === ':') {
-    openCommandLine();
-    return;
-  }
-
-  if (key === 'u') {
-    undo();
-    return;
-  }
-
-  if (key === 'U') {
-    redo();
     return;
   }
 
@@ -7720,8 +7504,26 @@ export function runLine(line) {
 
 // ----- status -------------------------------------------------------------
 
+const ANNOTATION_TOOLS = new Set(['annotation', 'equation', 'table', 'line', 'arrow', 'box', 'circle']);
+
+/** The one tool in hand: its key, its name in the status bar,
+ *  its toolbar button, and its class on the canvas. */
 export function interactionState() {
-  return deriveInteractionState({ mode, labelMode, wire, moveMode, copyMode, deleteMode, alignMode: !!alignTool });
+  const key = wire ? 'wire'
+    : labelMode === 'net' ? 'net-label'
+    : labelMode === 'box' ? editor.boxShape || 'box'
+    : labelMode || (mode === 'insert' ? 'place'
+    : copyMode ? 'copy'
+    : deleteMode ? 'delete'
+    : alignTool ? 'align'
+    : moveMode ? { detached: 'detached-move', connected: 'move' }[moveMode]
+    : 'normal');
+  return {
+    key,
+    label: key === 'place' ? 'INSERT' : key.replace('-', ' ').toUpperCase(),
+    toolbar: { equation: 'annotation', 'detached-move': 'move-detached' }[key] || key,
+    canvasClass: wire ? 'wire-mode' : `mode-${ANNOTATION_TOOLS.has(key) ? 'annotation' : key}`,
+  };
 }
 
 // ----- quick-add menu ---------------------------------------------------------
@@ -7769,6 +7571,8 @@ function wireTerminalLetter(key) {
   return !!comp?.terminalDefs.some((terminal) => terminal.name === key);
 }
 
+const TOOL_KEYS = new Set('iwmMcA9ablLen');
+
 /** The tool a key picks from inside another tool's interaction, or null.
  *  Idle normal mode handles tool keys in onNormalKey. The insert search keeps
  *  each letter as query text, and in Wire mode a letter naming a terminal of
@@ -7778,40 +7582,25 @@ function toolSwitchForKey(key, shiftKey = false) {
   if (!inside || (drag && !hasModalPlacement())) return null;
   if (key === 'w' && wire) return null;
   if (wire && wireTerminalLetter(key)) return null;
-  if (key === 'n' && !shiftKey) return activateAnnotation;
-  const tools = {
-    i: activatePlace,
-    w: activateWire,
-    m: () => activateMove('connected'),
-    M: () => activateMove('detached'),
-    c: activateCopy,
-    A: activateAlign,
-    9: activateHighlight,
-    a: () => activateShapeAnnotation('arrow'),
-    b: () => activateShapeAnnotation(labelMode === 'box' && !annotationStart && !editor.boxShape ? 'circle' : 'box'),
-    l: activateNetLabel,
-    L: () => activateShapeAnnotation('line'),
-    e: activateEquation,
-  };
-  return tools[key] || null;
+  if (key === 'n' ? shiftKey : !TOOL_KEYS.has(key)) return null;
+  return () => NORMAL_KEYS[key](key === 'M');
 }
+
+/** What each label tool asks for first. */
+const LABEL_TOOL_HINTS = {
+  net: 'NET LABEL: click a physical wire; stays active until Esc',
+  highlight: 'HIGHLIGHT: click a net to cycle its color; 8 removes all; Esc exits',
+  sketch: 'SKETCH: drag to draw · Shift-drag erases · Ctrl+Z undoes · Esc hides the sketch',
+  annotation: 'ANNOTATION: click anywhere to place free text; Esc cancels',
+  table: 'TABLE: click to place a table (its top-left corner); then pick its size; Esc exits',
+};
 
 function activateLabelPlacement(kind) {
   leaveActiveInteraction();
   clearNetLabelPaste();
   disarmTools();
   labelMode = kind;
-  hintLine(kind === 'net'
-    ? 'NET LABEL: click a physical wire; stays active until Esc'
-    : kind === 'highlight'
-      ? 'HIGHLIGHT: click a net to cycle its color; 8 removes all; Esc exits'
-    : kind === 'sketch'
-      ? 'SKETCH: drag to draw · Shift-drag erases · Ctrl+Z undoes · Esc hides the sketch'
-    : kind === 'annotation'
-      ? 'ANNOTATION: click anywhere to place free text; Esc cancels'
-    : kind === 'table'
-      ? 'TABLE: click to place a table (its top-left corner); then pick its size; Esc exits'
-      : `${kind.toUpperCase()}: click start and end points; stays active until Esc`);
+  hintLine(LABEL_TOOL_HINTS[kind] || `${kind.toUpperCase()}: click start and end points; stays active until Esc`);
   render();
 }
 
@@ -7902,8 +7691,7 @@ function finishDraft() {
     const last = wire.points.at(-1);
     if (last) cursor = { x: snap(last.x), y: snap(last.y) };
     commitWireAtCursor();
-  } else if (labelMode === 'line') commitLineAnnotation(false);
-  else if (labelMode === 'arrow') commitArrowAnnotation(false);
+  } else if (labelMode === 'line' || labelMode === 'arrow') commitPathAnnotation(false);
   else if (labelMode === 'box') wrapSelectionInBox();
 }
 
@@ -7921,16 +7709,20 @@ function disarmTools() {
   annotationPoints = [];
 }
 
-export function activatePlace() {
+/** Put down the tool in hand, with what it has not committed. */
+function dropTool() {
   leaveActiveInteraction();
   disarmTools();
+}
+
+export function activatePlace() {
+  dropTool();
   mode = 'insert';
   render();
 }
 
 export function activateSelect() {
-  leaveActiveInteraction();
-  disarmTools();
+  dropTool();
   render();
 }
 
@@ -7951,8 +7743,7 @@ export function activateWire() {
   // Re-clicking Wire is intentionally harmless: a toolbar click must not lose
   // a partially drawn path, including its manually entered waypoints.
   if (hasWireDraft()) { logLine('A wire is not complete. Click a pin or a wire to complete it, or press Esc to cancel it.'); render(); return; }
-  leaveActiveInteraction();
-  disarmTools();
+  dropTool();
   terminalSnap = !!altHeld;
   // F3 changes the route style of this same managed workflow.  Diagonal wires
   // never become direct/fixed nets.
@@ -7971,16 +7762,14 @@ export function activateMove(kind = 'connected') {
 }
 
 export function activateCopy() {
-  leaveActiveInteraction();
-  disarmTools();
+  dropTool();
   copyMode = true; // source click and placement are handled by the canvas
   hintLine('COPY: click an object, move the copy, then click · Esc exits');
   render();
 }
 
 export function activateAlign() {
-  leaveActiveInteraction();
-  disarmTools();
+  dropTool();
   alignTool = { source: null, hover: null };
   hintLine(ALIGN_SOURCE_HINT);
   render();
@@ -8040,6 +7829,7 @@ document.getElementById('btn-help').addEventListener('click', () => {
 // with the drawing (onNormalKey).
 const EDITOR_KEY_ACTIONS = {
   'Shift+P': () => toggleSidePanel(),
+  // The canvas keeps focus, so a second Shift+S closes the dock again.
   'Shift+S': () => toggleAnalysisDock({ focus: false }),
   'Shift+V': () => toggleReferenceWindows(),
   'Shift+W': () => togglePlots(),
@@ -8066,6 +7856,27 @@ function editorKeyName(ev) {
   if (ev.shiftKey && /^[A-Z]$/.test(ev.key)) return `Shift+${ev.key}`;
   return null;
 }
+
+const toggleFont = (font) => () => {
+  putBackGhost();
+  toggleSelectedLabelFont(font);
+};
+
+/** Ctrl/Cmd with a letter, on the drawing. */
+const CTRL_KEYS = {
+  a: () => selectAll(),
+  b: toggleFont('bold'),
+  c: (ev) => {
+    if (ev.shiftKey) copyAsImage();
+    else if (!copyHoveredReference() && copySelection()) publishObjectClipboard();
+  },
+  i: toggleFont('italic'),
+  r: () => transformGhost('mirrorY', 'mirror-y'),
+  s: (ev) => { if (!ev.repeat) saveCircuit(); },
+  y: () => redo(),
+  // Ctrl/Cmd+Shift+Z redoes, as everywhere else.
+  z: (ev) => (ev.shiftKey ? redo() : undoStep()),
+};
 
 const FIELD_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
@@ -8223,26 +8034,15 @@ window.addEventListener('keydown', (ev) => {
     return;
   }
 
-  // Alt is a hold-only modifier. In managed Wire mode it turns on terminal
-  // snapping; with a placement or copy ghost it arms the mirrored preview.
-  // Track the physical hold separately so a ghost created by a mouse click
-  // when Alt is already down receives the same behavior.
+  if (ev.altKey || ev.key === 'Alt') holdAlt(true);
   if (ev.key === 'Alt') {
-    altHeld = true;
     // Alt held again puts the stroke's pen down where the pointer is.
     if (drag?.mode === 'wirestroke' && drag.last) {
       drag.stroke.add({ ...drag.last, t: ev.timeStamp });
       scheduleInteractionRender();
     }
-    if (wire) setTerminalSnap(true);
-    else if ((mode === 'insert' && pendingPlace?.kind === 'component') || drag?.mode === 'copyghost') setSymmetry(true);
     ev.preventDefault();
     return;
-  }
-  if (ev.altKey) {
-    altHeld = true;
-    if (wire) setTerminalSnap(true);
-    else if ((mode === 'insert' && pendingPlace?.kind === 'component') || drag?.mode === 'copyghost') setSymmetry(true);
   }
 
   // Symmetric placement is held down, so the keys that drive and commit the
@@ -8253,70 +8053,24 @@ window.addEventListener('keydown', (ev) => {
   // When symmetry is armed they mean what they mean in insert mode.
   const drivingSymmetry = symmetry
     && (ev.key === 'Enter' || ev.key === 'Escape' || ev.key.startsWith('Arrow') || ev.key.toLowerCase() === 'r');
-  // Ctrl+r (vertical mirror) remains available when Alt symmetry is held.
-  if (drivingSymmetry && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey && ev.key.toLowerCase() === 'r') {
-    ev.preventDefault();
-    if (mode === 'insert' && pendingPlace?.kind === 'component') {
-      transformPendingComponent('mirrorY');
-      render();
-    } else {
-      selectedTransform('mirror-y');
-    }
-    return;
-  }
   // Ctrl/Cmd+Shift+arrows align the selected set, in the idle normal editor
   // only. Checked before the Ctrl/Cmd shortcuts below, which claim each
   // Ctrl/Cmd key.
-  const alignKey = layoutAlignKey({
-    key: ev.key, shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey,
-    mode, wire: !!wire, drag: !!drag,
-    moveMode, copyMode, deleteMode, labelMode,
-  });
+  const idle = mode === 'normal' && !wire && !drag && !moveMode && !copyMode && !deleteMode && !labelMode;
+  const alignKey = idle && layoutAlignKey(ev);
   if (alignKey) {
     ev.preventDefault();
     alignSelectionByKey(alignKey);
     return;
   }
-  if ((ev.metaKey || ev.ctrlKey) && !drivingSymmetry) {
+  // Ctrl+r (vertical mirror) remains available when Alt symmetry is held.
+  if ((ev.metaKey || ev.ctrlKey) && (!drivingSymmetry || (ev.key.toLowerCase() === 'r' && !ev.shiftKey))) {
     const k = ev.key.toLowerCase();
-    if (k === 'c' && ev.shiftKey) {
+    // Left to the browser, whose paste event carries the system clipboard.
+    if (k === 'v') armObjectPaste(ev.shiftKey ? 'style' : 'objects');
+    else if (CTRL_KEYS[k] && !(k === 'r' && ev.shiftKey)) {
       ev.preventDefault();
-      copyAsImage();
-    } else if (k === 'i' || k === 'b') {
-      ev.preventDefault();
-      putBackGhost();
-      toggleSelectedLabelFont(k === 'i' ? 'italic' : 'bold');
-    } else if (k === 'z' && ev.shiftKey) {
-      // Ctrl/Cmd+Shift+Z redoes, as everywhere else.
-      ev.preventDefault();
-      redo();
-    } else if (k === 'z') {
-      ev.preventDefault();
-      undoStep();
-    } else if (k === 'y') {
-      ev.preventDefault();
-      redo();
-    } else if (k === 'r' && !ev.shiftKey) {
-      ev.preventDefault();
-      if (mode === 'insert' && pendingPlace?.kind === 'component') {
-        transformPendingComponent('mirrorY');
-        render();
-      } else {
-        selectedTransform('mirror-y');
-      }
-    } else if (k === 'a') {
-      ev.preventDefault();
-      selectAll();
-    } else if (k === 'c' && !ev.shiftKey) {
-      ev.preventDefault();
-      if (copyHoveredReference()) return;
-      if (copySelection()) publishObjectClipboard();
-    } else if (k === 'v') {
-      // Left to the browser, whose paste event carries the system clipboard.
-      armObjectPaste(ev.shiftKey ? 'style' : 'objects');
-    } else if (k === 's') {
-      ev.preventDefault();
-      if (!ev.repeat) saveCircuit();
+      CTRL_KEYS[k](ev);
     }
     return;
   }
@@ -8339,17 +8093,9 @@ window.addEventListener('keydown', (ev) => {
     ev.preventDefault();
     const wasCopyGhost = drag.mode === 'copyghost';
     cancelDrag();
-    if (wasCopyGhost) {
-      copyMode = true;
+    if (wasCopyGhost || movePending || copyPending) {
+      copyMode = wasCopyGhost;
       moveMode = null;
-      movePending = false;
-      copyPending = false;
-      render();
-      return;
-    }
-    if (movePending || copyPending) {
-      moveMode = null;
-      copyMode = false;
       movePending = false;
       copyPending = false;
       render();
@@ -8357,16 +8103,10 @@ window.addEventListener('keydown', (ev) => {
     return;
   }
 
-  // Layering is available only in idle normal mode. The helper keeps arrow
-  // keys available to active interactions and text controls.
-  const layerAction = layerActionForKey({
-    key, shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey,
-    mode, wire: !!wire, drag: !!drag,
-    moveMode, copyMode, deleteMode, labelMode,
-  });
-  if (layerAction) {
+  const layer = idle && layerActionForKey(ev);
+  if (layer) {
     ev.preventDefault();
-    restackSelected(layerAction === 'bring-front' ? 'front' : 'back');
+    restackSelected(layer);
     return;
   }
 

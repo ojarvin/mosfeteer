@@ -383,35 +383,10 @@ export function editorKeymap() {
   return EDITOR_KEYMAP;
 }
 
-export function editorKeymapText() {
-  const keymap = editorKeymap();
-  return keymap.flatMap(([section, entries]) => [
-    `-- ${section} --`,
-    ...entries.map(([key, description]) => `${key.padEnd(23)} ${description}`),
-  ]).join('\n');
-}
-
-/** Return a layer command for an unmodified normal-mode arrow shortcut. */
-export function layerActionForKey({
-  key,
-  shiftKey = false,
-  ctrlKey = false,
-  metaKey = false,
-  altKey = false,
-  mode = 'normal',
-  wire = false,
-  drag = false,
-  moveMode = null,
-  copyMode = false,
-  deleteMode = false,
-  labelMode = null,
-  textEntry = false,
-} = {}) {
-  if (textEntry || !shiftKey || ctrlKey || metaKey || altKey || mode !== 'normal'
-      || wire || drag || moveMode || copyMode || deleteMode || labelMode) return null;
-  if (key === 'ArrowUp') return 'bring-front';
-  if (key === 'ArrowDown') return 'send-back';
-  return null;
+/** Shift+Up and Shift+Down put the selection in front or at the back. */
+export function layerActionForKey({ key, shiftKey, ctrlKey, metaKey, altKey }) {
+  if (!shiftKey || ctrlKey || metaKey || altKey) return null;
+  return { ArrowUp: 'front', ArrowDown: 'back' }[key] || null;
 }
 
 const LAYOUT_ALIGN_KEYS = {
@@ -423,13 +398,8 @@ const LAYOUT_ALIGN_KEYS = {
 
 /** Ctrl/Cmd+Shift+arrow aligns the selected set's edges, like the Align
  * buttons. Like Shift+Left/Right for text, repeating the key on an already
- * aligned set centers that axis (`repeat`). Idle normal editor only. */
-export function layoutAlignKey({
-  key, shiftKey = false, ctrlKey = false, metaKey = false, altKey = false,
-  mode = 'normal', wire = false, drag = false,
-  moveMode = null, copyMode = false, deleteMode = false, labelMode = null, textEntry = false,
-} = {}) {
-  if (textEntry || !shiftKey || !(ctrlKey || metaKey) || altKey || mode !== 'normal'
-      || wire || drag || moveMode || copyMode || deleteMode || labelMode) return null;
+ * aligned set centers that axis (`repeat`). */
+export function layoutAlignKey({ key, shiftKey, ctrlKey, metaKey, altKey }) {
+  if (!shiftKey || !(ctrlKey || metaKey) || altKey) return null;
   return LAYOUT_ALIGN_KEYS[key] || null;
 }

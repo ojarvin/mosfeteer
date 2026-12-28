@@ -255,37 +255,27 @@ function draftAnnotationPoints(includeCursor) {
   return points;
 }
 
-export function commitLineAnnotation(includeCursor = true) {
+/** Enter ends the drafted line or arrow. The line tool stays armed until Esc;
+ *  an arrow then asks for its text. */
+export function commitPathAnnotation(includeCursor = true) {
   const points = draftAnnotationPoints(includeCursor);
-  if (points.length < 2) return false;
+  if (points.length < 2) return;
+  const kind = editor.labelMode;
   let annotation;
-  commit(() => { annotation = editor.circuit.addAnnotation('line', { points }); });
-  if (!annotation) return false; // rejected (too short); keep drafting
-  setSelection([]);
+  commit(() => { annotation = editor.circuit.addAnnotation(kind, kind === 'arrow' ? { points, text: 'label' } : { points }); });
+  if (!annotation) return; // rejected (too short); keep drafting
   setLabelSelection([annotation.id]);
-  logLine(`Added a line with ${points.length} points.`);
   editor.annotationPoints = [];
-  editor.lastLineClick = null;
-  // Like each tool, the line tool stays armed until Esc.
-  render();
-  return true;
-}
-
-export function commitArrowAnnotation(includeCursor = true) {
-  const points = draftAnnotationPoints(includeCursor);
-  if (points.length < 2) return false;
-  let annotation;
-  commit(() => { annotation = editor.circuit.addAnnotation('arrow', { points, text: 'label' }); });
-  if (!annotation) return false; // rejected (too short); keep drafting
-  setSelection([]);
-  setLabelSelection([annotation.id]);
+  if (kind === 'line') {
+    logLine(`Added a line with ${points.length} points.`);
+    editor.lastLineClick = null;
+    render();
+    return;
+  }
   logLine(`placed arrow with ${points.length} points`);
-  editor.annotationPoints = [];
   editor.annotationStart = null;
   render();
-  const annotationLabel = [...editor.circuit.labels.values()].find((label) => label.parent === annotation.id);
-  inlineEditLabel(annotationLabel, { removeOnEmpty: true });
-  return true;
+  inlineEditLabel([...editor.circuit.labels.values()].find((label) => label.parent === annotation.id), { removeOnEmpty: true });
 }
 
 export function placeShapeAnnotation(world, endOverride = null) {
