@@ -272,7 +272,7 @@ function chromeInsets() {
   // The top bar is the editor's, standing over the desk's top edge.
   const bar = document.querySelector('.toolbar');
   const top = bar?.offsetHeight ? bar.getBoundingClientRect().bottom - rootEl.getBoundingClientRect().top + 8 : 0;
-  const bottom = hintEl?.offsetHeight ? h - hintEl.offsetTop + 8 : 0;
+  const bottom = hintEl.offsetHeight ? h - hintEl.offsetTop + 8 : 0;
   // A very short window keeps most of itself for the desk.
   return top + bottom < h / 2 ? { top, bottom } : { top: 0, bottom: 0 };
 }
@@ -957,7 +957,6 @@ function colors() {
 /** The hint bar names the pick -- the design Enter opens, with its tags --
  *  and the keys for it; with nothing picked it shows the keys that get around. */
 function syncHint() {
-  if (!hintEl) return;
   const ids = state.source === 'workspace' ? pickedIds() : [];
   const names = ids.map((id) => state.entries.get(id)).filter(Boolean);
   // The design under the pointer, when it is not the pick, has the bar
@@ -996,7 +995,7 @@ function syncHint() {
 /** The header's way back names the design the editor returns to, and says so when
  *  that design is not on the desk (a new drawing, or one from elsewhere). */
 function syncBackButton() {
-  if (!backEl || state.opening) return;
+  if (state.opening) return;
   const name = editor.currentCircuitName || 'Untitled';
   const onDesk = state.tiles.some((tile) => state.entries.get(tile.id)?.current);
   const label = `Back to ${name}${onDesk || isSheet(state.source) ? '' : ' (not in this workspace)'}`;
@@ -1464,7 +1463,7 @@ function toggleLinks() {
 }
 
 function syncLinksButton() {
-  linksEl?.setAttribute('aria-checked', String(linksShown()));
+  linksEl.setAttribute('aria-checked', String(linksShown()));
 }
 
 /** The desk's link graph, built again only when a design's links change
@@ -1682,7 +1681,7 @@ function workspaceFindings() {
 
 /** The Check button's count and its menu, from what the desk shows now. */
 function syncCheck() {
-  const wrap = checkEl?.closest('.atlas-check');
+  const wrap = checkEl.closest('.atlas-check');
   if (!wrap) return;
   const shown = state?.source === 'workspace' && state.tiles.length > 0;
   wrap.hidden = !shown;
@@ -1828,7 +1827,7 @@ function listedEntries() {
 
 /** The List button and its table, from what the desk holds now. */
 function syncList() {
-  const wrap = listEl?.closest('.atlas-list');
+  const wrap = listEl.closest('.atlas-list');
   if (!wrap) return;
   const shown = state?.source === 'workspace' && state.tiles.length > 0;
   wrap.hidden = !shown;
@@ -1912,7 +1911,7 @@ function syncList() {
 }
 
 function placeListPanel() {
-  if (!listPanelEl || listPanelEl.hidden) return;
+  if (listPanelEl.hidden) return;
   // A row scrolled to stops below the header that stays on top, not under it.
   listPanelEl.style.scrollPaddingTop = `${listPanelEl.querySelector('thead')?.offsetHeight || 0}px`;
   listPanelEl.style.left = '0px';
@@ -2058,7 +2057,7 @@ async function openListRow(row) {
 
 /** Shift+L: the listing, opened (holding the keys) or closed. */
 function toggleList() {
-  if (!listEl || listEl.closest('.atlas-list')?.hidden) return;
+  if (listEl.closest('.atlas-list').hidden) return;
   listEl.click();
   if (!listPanelEl.hidden) {
     // Esc gives the keys back to the desk.
@@ -2559,7 +2558,7 @@ function leaveSearch() {
 
 /** Esc on the desk drops a search before it clears the pick. */
 function clearSearch() {
-  if (searchEl) searchEl.value = '';
+  searchEl.value = '';
   applySearch('', { arrange: 'now' });
 }
 
@@ -2580,7 +2579,7 @@ function stepMatch(step) {
 }
 
 function focusSearch() {
-  if (!searchEl || state?.source !== 'workspace') return;
+  if (state?.source !== 'workspace') return;
   searchEl.focus();
   searchEl.select();
 }
@@ -3299,26 +3298,23 @@ function setBarMode(on) {
 }
 
 export async function openAtlas({ source = 'workspace', animate = true, startup = false, focus = null } = {}) {
-  if (state || !rootEl) return;
+  if (state) return;
   setBarMode(true);
   const generation = (openAtlas.generation = (openAtlas.generation || 0) + 1);
   state = deskState(generation, source, startup);
   // Until it has landed and its toolbars are back (inTransition).
   state.entering = true;
-  if (hintEl) hintEl.textContent = inputHint(HINTS[source]);
+  hintEl.textContent = inputHint(HINTS[source]);
   state.hintKey = null;
-  if (newCircuitEl) newCircuitEl.hidden = source !== 'workspace';
-  if (openFolderEl) {
-    openFolderEl.hidden = source !== 'workspace' || !!editor.workspaceState?.folder?.inBrowser;
-    openFolderEl.title = persistence.browserOnly ? 'Workspace folder' : 'Workspace folder (Ctrl/Cmd+O)';
-  }
+  const workspace = source === 'workspace';
+  newCircuitEl.hidden = !workspace;
+  openFolderEl.hidden = !workspace || !!editor.workspaceState?.folder?.inBrowser;
+  openFolderEl.title = persistence.browserOnly ? 'Workspace folder' : 'Workspace folder (Ctrl/Cmd+O)';
   // Node mode opens single files in the editor; browser-only mode can add
   // files from anywhere to the desk.
-  if (openFilesEl) openFilesEl.hidden = source !== 'workspace' || !persistence.browserOnly;
-  if (searchEl) {
-    searchEl.hidden = source !== 'workspace';
-    searchEl.value = source === 'workspace' ? lastQuery : '';
-  }
+  openFilesEl.hidden = !workspace || !persistence.browserOnly;
+  searchEl.hidden = !workspace;
+  searchEl.value = workspace ? lastQuery : '';
   // With reduced motion the design does not fly back: the desk is laid
   // out unseen, then fades in over the editor (style.css .atlas.preparing).
   // Startup keeps its own cover and reveal. The class goes on before the
@@ -4066,13 +4062,12 @@ const deskTouch = {
 export function installAtlas() {
   // A new accent shows on the desk immediately (the pick's rim, the link beams).
   onAccentChange(() => { if (state) requestDraw(); });
-  if (!rootEl) return;
   // The check runs afresh each time its menu opens (before the menu does:
   // a capture listener on the button itself goes first).
-  checkEl?.addEventListener('click', () => { if (state) syncCheck(); }, { capture: true });
-  listEl?.addEventListener('click', () => { if (state) syncList(); }, { capture: true });
+  checkEl.addEventListener('click', () => { if (state) syncCheck(); }, { capture: true });
+  listEl.addEventListener('click', () => { if (state) syncList(); }, { capture: true });
   // Capture: before the menus' own arrow keys (toolbar-ui.js).
-  listPanelEl?.addEventListener('keydown', onListKey, { capture: true });
+  listPanelEl.addEventListener('keydown', onListKey, { capture: true });
   rootEl.addEventListener('wheel', onWheel, { passive: false });
   touchSurface(rootEl, deskTouch, { skip: (target) => !!target?.closest?.(DESK_CONTROLS) });
   rootEl.addEventListener('pointerdown', onPointerDown);
@@ -4087,7 +4082,7 @@ export function installAtlas() {
   window.addEventListener('blur', dropLoupe);
   rootEl.addEventListener('pointerup', onPointerUp);
   rootEl.addEventListener('pointercancel', onPointerUp);
-  document.getElementById('atlas-fit')?.addEventListener('click', () => {
+  document.getElementById('atlas-fit').addEventListener('click', () => {
     if (!state || inTransition()) return;
     // The desk keeps the keys.
     rootEl.focus({ preventScroll: true });
@@ -4128,27 +4123,27 @@ export function installAtlas() {
   };
   const paneObserver = new ResizeObserver(fitPane);
   for (const el of [rootEl, document.querySelector('.toolbar')]) if (el) paneObserver.observe(el);
-  backEl?.addEventListener('click', () => void closeAtlas());
+  backEl.addEventListener('click', () => void closeAtlas());
   // The mark at the bar's start goes to the Atlas, and from it back.
-  document.getElementById('app-mark')?.addEventListener('click', () => void (state ? closeAtlas() : openAtlas()));
-  document.getElementById('btn-atlas')?.addEventListener('click', () => void openAtlas());
-  exportEl?.addEventListener('click', exportDesk);
-  linksEl?.addEventListener('click', toggleLinks);
+  document.getElementById('app-mark').addEventListener('click', () => void (state ? closeAtlas() : openAtlas()));
+  document.getElementById('btn-atlas').addEventListener('click', () => void openAtlas());
+  exportEl.addEventListener('click', exportDesk);
+  linksEl.addEventListener('click', toggleLinks);
   syncLinksButton();
   // A click on a header button leaves the keys with the desk (and a dialog
   // it opens hands them back there); Tab still reaches the buttons.
   document.querySelector('.toolbar')?.addEventListener('mousedown', (ev) => {
     if (state && ev.target.closest('button')) ev.preventDefault();
   });
-  openFolderEl?.addEventListener('click', () => void openOntoDesk('folder'));
-  openFilesEl?.addEventListener('click', () => void openOntoDesk('files'));
+  openFolderEl.addEventListener('click', () => void openOntoDesk('folder'));
+  openFilesEl.addEventListener('click', () => void openOntoDesk('files'));
   onDocumentListChange(reloadDesk);
-  newCircuitEl?.addEventListener('click', newDesign);
-  searchEl?.addEventListener('input', () => applySearch(searchEl.value));
+  newCircuitEl.addEventListener('click', newDesign);
+  searchEl.addEventListener('input', () => applySearch(searchEl.value));
   // The highlighter marks show only when the search box has focus.
-  searchEl?.addEventListener('focus', () => requestDraw());
-  searchEl?.addEventListener('blur', () => requestDraw());
-  searchEl?.addEventListener('keydown', (ev) => {
+  searchEl.addEventListener('focus', () => requestDraw());
+  searchEl.addEventListener('blur', () => requestDraw());
+  searchEl.addEventListener('keydown', (ev) => {
     // The desk's own keys (z, f, arrows) are text here.
     ev.stopPropagation();
     if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'e') {
@@ -4166,8 +4161,8 @@ export function installAtlas() {
       stepMatch(1);
     }
   });
-  document.getElementById('btn-symbols')?.addEventListener('click', () => void openAtlas({ source: 'symbols' }));
-  document.getElementById('btn-built-in-drawings')?.addEventListener('click', () => void openAtlas({ source: 'drawings' }));
+  document.getElementById('btn-symbols').addEventListener('click', () => void openAtlas({ source: 'symbols' }));
+  document.getElementById('btn-built-in-drawings').addEventListener('click', () => void openAtlas({ source: 'drawings' }));
   // The theme flips inside a view transition, a frame after the key.
   new MutationObserver(() => requestDraw()).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 }

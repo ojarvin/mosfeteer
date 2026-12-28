@@ -43,7 +43,7 @@ export function netBeamsShown() {
 export function setNetBeams(next) {
   on = !!next;
   try { globalThis.localStorage?.setItem(SETTING_KEY, on ? '1' : '0'); } catch { /* per-session only */ }
-  netBeamsButton?.setAttribute('aria-checked', String(on));
+  netBeamsButton.setAttribute('aria-checked', String(on));
   hintLine(on ? 'net beams on' : 'net beams off');
   syncNetBeams();
 }
@@ -212,6 +212,6 @@ export function syncNetBeams() {
 }
 
 export function installNetBeams() {
-  netBeamsButton?.addEventListener('click', () => setNetBeams(!on));
-  netBeamsButton?.setAttribute('aria-checked', String(on));
+  netBeamsButton.addEventListener('click', () => setNetBeams(!on));
+  netBeamsButton.setAttribute('aria-checked', String(on));
 }
