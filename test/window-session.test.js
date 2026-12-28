@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWindowSession, DRAFT_DELAY_MS, draftWaits, LEGACY_DRAFT_KEY, ORPHAN_DRAFT_MS, WINDOW_STALE_MS } from '../src/web/window-session.js';
+import { createWindowSession, DRAFT_DELAY_MS, draftWaits, LEGACY_DRAFT_KEY, ORPHAN_DRAFT_MS, unpackDraft, WINDOW_STALE_MS } from '../src/web/window-session.js';
 
 class MemoryStorage {
   constructor() { this.map = new Map(); }
@@ -252,4 +252,32 @@ test('a draft waits for the changes to pause, for a drag to end, and never for l
   // A drag holds it whatever the pause, for five seconds at most.
   assert.equal(draftWaits({ now: 4000, asked: 0, last: 0, dragging: true }), true);
   assert.equal(draftWaits({ now: 5000, asked: 0, last: 0, dragging: true }), false);
+});
+
+test('a design with pictures leaves room for its draft', () => {
+  const h = harness();
+  const set = h.local.setItem.bind(h.local);
+  h.local.setItem = (key, value) => {
+    if (value.length > 5_000_000) throw new Error('full');
+    set(key, value);
+  };
+  const picture = (fill) => `data:image/png;base64,${fill.repeat(1_000_000)}`;
+  const saved = {
+    version: 1, notes: '![](picture:1)', pictures: { 1: picture('A') }, labels: [{ kind: 'box', image: { src: picture('B'), aspect: 1 } }],
+    history: { base: 'b', anchor: { time: 't', text: 'C'.repeat(2_000_000) }, entries: [] },
+  };
+  const draft = { name: 'amp', path: '/amp.json', state: { ...saved, notes: 'edited' }, savedSnapshot: JSON.stringify(saved) };
+  const a = h.open();
+  a.window.writeDraft(draft);
+  assert.ok(a.window.readDraft().length < 4_100_000);
+  const { savedAt, ...restored } = unpackDraft(a.window.readDraft());
+  assert.ok(savedAt);
+  assert.deepEqual(restored, draft);
+
+  // Larger still: the packed drawing of the save history, which the file has, goes.
+  const more = { ...saved, pictures: { 1: picture('A'), 2: picture('D'), 3: picture('E') } };
+  a.window.writeDraft({ ...draft, state: { ...more, notes: 'edited' }, savedSnapshot: JSON.stringify(more) });
+  const less = unpackDraft(a.window.readDraft());
+  assert.deepEqual(less.state, { ...more, notes: 'edited', history: { base: 'b', entries: [] } });
+  assert.deepEqual(JSON.parse(less.savedSnapshot), { ...more, history: { base: 'b', entries: [] } });
 });

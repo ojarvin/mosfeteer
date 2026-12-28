@@ -74,6 +74,43 @@ function parse(text) {
   }
 }
 
+/** The long texts of a design: its pictures, and the packed drawing of its
+ *  save history. */
+function longTexts(state) {
+  return [...Object.values(state?.pictures || {}), ...(state?.labels || []).map((label) => label?.image?.src), state?.history?.anchor?.text]
+    .filter((text) => typeof text === 'string' && text.length > 2000);
+}
+
+const swapText = (text, from, to) => text.split(from).join(to);
+/** A mark for long text `i`: JSON text has no such character of its own. */
+const longMark = (i) => `\u0001${i}\u0001`;
+
+/**
+ * The draft as it is stored. The saved version differs little from the
+ * design, so it has marks in place of the long texts that the design has too:
+ * a browser stores about 5 MB, and a few pictures fill it.
+ */
+function packDraft({ savedSnapshot, ...draft }) {
+  if (typeof savedSnapshot !== 'string') return JSON.stringify(draft);
+  const saved = longTexts(draft.state).reduce((text, long, i) => swapText(text, `"${long}"`, longMark(i)), savedSnapshot);
+  return JSON.stringify({ ...draft, savedSnapshot: saved });
+}
+
+/** The draft without the packed drawing of its save history: the file has it. */
+function withoutAnchor({ state, savedSnapshot, ...draft }) {
+  const { anchor, ...history } = state?.history || {};
+  if (!anchor) return null;
+  const saved = typeof savedSnapshot === 'string' ? { savedSnapshot: swapText(savedSnapshot, `"anchor":${JSON.stringify(anchor)},`, '') } : {};
+  return { ...draft, state: { ...state, history }, ...saved };
+}
+
+/** A stored draft as `writeDraft` got it, or null. */
+export function unpackDraft(text) {
+  const draft = parse(text);
+  if (typeof draft?.savedSnapshot !== 'string') return draft;
+  return { ...draft, savedSnapshot: longTexts(draft.state).reduce((saved, long, i) => swapText(saved, longMark(i), `"${long}"`), draft.savedSnapshot) };
+}
+
 /**
  * Claim this window's identity and pick the draft it must restore.
  *
@@ -226,13 +263,18 @@ export function createWindowSession({ local, session, locks = null, now = () => 
     readDraft: () => read(local, draftKey),
     /**
      * Store this window's draft; `state` gains a `savedAt` so orphans can be
-     * ranked. A full storage first gives up closed windows' drafts.
+     * ranked. A full storage first gives up the packed drawing of the save
+     * history, which the file has, then closed windows' drafts.
      */
     writeDraft(state) {
-      const text = JSON.stringify({ ...state, savedAt: now() });
+      const draft = { ...state, savedAt: now() };
+      const text = packDraft(draft);
       if (write(local, draftKey, text)) return;
+      const less = state.path && withoutAnchor(draft);
+      const small = less ? packDraft(less) : text;
+      if (less && write(local, draftKey, small)) return;
       dropOrphanDrafts();
-      if (!write(local, draftKey, text)) {
+      if (!write(local, draftKey, small)) {
         throw new Error('browser storage is unavailable or full');
       }
     },

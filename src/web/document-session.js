@@ -10,7 +10,7 @@ import { nextSavedNames } from '../core/model.js';
 import { createDocument, loadDocument, relinkDocumentState } from '../core/document.js';
 import { historyText, textHash } from '../core/save-history.js';
 import { createPersistenceAdapter, validDocumentName } from './persistence.js';
-import { createWindowSession, DRAFT_DELAY_MS, draftWaits } from './window-session.js';
+import { createWindowSession, DRAFT_DELAY_MS, draftWaits, unpackDraft } from './window-session.js';
 import { chooseAction, confirmChoice, showFileDialog } from './file-dialog.js';
 import { analysisFormStorageKey } from './analysis-state.js';
 import { opensOnAtlas } from './startup.js';
@@ -125,13 +125,13 @@ export function flushDraft() {
   } catch (err) {
     if (draftFailureShown) return;
     draftFailureShown = true;
-    logLine(`Cannot preserve local draft: ${err.message}`, 'error');
+    logLine(`This browser cannot keep the unsaved changes: ${err.message}. Save the design.`, 'error');
   }
 }
 
 export function restoreDraft(text = windowSession.draft) {
   try {
-    const draft = JSON.parse(text || 'null');
+    const draft = unpackDraft(text);
     if (!draft || !draft.state) {
       editor.lastSavedSnapshot = documentText();
       return;
