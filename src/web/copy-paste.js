@@ -22,6 +22,7 @@ import { beginNetLabelPaste } from './annotation-tools.js';
 import { editor } from './editor-state.js';
 import { reloadedCircuit, applyJson, commit, markModelChanged, recordHistoryEntry, render, selectedComps, selectedLabel, selectedLabels, setLabelSelection, setSelection, setSymmetry, snapshot, spliceIfOnWire, syncSymmetryOperation, transformMixedSelection, validateSelectedWires } from './main.js';
 import { joinBranchEnds, junctionPoints } from '../core/wiring.js';
+import { samePoint } from '../core/geometry.js';
 import { captureNetGeometry, captureRouteGeometry, translateNetGeometry } from './net-geometry.js';
 
 export function copySelectionSource() {
@@ -65,7 +66,6 @@ function refreshCopyGhostMirror({ operation = null, pivot = null, translation = 
 export function refreshCopyGhostBase(transform = {}) {
   if (editor.drag?.mode === 'copyghost' && editor.drag.ghost) {
     refreshCopyGhostMirror(transform);
-    editor.drag.ghost.baseSnapshot = snapshot();
     editor.drag.ghost.baseGeometry = captureCopyGhostGeometry(editor.drag.ghost);
     // The base snapshot now already contains the ghost at the current cursor.
     // Reset the translation origin so the next mousemove applies only its
@@ -101,14 +101,14 @@ function captureCopyGhostGeometry(ghost) {
 }
 
 function restoreCopyGhostGeometry(ghost) {
-  for (const [ref, origin] of ghost.baseGeometry?.comps || []) {
+  for (const [ref, origin] of ghost.baseGeometry.comps) {
     const comp = editor.circuit.components.get(ref);
     if (comp) {
       comp.transform.x = origin.x;
       comp.transform.y = origin.y;
     }
   }
-  for (const [id, origin] of ghost.baseGeometry?.labels || []) {
+  for (const [id, origin] of ghost.baseGeometry.labels) {
     const label = editor.circuit.labels.get(id);
     if (!label || label.owner) continue;
     label.anchor = { ...origin.anchor };
@@ -116,7 +116,7 @@ function restoreCopyGhostGeometry(ghost) {
     if (origin.points) label.points = origin.points.map((point) => ({ ...point }));
     if (origin.textAnchor) label.textAnchor = { ...origin.textAnchor };
   }
-  for (const [id, origin] of ghost.baseGeometry?.nets || []) {
+  for (const [id, origin] of ghost.baseGeometry.nets) {
     const net = editor.circuit.nets.get(id);
     if (net) translateNetGeometry(net, origin, 0, 0);
   }
@@ -131,11 +131,18 @@ function copiedWireLook(net) {
   return { style: { ...net.style }, ...(styledRuns.length ? { styledRuns } : {}) };
 }
 
-/** Give a pasted net's segments the styles of the copied ones, moved by (dx, dy). */
-function pasteStyledRuns(net, copied, dx, dy) {
-  const moved = (p) => ({ x: p.x + dx, y: p.y + dy });
+/** Give a pasted net the segment styles and the labels of the copied one,
+ *  each point through `moved`. Returns the ids of the labels. */
+function dressPastedNet(net, copied, moved) {
   const runs = (copied.styledRuns || []).map(({ from, to, style }) => ({ a: moved(from), b: moved(to), style }));
   if (runs.length) net.wireStyles = segmentStyles(net.paths(), runs);
+  return (copied.netLabels || []).map((label) => {
+    const { align, netSide } = label;
+    const anchor = moved(label);
+    return (net.name
+      ? editor.circuit.addNetLabel(net.id, { anchor, align, netSide })
+      : editor.circuit.addLabel({ text: '', netId: net.id, netSide, ...anchor, align })).id;
+  });
 }
 
 /** `alone`: the parts without the nets they hold whole (a transistor's
@@ -208,7 +215,7 @@ export function copySelection({ quiet = false, alone = false } = {}) {
   for (const c of comps) addRect(c.bboxWorld());
   for (const l of freeLabels) addRect(l.bbox());
   for (const net of [...nets, ...fragments]) {
-    const paths = net.paths || (net.path ? [net.path] : (net.branches || (net.route ? [net.route] : [])));
+    const paths = net.paths || net.branches || (net.route ? [net.route] : []);
     for (const path of paths) for (const p of path) addRect({ x: p.x, y: p.y, w: 0, h: 0 });
   }
   if (!Number.isFinite(x0)) x0 = y0 = x1 = y1 = 0;
@@ -328,7 +335,6 @@ export function startCopyGhost(startWorld, startClient, anchorShift = null) {
   ghost.anchorShift = { ...shift };
   markModelChanged();
   ghost.beforeSnapshot = beforeSnapshot;
-  ghost.baseSnapshot = snapshot();
   ghost.baseGeometry = captureCopyGhostGeometry(ghost);
   ghost.startWorld = start;
   editor.drag = {
@@ -348,11 +354,7 @@ export function startCopyGhost(startWorld, startClient, anchorShift = null) {
 export function moveCopyGhost(w) {
   if (!editor.drag?.ghost) return;
   const ghost = editor.drag.ghost;
-  if (ghost.baseGeometry) {
-    restoreCopyGhostGeometry(ghost);
-  } else {
-    editor.circuit = reloadedCircuit(ghost.baseSnapshot);
-  }
+  restoreCopyGhostGeometry(ghost);
   // Aim the axis from the new cursor and, the first time it has a direction,
   // arm the mirror when the primary is still sitting at its base.
   if (editor.symmetry && !editor.symmetry.settled) {
@@ -696,6 +698,7 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
   }
   const dx = snap(editor.cursor.x) - editor.clipboard.anchor.x;
   const dy = snap(editor.cursor.y) - editor.clipboard.anchor.y;
+  const moved = (p) => ({ x: p.x + dx, y: p.y + dy });
   const addedComps = [];
   const addedLabels = [];
   const addedNetLabels = [];
@@ -709,25 +712,7 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
     editor.circuit._loading = true;
     try {
       for (const c of editor.clipboard.comps) {
-        const comp = editor.circuit.addComponent(c.type, {
-          x: c.x + dx,
-          y: c.y + dy,
-          rotation: c.rotation,
-          mirrorX: c.mirrorX,
-          mirrorY: c.mirrorY,
-          negativeInputs: c.negativeInputs,
-          joinBar: c.joinBar,
-          link: c.link,
-          size: c.size,
-          blockSize: c.blockSize,
-          blockTerminals: c.blockTerminals,
-          inputs: c.inputs,
-          waveform: c.waveform,
-          drawingOnly: c.drawingOnly,
-          analysis: c.analysis,
-          style: c.style,
-          value: c.value,
-        });
+        const comp = editor.circuit.addComponent(c.type, { ...c, ...moved(c) });
         if (c.valueLabel) editor.circuit.setValueLabel(comp.refdes, c.valueLabel);
         refMap.set(c.origRef, comp.refdes);
         addedComps.push(comp.refdes);
@@ -735,8 +720,7 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
       const labelMap = new Map();
       for (const l of editor.clipboard.labels.filter((label) => isShapeKind(label.kind))) {
         const shape = editor.circuit.addAnnotation(l.kind, {
-          x: l.x + dx, y: l.y + dy, end: l.end && { x: l.end.x + dx, y: l.end.y + dy },
-          points: l.points?.map((point) => ({ x: point.x + dx, y: point.y + dy })), style: l.style,
+          ...moved(l), end: l.end && moved(l.end), points: l.points?.map(moved), style: l.style,
           ...(l.plot ? { plot: l.plot } : {}),
           // A copy has no name: the name places the picture it was given to.
           ...(l.image ? { image: { src: l.image.src, aspect: l.image.aspect } } : {}),
@@ -752,64 +736,43 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
       for (const l of editor.clipboard.labels.filter((label) => label.kind === 'label')) {
         const parent = l.parent ? labelMap.get(l.parent) : null;
         const nl = editor.circuit.addLabel({
-          text: l.text, align: l.align, parent, ...(parent && l.role ? { role: l.role } : {}), x: l.x + dx, y: l.y + dy, style: l.style, math: l.math, mathBox: l.mathBox || undefined,
+          text: l.text, align: l.align, parent, ...(parent && l.role ? { role: l.role } : {}), ...moved(l), style: l.style, math: l.math, mathBox: l.mathBox || undefined,
           ...(l.columns ? { columns: l.columns } : {}),
           ...(l.tabular ? { tabular: true } : {}),
           ...(l.userTable ? { figure: { id: newFigureId(editor.circuit, 'table'), kind: 'table', source: 'user' } } : {}),
         });
         addedLabels.push(nl.id);
       }
-      const netMap = new Map();
       for (const n of editor.clipboard.nets) {
-      const net = editor.circuit.createWireNet({ name: pastedNetName(n, refMap), allowDiagonal: n.allowDiagonal, drawOrder: n.drawOrder, style: n.style });
-      if (n.busCount) net.busCount = { offsets: {} };
-      net.busSlashHidden = !!n.busSlashHidden;
-      netMap.set(n.id, net);
-      addedNets.push(net.id);
-      for (const t of n.terminals) {
-        const newRef = refMap.get(t.comp);
-        if (newRef) net.terminals.push({ comp: newRef, term: t.term });
-      }
-        net.route = n.route ? n.route.map((p) => ({ x: p.x + dx, y: p.y + dy })) : null;
-        net.junctions = n.junctions.map((p) => ({ x: p.x + dx, y: p.y + dy }));
-        net.branches = n.branches ? n.branches.map((b) => b.map((p) => ({ x: p.x + dx, y: p.y + dy }))) : null;
-        pasteStyledRuns(net, n, dx, dy);
-        for (const label of n.netLabels || []) {
-          const anchor = { x: label.x + dx, y: label.y + dy };
-          const targetNet = netMap.get(label.netId) || net;
-          const pasted = targetNet.name
-            ? editor.circuit.addNetLabel(targetNet.id, { anchor, align: label.align, netSide: label.netSide })
-            : editor.circuit.addLabel({ text: '', netId: targetNet.id, netSide: label.netSide, x: anchor.x, y: anchor.y, align: label.align });
-          addedNetLabels.push(pasted.id);
+        const net = editor.circuit.createWireNet({ name: pastedNetName(n, refMap), allowDiagonal: n.allowDiagonal, drawOrder: n.drawOrder, style: n.style });
+        if (n.busCount) net.busCount = { offsets: {} };
+        net.busSlashHidden = !!n.busSlashHidden;
+        addedNets.push(net.id);
+        for (const t of n.terminals) {
+          const newRef = refMap.get(t.comp);
+          if (newRef) net.terminals.push({ comp: newRef, term: t.term });
         }
+        Object.assign(net, captureRouteGeometry(n, moved));
+        addedNetLabels.push(...dressPastedNet(net, n, moved));
       }
       const pastedWireKeys = [];
       for (const fragment of editor.clipboard.fragments || []) {
-      // A piece of a larger net: where a branch left out of the copy met it
-      // is a plain corner now. Its two wires join into one there, and only
-      // the junctions it still makes stay; else a drag of that corner can
-      // leave a stub behind.
-      const pins = addedComps.flatMap((ref) => editor.circuit.components.get(ref)?.worldTerminals() || []);
-      const moved = fragment.paths.map((path) => path.map((p) => ({ x: p.x + dx, y: p.y + dy })));
-      const real = new Set(junctionPoints(moved, pins, fragment.allowDiagonal).map((p) => `${p.x},${p.y}`));
-      const paths = joinBranchEnds(moved, [...pins, ...[...real].map((key) => { const [x, y] = key.split(',').map(Number); return { x, y }; })], fragment.allowDiagonal);
-      const junctions = fragment.junctions.map((p) => ({ x: p.x + dx, y: p.y + dy })).filter((p) => real.has(`${p.x},${p.y}`));
-      const net = editor.circuit.createWireNet({ name: fragment.name, allowDiagonal: fragment.allowDiagonal, drawOrder: fragment.drawOrder, style: fragment.style, branches: paths, route: paths[0], junctions });
-        pasteStyledRuns(net, fragment, dx, dy);
+        // A piece of a larger net: where a branch left out of the copy met it
+        // is a plain corner now. Its two wires join into one there, and only
+        // the junctions it still makes stay; else a drag of that corner can
+        // leave a stub behind.
+        const { name, allowDiagonal, drawOrder, style } = fragment;
+        const pins = addedComps.flatMap((ref) => editor.circuit.components.get(ref)?.worldTerminals() || []);
+        const drawn = fragment.paths.map((path) => path.map(moved));
+        const met = junctionPoints(drawn, pins, allowDiagonal).map(({ x, y }) => ({ x, y }));
+        const paths = joinBranchEnds(drawn, [...pins, ...met], allowDiagonal);
+        const junctions = fragment.junctions.map(moved).filter((p) => met.some((q) => samePoint(p, q)));
+        const net = editor.circuit.createWireNet({ name, allowDiagonal, drawOrder, style, branches: paths, route: paths[0], junctions });
         addedNets.push(net.id);
-        for (let branch = 0; branch < paths.length; branch++) {
-          for (let segment = 1; segment < paths[branch].length; segment++) {
-            if (paths[branch][segment - 1].x === paths[branch][segment].x && paths[branch][segment - 1].y === paths[branch][segment].y) continue;
-            pastedWireKeys.push(`${net.id}:${branch}:${segment}`);
-          }
-        }
-        for (const label of fragment.netLabels || []) {
-          const anchor = { x: label.x + dx, y: label.y + dy };
-          const pasted = net.name
-            ? editor.circuit.addNetLabel(net.id, { anchor, align: label.align, netSide: label.netSide })
-            : editor.circuit.addLabel({ text: '', netId: net.id, netSide: label.netSide, x: anchor.x, y: anchor.y, align: label.align });
-          addedNetLabels.push(pasted.id);
-        }
+        addedNetLabels.push(...dressPastedNet(net, fragment, moved));
+        paths.forEach((path, branch) => path.forEach((p, segment) => {
+          if (segment && !samePoint(path[segment - 1], p)) pastedWireKeys.push(`${net.id}:${branch}:${segment}`);
+        }));
       }
       editor.circuit._loading = wasLoading;
       // Coincidence is resolved one time, against the complete copied topology.

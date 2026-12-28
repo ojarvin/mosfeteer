@@ -192,7 +192,7 @@ describe('copy and paste', { skip: browserSkip() }, () => {
     const steps = await undoable();
     const pasted = await h.evaluate(`Promise.all([${h.module('editor-state.js')}, ${h.module('copy-paste.js')}]).then(([s, p]) => {
       // A part goes in, then a broken net fails the rest.
-      s.editor.clipboard = { comps: [{ origRef: 'X1', type: 'resistor', x: 0, y: 2000, rotation: 0 }], labels: [], nets: [{ id: 'N9', terminals: [] }], fragments: [], anchor: { x: 0, y: 0 }, style: null };
+      s.editor.clipboard = { comps: [{ origRef: 'X1', type: 'resistor', x: 0, y: 2000, rotation: 0 }], labels: [], nets: [{ id: 'N9', terminals: null }], fragments: [], anchor: { x: 0, y: 0 }, style: null };
       return p.pasteClipboard();
     })`);
     assert.equal(pasted, false, 'it failed');
