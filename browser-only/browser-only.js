@@ -91377,6 +91377,7 @@ __exports.matchPlotTraces = matchPlotTraces;
 __exports.updatablePlot = updatablePlot;
 __exports.updatePlot = updatePlot;
 __exports.installSignalFlowUi = installSignalFlowUi;
+let scrolled; __bind(() => { ({ scrolled } = __require("src/web/scroll-edges.js")); });
 let showInRow, syncSheets; __bind(() => { ({ showInRow, syncSheets } = __require("src/web/floating-window.js")); });
 let dbfs, powerDb; __bind(() => { ({ dbfs, powerDb } = __require("src/core/analysis/frequency.js")); });
 let poleGrows; __bind(() => { ({ poleGrows } = __require("src/core/analysis/tolerance.js")); });
@@ -91522,7 +91523,7 @@ const own = new Set([modeBar, section, ...extraModes.map((spec) => spec.section)
 return [...scroll.children].filter((child) => !own.has(child));
 }
 function setMode(next, { user = false } = {}) {
-if (mode && mode !== next) analysisDialog.querySelector('.analysis-scroll').scrollTop = 0;
+const other = mode && mode !== next;
 mode = next;
 if (user) chosenThisSession = true;
 const flow = mode === 'signal-flow';
@@ -91547,6 +91548,11 @@ fillForm();
 renderPlots();
 }
 if (extra) extra.shown();
+if (other) {
+const scroll = analysisDialog.querySelector('.analysis-scroll');
+scroll.scrollTop = 0;
+scrolled(scroll);
+}
 }
 function domainsGuide() {
 const line = (parts) => {

@@ -17,6 +17,7 @@
  * coefficients the coefficients' numbers as a table.
  */
 
+import { scrolled } from './scroll-edges.js';
 import { showInRow, syncSheets } from './floating-window.js';
 import { dbfs, powerDb } from '../core/analysis/frequency.js';
 import { poleGrows } from '../core/analysis/tolerance.js';
@@ -220,8 +221,7 @@ function circuitChildren() {
 }
 
 function setMode(next, { user = false } = {}) {
-  // A different analysis starts at its top.
-  if (mode && mode !== next) analysisDialog.querySelector('.analysis-scroll').scrollTop = 0;
+  const other = mode && mode !== next; // it starts at its top
   mode = next;
   if (user) chosenThisSession = true;
   const flow = mode === 'signal-flow';
@@ -249,6 +249,11 @@ function setMode(next, { user = false } = {}) {
     renderPlots();
   }
   if (extra) extra.shown();
+  if (other) {
+    const scroll = analysisDialog.querySelector('.analysis-scroll');
+    scroll.scrollTop = 0;
+    scrolled(scroll);
+  }
 }
 
 // ----- the form -------------------------------------------------------------------------
