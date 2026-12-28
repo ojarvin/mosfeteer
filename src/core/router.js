@@ -339,6 +339,9 @@ function passesAlongside(a, b, rects = []) {
   return false;
 }
 
+/** The side, in cells, of the tiles that buildGridGraph gives its obstacles. */
+const TILE = 6;
+
 /** Build the coarse-grid graph over cell rows y0..y1 × cols x0..x1 (inclusive).
  *  Terminals are grid points; the graph's vertices are each grid cell in the
  *  rectangle, edges are the legal one-cell steps. */
@@ -350,8 +353,17 @@ function buildGridGraph(x0, y0, x1, y1, terminals, env, canceled = () => false) 
   const px = (v) => ({ x: (v % W + x0) * GRID, y: (Math.floor(v / W) + y0) * GRID });
   const adj = new Array(V);
   for (let i = 0; i < V; i++) adj[i] = [];
+  // Each edge reads only the bodies and the wire segments near its tile.
+  const segments = { ...env, wires: (env.wires || []).flatMap((wire) => wire.slice(1).map((p, i) => [wire[i], p])) };
+  const tiles = new Map();
+  const tileEnv = (cx, cy) => {
+    const [tx, ty] = [Math.floor((cx - x0) / TILE), Math.floor((cy - y0) / TILE)];
+    const key = ty * W + tx;
+    if (!tiles.has(key)) tiles.set(key, envNear(segments, { x: (x0 + tx * TILE) * GRID, y: (y0 + ty * TILE) * GRID, w: TILE * GRID, h: TILE * GRID }));
+    return tiles.get(key);
+  };
   const tryEdge = (ax, ay, bx, by) => {
-    const w = edgeWeight({ x: ax * GRID, y: ay * GRID }, { x: bx * GRID, y: by * GRID }, env);
+    const w = edgeWeight({ x: ax * GRID, y: ay * GRID }, { x: bx * GRID, y: by * GRID }, tileEnv(ax, ay));
     if (w === null) return;
     const ia = id(ax, ay);
     const ib = id(bx, by);
