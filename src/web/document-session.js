@@ -163,8 +163,10 @@ export function displayPath(path) {
     : path || '';
 }
 
+const knownDocuments = () => [...(editor.workspaceState?.documents || []), ...(editor.workspaceState?.recent || [])];
+
 function documentNameForPath(path) {
-  const known = [...(editor.workspaceState?.documents || []), ...(editor.workspaceState?.recent || [])].find((document) => document.path === path);
+  const known = knownDocuments().find((document) => document.path === path);
   if (known) return known.name;
   return String(path).split(/[\\/]/).pop().replace(/\.json$/i, '');
 }
@@ -208,7 +210,10 @@ function syncFolderActions() {
   }
 }
 
-async function refreshCircuitList() {
+/** Read the list of designs again. The selector is made again when the list is
+ *  different, or with `anew`. */
+async function refreshCircuitList({ anew = false } = {}) {
+  if (anew) circuitSelectEl.dataset.signature = '';
   try {
     editor.workspaceState = await persistence.workspace();
   } catch (err) {
@@ -299,8 +304,7 @@ async function clearOpenedFiles() {
   if (!clear) return;
   try {
     const removed = await persistence.forgetOpened({ keep: editor.currentDocumentPath });
-    circuitSelectEl.dataset.signature = '';
-    await refreshCircuitList();
+    await refreshCircuitList({ anew: true });
     await documentListChanged();
     logLine(`Removed ${removed} file${removed === 1 ? '' : 's'} from the design list. The files stay on disk.`);
   } catch (err) {
@@ -321,8 +325,7 @@ export async function allowFolderAccess() {
       return;
     }
   }
-  circuitSelectEl.dataset.signature = '';
-  await refreshCircuitList();
+  await refreshCircuitList({ anew: true });
   await documentListChanged();
   logLine(`Opened folder “${name}”.`);
 }
@@ -483,6 +486,14 @@ function adoptWrittenHistory(sent, data) {
   if (history) editor.circuit.history = history;
   const text = historyText(sent);
   historyBase = !history || history.base === textHash(text) ? text : null;
+}
+
+/** The open design as in its file: `sent` was written, and its text is `text`. */
+function adoptWritten(sent, data, text) {
+  adoptWrittenHistory(sent, data);
+  editor.lastSavedSnapshot = text;
+  editor.lastSeenRevision = data.revision || null;
+  editor.lastCircuitTag = data.etag || null;
 }
 
 /**
@@ -737,11 +748,9 @@ function windowsChanged() {
   // The windows and the sketch themselves: what else is left out of
   // documentChanged (the saved names, a math label's measured size) is no
   // reason to write.
-  const windowsOf = (text) => {
-    try { const data = JSON.parse(text); return JSON.stringify([data.windows ?? null, data.sketch ?? null]); } catch { return null; }
-  };
-  return windowsOf(documentText()) !== windowsOf(editor.lastSavedSnapshot);
+  return windowsOf(JSON.parse(documentText())) !== windowsOf(JSON.parse(editor.lastSavedSnapshot));
 }
+const windowsOf = (data) => JSON.stringify([data.windows ?? null, data.sketch ?? null]);
 
 /**
  * Write the open design's window state into its file when that is all that
@@ -762,10 +771,7 @@ async function writeWindowState() {
     // lands in the catch below).
     const data = await persistence.save({ path }, sent, { overwrite: true, existing: true, historyBase, baseRevision: editor.lastSeenRevision });
     if (path !== editor.currentDocumentPath) return;
-    adoptWrittenHistory(sent, data);
-    editor.lastSavedSnapshot = text;
-    editor.lastSeenRevision = data.revision || null;
-    editor.lastCircuitTag = data.etag || null;
+    adoptWritten(sent, data, text);
   } catch { /* the windows' state waits for the next save */ } finally {
     editor.syncGeneration += 1;
   }
@@ -781,13 +787,9 @@ const keepWindowStateOnDiscard = () => windowStateInTurn(writeDiscardedWindowSta
 async function writeDiscardedWindowState() {
   const path = editor.currentDocumentPath;
   if (!path || !editor.lastSavedSnapshot) return;
-  let saved;
-  let now;
-  try {
-    saved = JSON.parse(editor.lastSavedSnapshot);
-    now = JSON.parse(documentText());
-  } catch { return; }
-  if (JSON.stringify([saved.windows ?? null, saved.sketch ?? null]) === JSON.stringify([now.windows ?? null, now.sketch ?? null])) return;
+  const saved = JSON.parse(editor.lastSavedSnapshot);
+  const now = JSON.parse(documentText());
+  if (windowsOf(saved) === windowsOf(now)) return;
   for (const key of ['windows', 'sketch']) {
     if (now[key]) saved[key] = now[key];
     else delete saved[key];
@@ -818,10 +820,7 @@ async function writeSavedDrawing({ history = null, base = historyBase } = {}) {
     const sent = { ...JSON.parse(text), ...(history ? { history } : {}) };
     const data = await persistence.save({ path }, sent, { overwrite: true, historyBase: base, baseRevision: editor.lastSeenRevision });
     if (path !== editor.currentDocumentPath) return false;
-    adoptWrittenHistory(sent, data);
-    editor.lastSavedSnapshot = text;
-    editor.lastSeenRevision = data.revision || null;
-    editor.lastCircuitTag = data.etag || null;
+    adoptWritten(sent, data, text);
     persistDraft();
     return true;
   } catch (err) {
@@ -883,7 +882,7 @@ function askWithDialog(dialog) {
  *  saved beside it where the workspace has none of their name, so its links
  *  and report sections keep finding them. One already there is left. */
 async function saveNamedExamples(dir) {
-  const known = [...(editor.workspaceState?.documents || []), ...(editor.workspaceState?.recent || [])];
+  const known = knownDocuments();
   const saved = [];
   for (const doc of namedExamples(editor.circuit, known)) {
     try {
@@ -945,8 +944,7 @@ export async function openDocumentDialog() {
     const choice = await showFileDialog(persistence, { mode: 'open', dir: editor.currentDocumentDir || editor.workspaceState?.workspace || '' });
     if (!choice) return;
     if (choice.paths?.length > 1) {
-      circuitSelectEl.dataset.signature = '';
-      await refreshCircuitList();
+      await refreshCircuitList({ anew: true });
       logLine(`Added ${choice.paths.length} designs to the design list. Press Shift+Backspace to see them in the Atlas.`);
     }
     requestCircuitLoad(choice.path);
@@ -971,8 +969,7 @@ export async function chooseWorkspaceFolder() {
   if (!choice) return false;
   try {
     editor.workspaceState = await persistence.setWorkspace(choice.path);
-    circuitSelectEl.dataset.signature = '';
-    await refreshCircuitList();
+    await refreshCircuitList({ anew: true });
     logLine(workspaceFolderMessage());
   } catch (err) {
     logLine(`Cannot change the workspace folder: ${err.message}`, 'error');
@@ -993,8 +990,7 @@ export async function addDocumentFiles() {
     return false;
   }
   if (!choice) return false;
-  circuitSelectEl.dataset.signature = '';
-  await refreshCircuitList();
+  await refreshCircuitList({ anew: true });
   const count = choice.paths?.length || 1;
   logLine(`Added ${count} design${count === 1 ? '' : 's'} to the design list.`);
   await documentListChanged();
@@ -1240,7 +1236,7 @@ function relinkOpenDesign(from, to, loaded, data) {
  *  to the design beside its document first (hierarchy.js linkedDocument), so
  *  a document keeps its links when its own folder has a `from`. */
 async function relinkWorkspace(from, to, renamedPath, dir) {
-  const known = [...(editor.workspaceState?.documents || []), ...(editor.workspaceState?.recent || [])]
+  const known = knownDocuments()
     .filter((doc) => (doc.kind === 'circuit' || !doc.kind) && !doc.missing && !doc.locked);
   const beside = async (doc) => known.some((other) => other.name === from && other.path !== renamedPath && other.dir === doc.dir)
     || (!!doc.dir && doc.dir !== dir && (await persistence.browse(doc.dir)).entries.some((entry) => entry.type === 'document' && entry.name === from));
@@ -1515,8 +1511,7 @@ async function openDroppedDocuments(dropped) {
     logLine(`Cannot open the dropped files: ${err.message}`, 'error');
     return;
   }
-  circuitSelectEl.dataset.signature = '';
-  await refreshCircuitList();
+  await refreshCircuitList({ anew: true });
   if (result.folder) {
     logLine(workspaceFolderMessage());
     await documentListChanged();
