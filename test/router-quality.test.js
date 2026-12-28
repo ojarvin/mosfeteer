@@ -124,3 +124,15 @@ test('the two X of a latch have one size, whichever is wired first', () => {
     assert.deepEqual([...new Set(slopes.flat().map((p) => p.y))].filter((y) => y <= 0 || y >= 320).sort((a, b) => a - b), [0, 320], name);
   }
 });
+
+test('the X of one pair clears the drains by one cell, with or without a pair that faces it', () => {
+  const wires = (circuit, pairs) => { for (const [from, to] of pairs) circuit.wireTo(from, circuit.getComponent(to.split('.')[0]).terminalWorld(to.split('.')[1])); };
+  const rows = (circuit, pin) => [...new Set(pathsOf(circuit, pin).flat().map((p) => p.y))].sort((a, b) => a - b);
+  const circuit = drawn('add nmos M1 --at -200 320 --mirrorX', 'add nmos M2 --at 200 320');
+  wires(circuit, [['M1.d', 'M2.g'], ['M2.d', 'M1.g']]);
+  assert.deepEqual(rows(circuit, 'M1.d'), [200, 240, 320]);
+  // The second pair comes later, and gets the same size.
+  for (const line of ['add pmos M3 --at -200 0 --mirrorX', 'add pmos M4 --at 200 0']) runCommand(circuit, line, {});
+  wires(circuit, [['M3.d', 'M4.g'], ['M4.d', 'M3.g']]);
+  assert.deepEqual(rows(circuit, 'M3.d'), [0, 80, 120]);
+});

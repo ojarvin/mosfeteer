@@ -44,7 +44,7 @@ function mirroredFrame(circuit, refs, env) {
 
 /** Each X that the frame permits: the path of one net, in the frame. The
  *  center line is `offset` from a line of the grid. */
-function* candidates([near, far], offset) {
+function* candidates([near, far], offset, joined) {
   const side = Math.sign(near.u);
   const s = Math.abs(near.u);
   const e = Math.abs(far.u);
@@ -66,19 +66,21 @@ function* candidates([near, far], offset) {
         const lead = inward ? [[side * w, near.v]] : [[near.u, start]];
         const path = [[near.u, near.v], ...lead, [side * w, start], [-side * w, end], [-side * e, end], [far.u, far.v]];
         const square = Math.max(height, 2 * w) / Math.min(height, 2 * w);
+        // At a gate, the X clears the far pin by one cell, and goes no farther.
+        const past = inward && !joined ? j - 1 : 0;
         // An X that starts on the row behind its gate has a spike there.
         const spike = inward && i && Math.sign(end - start) !== from ? 1 : 0;
         // A wire that leaves its pin and goes back at an angle has a sharp
         // corner: a step along the center line comes first.
         const sharp = !inward && w === s && Math.sign(end - start) !== near.dv ? 1 : 0;
-        yield { path, end, rank: [spike, Math.max(FLAT, square), -Math.min(height, FULL_SIZE) - Math.min(2 * w, FULL_SIZE), sharp, square, i, j] };
+        yield { path, end, rank: [spike, Math.max(FLAT, square), past, -Math.min(height, FULL_SIZE) - Math.min(2 * w, FULL_SIZE), sharp, square, i, j] };
         if (height <= FLAT * 2 * w) continue;
         // The pins are far from each other: a square X in the middle, with a
         // straight wire to it from each end.
         const middle = snap((start + end) / 2 - offset) + offset;
         const half = Math.sign(end - start) * w;
         const long = [[near.u, near.v], ...lead, [side * w, start], [side * w, middle - half], [-side * w, middle + half], [-side * w, end], [-side * e, end], [far.u, far.v]];
-        yield { path: long, end, rank: [spike, FLAT, -2 * Math.min(2 * w, FULL_SIZE), sharp, FLAT, i, j] };
+        yield { path: long, end, rank: [spike, FLAT, past, -2 * Math.min(2 * w, FULL_SIZE), sharp, FLAT, i, j] };
       }
     }
   }
@@ -86,8 +88,8 @@ function* candidates([near, far], offset) {
 
 /**
  * The room that an X has when a different pair faces its far pins, as the
- * PMOS pair of a latch faces its NMOS pair: a function that gives how many
- * cells too far the row `end` of an X is. Each X gets one half of the gap, so
+ * PMOS pair of a latch faces its NMOS pair: `over(end)` is how many cells too
+ * far the row `end` of an X is, and `joined` tells that one net has the pins. Each X gets one half of the gap, so
  * the two have one size, whichever comes first. They share the row in the
  * middle only when the pins are on one net. When the other X is drawn, this
  * one gets the same distance from its pins.
@@ -98,7 +100,7 @@ function facingRoom(frame, nets, wires, pins, env) {
   const [along, across] = frame.world(1, 0).x === frame.world(0, 0).x ? ['y', 'x'] : ['x', 'y'];
   const cells = (v) => ((v - far.v) * far.dv) / GRID;
   const [facing] = pins.filter((pin) => pin.at[along] === at[along] && cells(pin.at[across]) > 0).sort((p, q) => cells(p.at[across]) - cells(q.at[across]));
-  if (!facing || env.pins.get(`${facing.at.x},${facing.at.y}`)?.[across] !== -far.dv) return () => 0;
+  if (!facing || env.pins.get(`${facing.at.x},${facing.at.y}`)?.[across] !== -far.dv) return { joined: false, over: () => 0 };
   const gap = cells(facing.at[across]);
   const joined = !!facing.net && facing.net === nets[0][1];
   // The rows where a wire of the facing pin leaves the column of the pins.
@@ -106,10 +108,10 @@ function facingRoom(frame, nets, wires, pins, env) {
     .map(({ ends }) => cells(ends[0][across])).filter((row) => row > 0 && row < gap));
   if (rows.size === 1) {
     const same = gap - [...rows][0];
-    if (joined || same < gap / 2) return (end) => Math.abs(cells(end) - same);
+    if (joined || same < gap / 2) return { joined, over: (end) => Math.abs(cells(end) - same) };
   }
   const half = joined ? gap / 2 : Math.ceil(gap / 2) - 1;
-  return (end) => Math.max(0, cells(end) - half);
+  return { joined, over: (end) => Math.max(0, cells(end) - half) };
 }
 
 /**
@@ -166,13 +168,13 @@ export function drawMirroredCross(circuit, refs) {
   const room = facingRoom(frame, nets, wires, pins, env);
   let best = null;
   const flip = (path) => path.map(([u, v]) => [-u, v]);
-  for (const { path, end, rank } of candidates(frame.pairs[0], frame.offset)) {
+  for (const { path, end, rank } of candidates(frame.pairs[0], frame.offset, room.joined)) {
     const legs = [path, flip(path)].map((one, i) => examine(one, nets[i], frame.pairs[i].map(({ ref }) => `${ref.comp}.${ref.term}`)));
     if (legs.some((leg) => !leg)) continue;
     // The two nets meet at the center of the X, and at no other place.
     const meets = segments(legs[0].drawn).flatMap((p) => segments(legs[1].drawn).filter((q) => segmentsIntersect(...p, ...q)));
     if (meets.length !== 1) continue;
-    const order = [legs[0].crossings + legs[1].crossings, legs[0].names + legs[1].names, legs[0].passed + legs[1].passed, room(end), ...rank];
+    const order = [legs[0].crossings + legs[1].crossings, legs[0].names + legs[1].names, legs[0].passed + legs[1].passed, room.over(end), ...rank];
     const first = best && order.findIndex((value, i) => value !== best.order[i]);
     if (!best || (first >= 0 && order[first] < best.order[first])) best = { order, legs };
   }

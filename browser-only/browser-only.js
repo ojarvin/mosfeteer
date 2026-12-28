@@ -25947,7 +25947,7 @@ return { offset: Math.abs(center % GRID), pairs: [[near[0], far[0]], [near[1], f
 }
 return null;
 }
-function* candidates([near, far], offset) {
+function* candidates([near, far], offset, joined) {
 const side = Math.sign(near.u);
 const s = Math.abs(near.u);
 const e = Math.abs(far.u);
@@ -25966,14 +25966,15 @@ if (height < 2 * GRID) continue;
 const lead = inward ? [[side * w, near.v]] : [[near.u, start]];
 const path = [[near.u, near.v], ...lead, [side * w, start], [-side * w, end], [-side * e, end], [far.u, far.v]];
 const square = Math.max(height, 2 * w) / Math.min(height, 2 * w);
+const past = inward && !joined ? j - 1 : 0;
 const spike = inward && i && Math.sign(end - start) !== from ? 1 : 0;
 const sharp = !inward && w === s && Math.sign(end - start) !== near.dv ? 1 : 0;
-yield { path, end, rank: [spike, Math.max(FLAT, square), -Math.min(height, FULL_SIZE) - Math.min(2 * w, FULL_SIZE), sharp, square, i, j] };
+yield { path, end, rank: [spike, Math.max(FLAT, square), past, -Math.min(height, FULL_SIZE) - Math.min(2 * w, FULL_SIZE), sharp, square, i, j] };
 if (height <= FLAT * 2 * w) continue;
 const middle = snap((start + end) / 2 - offset) + offset;
 const half = Math.sign(end - start) * w;
 const long = [[near.u, near.v], ...lead, [side * w, start], [side * w, middle - half], [-side * w, middle + half], [-side * w, end], [-side * e, end], [far.u, far.v]];
-yield { path: long, end, rank: [spike, FLAT, -2 * Math.min(2 * w, FULL_SIZE), sharp, FLAT, i, j] };
+yield { path: long, end, rank: [spike, FLAT, past, -2 * Math.min(2 * w, FULL_SIZE), sharp, FLAT, i, j] };
 }
 }
 }
@@ -25984,17 +25985,17 @@ const at = frame.world(far.u, far.v);
 const [along, across] = frame.world(1, 0).x === frame.world(0, 0).x ? ['y', 'x'] : ['x', 'y'];
 const cells = (v) => ((v - far.v) * far.dv) / GRID;
 const [facing] = pins.filter((pin) => pin.at[along] === at[along] && cells(pin.at[across]) > 0).sort((p, q) => cells(p.at[across]) - cells(q.at[across]));
-if (!facing || env.pins.get(`${facing.at.x},${facing.at.y}`)?.[across] !== -far.dv) return () => 0;
+if (!facing || env.pins.get(`${facing.at.x},${facing.at.y}`)?.[across] !== -far.dv) return { joined: false, over: () => 0 };
 const gap = cells(facing.at[across]);
 const joined = !!facing.net && facing.net === nets[0][1];
 const rows = new Set(!facing.net ? [] : wires.filter(({ net, ends: [p, q] }) => net === facing.net && p[across] === q[across] && [p, q].some((end) => end[along] === at[along]))
 .map(({ ends }) => cells(ends[0][across])).filter((row) => row > 0 && row < gap));
 if (rows.size === 1) {
 const same = gap - [...rows][0];
-if (joined || same < gap / 2) return (end) => Math.abs(cells(end) - same);
+if (joined || same < gap / 2) return { joined, over: (end) => Math.abs(cells(end) - same) };
 }
 const half = joined ? gap / 2 : Math.ceil(gap / 2) - 1;
-return (end) => Math.max(0, cells(end) - half);
+return { joined, over: (end) => Math.max(0, cells(end) - half) };
 }
 function drawMirroredCross(circuit, refs) {
 const env = circuit._netEnv();
@@ -26037,12 +26038,12 @@ return { drawn, wire, crossings, names, passed };
 const room = facingRoom(frame, nets, wires, pins, env);
 let best = null;
 const flip = (path) => path.map(([u, v]) => [-u, v]);
-for (const { path, end, rank } of candidates(frame.pairs[0], frame.offset)) {
+for (const { path, end, rank } of candidates(frame.pairs[0], frame.offset, room.joined)) {
 const legs = [path, flip(path)].map((one, i) => examine(one, nets[i], frame.pairs[i].map(({ ref }) => `${ref.comp}.${ref.term}`)));
 if (legs.some((leg) => !leg)) continue;
 const meets = segments(legs[0].drawn).flatMap((p) => segments(legs[1].drawn).filter((q) => segmentsIntersect(...p, ...q)));
 if (meets.length !== 1) continue;
-const order = [legs[0].crossings + legs[1].crossings, legs[0].names + legs[1].names, legs[0].passed + legs[1].passed, room(end), ...rank];
+const order = [legs[0].crossings + legs[1].crossings, legs[0].names + legs[1].names, legs[0].passed + legs[1].passed, room.over(end), ...rank];
 const first = best && order.findIndex((value, i) => value !== best.order[i]);
 if (!best || (first >= 0 && order[first] < best.order[first])) best = { order, legs };
 }
