@@ -6,7 +6,7 @@ import { segThroughInterior, smartRoute } from '../src/core/router.js';
 import { svgString } from '../src/core/render.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
 import { moveWireRun } from '../src/core/wireedit.js';
-import { pointOnPath } from '../src/core/wiring.js';
+import { hasLoop, pointOnPath, unitEdges } from '../src/core/wiring.js';
 
 test('parseTermRef parses REFDES.TERM and rejects malformed', () => {
   assert.deepEqual(parseTermRef('R1.a'), { comp: 'R1', term: 'a' });
@@ -820,9 +820,9 @@ test('merging nets preserves committed paths and adds one safe bridge', () => {
   const committed = [a.branches[0].map((p) => ({ ...p })), b.branches[0].map((p) => ({ ...p }))];
   const merged = c.connect(`${r1.refdes}.a`, `${r3.refdes}.b`);
   const paths = merged.paths();
-  const samePath = (aPath, bPath) => JSON.stringify(aPath) === JSON.stringify(bPath);
-  assert.ok(paths.some((path) => samePath(path, committed[0])));
-  assert.ok(paths.some((path) => samePath(path, committed[1])));
+  // The bridge can split a committed path where it joins it, but moves none of it.
+  const drawn = unitEdges(paths);
+  for (const edge of unitEdges(committed)) assert.ok(drawn.has(edge), `${edge} stays`);
   for (const t of merged.terminals) {
     const p = c.getComponent(t.comp).terminalWorld(t.term);
     assert.ok(paths.some((path) => path.some((q) => q.x === p.x && q.y === p.y)), `${t.comp}.${t.term} is drawable`);
@@ -1150,9 +1150,9 @@ test('failed branch routing rolls back connect and wireTo membership', () => {
   const net = c.connect('R1.b', 'R2.a');
   const before = net.terminals.map((t) => `${t.comp}.${t.term}`);
   const route = net.paths();
-  const baseEnv = c._routingEnv();
-  const originalRoutingEnv = c._routingEnv;
-  c._routingEnv = () => ({
+  const baseEnv = c._netEnv();
+  const originalRoutingEnv = c._netEnv;
+  c._netEnv = () => ({
     ...baseEnv,
     rects: [{ x: -10000, y: -10000, w: 20000, h: 20000 }],
   });
@@ -1167,7 +1167,7 @@ test('failed branch routing rolls back connect and wireTo membership', () => {
     assert.deepEqual(net.paths(), route);
     assert.equal(c.netOfTerminal('R3.a'), null);
   } finally {
-    c._routingEnv = originalRoutingEnv;
+    c._netEnv = originalRoutingEnv;
   }
 });
 
@@ -1230,8 +1230,8 @@ test('failed automatic routing does not commit a body-drilling straight fallback
 
   // Make the router report this channel as completely enclosed while keeping
   // the real blocker in the model. The old [from,to] fallback would drill R2.
-  const baseEnv = c._routingEnv();
-  c._routingEnv = () => ({
+  const baseEnv = c._netEnv();
+  c._netEnv = () => ({
     ...baseEnv,
     rects: [...baseEnv.rects, { x: 120, y: -2000, w: 240, h: 4000 }],
   });
@@ -3789,4 +3789,40 @@ test('the port that stays on a net after a disconnect names the net, and a reope
     assert.equal(c.netOfTerminal('VO1.p').name, 'V_{O1}', command);
     assert.deepEqual([...Circuit.fromJSON(JSON.parse(JSON.stringify(c.toJSON()))).components.keys()], [...c.components.keys()], command);
   }
+});
+
+test('connect starts the wire at the pin that it names, and the net gets no loop', () => {
+  // The second stage and the compensation of an OTA, on its high-impedance node.
+  const c = new Circuit();
+  for (const line of ['add nmos M2 --at 480 0 --mirrorX', 'add pmos M4 --at 480 -400', 'add pmos M6 --at 960 -400',
+    'add capacitor C1 --at 760 -120', 'add resistor R1 --at 640 -240 --rot 90', 'connect M2.d M4.d', 'connect M4.d M6.g', 'connect R1.a M2.d']) runCommand(c, line);
+  const net = c.netOfTerminal('M4.d');
+  assert.equal(hasLoop(net.paths()), false);
+
+  // The input is far away: the short wire goes from the named gate.
+  const far = new Circuit();
+  for (const line of ['add input IN --at -4000 0', 'add nmos M1 --at 0 0', 'add capacitor C1 --at -400 400 --rot 90', 'connect IN.p M1.g']) runCommand(far, line);
+  const before = far.netOfTerminal('M1.g').length();
+  runCommand(far, 'connect M1.g C1.a');
+  assert.ok(far.netOfTerminal('C1.a').length() - before < 1200, `${far.netOfTerminal('C1.a').length() - before}`);
+});
+
+test('a part that turns leaves no loop in its net', () => {
+  // The compensation capacitor of an OTA beside its output, with an input port below it.
+  const drawn = new Circuit();
+  for (const line of ['add pmos M6 --at 960 -400', 'add nmos M7 --at 960 320', 'add capacitor C1 --at 760 -120',
+    'add input VIN --at 840 0 --mirrorX', 'connect M6.d M7.d', 'connect C1.b M6.d']) runCommand(drawn, line);
+  const c = Circuit.fromJSON(JSON.parse(JSON.stringify(drawn.toJSON())));
+  assert.equal(hasLoop(c.netOfTerminal('C1.b').paths()), false);
+  runCommand(c, 'rotate C1');
+  assert.equal(hasLoop(c.netOfTerminal('C1.b').paths()), false);
+});
+
+test('a fraction that no browser measured is as wide as its wider part, not as its two parts in a row', () => {
+  const c = new Circuit();
+  for (const line of ['add nmos M1 --at 0 0', 'size M1 2u/400n beside']) runCommand(c, line);
+  const size = [...c.labels.values()].find((label) => label.text.includes('\\frac'));
+  // Chromium draws it 162 units wide.
+  const { w } = size.inkRect();
+  assert.ok(w > 162 && w < 240, `${w}`);
 });

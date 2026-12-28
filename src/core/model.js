@@ -19,7 +19,7 @@ import { crossNet, crossPins, netsOfPins } from './cross-coupling.js';
 import { collapseCollinear } from './wireedit.js';
 import { busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } from './bus.js';
 import { DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth } from './style.js';
-import { cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, sameEdges, unitEdges, validateWiring, wireSegments } from './wiring.js';
+import { cloneLiteralPath, clonePath, crossNetOverlaps, hasLoop, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, sameEdges, unitEdges, validateWiring, wireSegments, withoutLoop } from './wiring.js';
 import { arrowheadEnds, arrowheadOf, bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } from './line-style.js';
 import { SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } from './beats.js';
 import { TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines } from './transfer-function.js';
@@ -941,7 +941,7 @@ function mathTextForMetrics(value) {
   do {
     previous = source;
     source = source
-      .replace(/\\frac\{((?:[^{}]|\{[^{}]*\})*)\}\{((?:[^{}]|\{[^{}]*\})*)\}/g, '($1/$2)')
+      .replace(/\\frac\{((?:[^{}]|\{[^{}]*\})*)\}\{((?:[^{}]|\{[^{}]*\})*)\}/g, (_, over, under) => (over.length > under.length ? over : under))
       .replace(/\\sqrt\{((?:[^{}]|\{[^{}]*\})*)\}/g, '√($1)')
       // A bar is above its letters and takes no width.
       .replace(/\\(?:mathrm|text|operatorname|overline|bar)\{((?:[^{}]|\{[^{}]*\})*)\}/g, '$1');
@@ -5295,22 +5295,6 @@ export class Circuit {
     return env;
   }
 
-  /** Routing environment that also treats each existing wire as an obstacle
-   *  (collinear overlap is forbidden, crossing is allowed). Used when routing a
-   *  new branch so it never runs along an existing wire. */
-  _routingEnv(excludeNetId = null) {
-    const env = this._netEnv(excludeNetId);
-    const excluded = excludeNetId instanceof Set
-      ? excludeNetId
-      : excludeNetId == null ? new Set() : new Set([excludeNetId]);
-    const wires = [];
-    for (const n of this.nets.values()) {
-      if (excluded.has(n.id)) continue;
-      wires.push(...this._explicitBranches(n));
-    }
-    return { ...env, wires, foreign: foreignPoints(wires) };
-  }
-
   /** Re-route a net, preserving hand-drawn wire shapes. `moved` (optional) is a
    *  Map of refdes -> {dx,dy} for components that just moved. Transform-aware
    *  callers can also supply `terminals: Map<name, {before,after}>` for a
@@ -5323,7 +5307,6 @@ export class Circuit {
    *  be installed; failed component edits are rolled back by the model. */
   rerouteNet(net, moved = null) {
     this.invalidateRoutingCache();
-    const env = this._netEnv(net.id);
     const anchors = net.anchorWorlds();
     let previousPaths = net.paths();
     // A non-translation transform (rotate/mirror) relocates terminals in a way
@@ -5331,7 +5314,7 @@ export class Circuit {
     if (moved === 'refresh') {
       // A refresh can fail, but it never erases a route that was valid
       // merely because the new layout is unroutable.
-      return this._layoutNetFresh(net, env, previousPaths, moved, { resync: false }) || this._rerouteFailure(net, moved);
+      return this._layoutNetFresh(net, this._netEnv(net.id), previousPaths, moved, { resync: false }) || this._rerouteFailure(net, moved);
     }
     // A complete same-delta set move is a rigid translation, including
     // junction-ending branches whose second endpoint cannot be classified as
@@ -5370,14 +5353,14 @@ export class Circuit {
         const branches = net.branches?.map(translatePath) || null;
         const route = translatePath(net.route);
         const translatedPaths = [...(branches || []), ...(route ? [route] : [])];
-        const rigidEnv = {
-          ...env,
-          rects: [...this.components.values()]
-            .filter((component) => component.type !== 'solder' && !moved.has(component.refdes))
-            .map((component) => component.bboxWorld()),
-        };
-        if (translatedPaths.some((path) => !automaticMovePathSafe(path, rigidEnv))) {
-          return this._layoutStuck(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
+        const rects = [...this.components.values()]
+          .filter((component) => component.type !== 'solder' && !moved.has(component.refdes))
+          .map((component) => component.bboxWorld());
+        const safe = (env) => translatedPaths.every((path) => automaticMovePathSafe(path, env));
+        // Usually no body is near, and then the check does not need the routing
+        // data: a selection of many nets makes that data again for each net.
+        if (!safe({ rects }) && !safe({ ...this._netEnv(net.id), rects })) {
+          return this._layoutStuck(net, this._netEnv(net.id), previousPaths, moved) || this._rerouteFailure(net, moved);
         }
         net.branches = branches;
         net.route = route;
@@ -5388,6 +5371,7 @@ export class Circuit {
         return this._rerouted(net, previousPaths, moved);
       }
     }
+    const env = this._netEnv(net.id);
     // A pin can be on the middle of a branch. The branch ends there
     // first, because only the end of a branch can follow a move.
     const pinsBefore = moved instanceof Map && moved.size > 0
@@ -5477,6 +5461,8 @@ export class Circuit {
    *  its wire, and its part of the component edit done. */
   _rerouted(net, previousPaths, moved) {
     this._reanchorWireArrowheads(net, previousPaths, net.paths(), null, moved);
+    // The new legs of two branches can go different ways to one place.
+    if (moved instanceof Map && hasLoop(net.branches) && !hasLoop(previousPaths)) this._reduceNet(net);
     this._repairNetLabels(net);
     this._completeComponentEdit(net.id);
     return true;
@@ -5648,6 +5634,8 @@ export class Circuit {
     const covers = (net) => crossNetOverlaps([net, ...[...this.nets.values()].filter((other) => other !== net)]
       .map((one) => ({ id: one.id, paths: this._explicitBranches(one) })))
       .filter(({ key, otherKey }) => [key, otherKey].some((name) => name.startsWith(`${net.id}:`))).length;
+    // Usually no wire is on a different net's wire: one look at the drawing shows it.
+    if (!crossNetOverlaps([...this.nets.values()].map((net) => ({ id: net.id, paths: this._explicitBranches(net) }))).length) return;
     for (const id of ids) {
       const net = this.nets.get(id);
       if (!net || net.allowDiagonal || !covers(net)) continue;
@@ -6491,11 +6479,12 @@ export class Circuit {
         okRefs.some((r) => !involved.has(`${r.comp}.${r.term}`)))) {
       net = involvedNets[0] || null;
       try {
-        const source = () => net.terminals[0];
+        // The wires go between the pins of the call, not from an other pin of a net.
+        const pinOn = (candidate) => okRefs.find((r) => involved.get(`${r.comp}.${r.term}`) === candidate);
+        const sourceRef = pinOn(net);
         const routeOptions = () => ({ allowDiagonal: net.allowDiagonal });
         for (const other of involvedNets.slice(1)) {
-          const target = other.terminals[0];
-          const sourceRef = source();
+          const target = pinOn(other);
           this.wireTo(`${sourceRef.comp}.${sourceRef.term}`, this.getComponent(target.comp).terminalWorld(target.term), [], routeOptions());
         }
         for (const r of okRefs) {
@@ -6506,7 +6495,6 @@ export class Circuit {
             net.terminals.push({ ...r });
             continue;
           }
-          const sourceRef = source();
           const connected = this.wireTo(`${sourceRef.comp}.${sourceRef.term}`, this.getComponent(r.comp).terminalWorld(r.term), [], routeOptions());
           if (!connected.terminals.some((entry) => entry.comp === r.comp && entry.term === r.term)) {
             connected.terminals.push({ ...r });
@@ -7063,9 +7051,10 @@ export class Circuit {
    * is not a mirrored pair.
    */
   _inferCrossCoupling(touched = null) {
-    const nets = [...this.nets.values()];
+    // Only a plain wire between two parts can be half of an X.
+    const nets = [...this.nets.values()].filter((net) => !net.allowDiagonal && !net.junctions.length &&
+      net.terminals.length === 2 && net.terminals[0].comp !== net.terminals[1].comp);
     const candidates = [];
-    const samePoint = (a, b) => a && b && a.x === b.x && a.y === b.y;
     const reflectedTransforms = (left, right) => {
       if (left.type !== right.type) return null;
       const la = left.bboxWorld();
@@ -7113,13 +7102,8 @@ export class Circuit {
       return axes;
     };
     const candidateFor = (a, b) => {
-      if (a.allowDiagonal || b.allowDiagonal) return null;
-      if (a.terminals.length !== 2 || b.terminals.length !== 2) return null;
-      if (a.junctions.length || b.junctions.length) return null;
       const refsA = a.terminals.map((t) => t.comp);
-      const refsB = b.terminals.map((t) => t.comp);
-      if (new Set(refsA).size !== 2 || new Set(refsB).size !== 2 ||
-          refsA.some((ref) => !refsB.includes(ref))) return null;
+      if (refsA.some((ref) => !b.terminals.some((t) => t.comp === ref))) return null;
       const left = this.components.get(refsA[0]);
       const right = this.components.get(refsA[1]);
       if (!left || !right) return null;
@@ -7295,7 +7279,7 @@ export class Circuit {
     const mergingExisting = srcNet && targetNet && srcNet !== targetNet;
     let env = mergingExisting
       ? this._netEnv(new Set([srcNet.id, targetNet.id]))
-      : this._routingEnv(srcNet?.id || null);
+      : this._netEnv(srcNet?.id || null);
     let routed = allowDiagonal ? null : waypoints.length ? null : centredRoute(srcPos, P, env);
     if (!routed && targetNet && !mergingExisting && !waypoints.length && !allowDiagonal) {
       // Prefer a branch that clears each committed wire. If no safe corridor
@@ -7361,6 +7345,11 @@ export class Circuit {
     const relay = options?.freshJoin === true && atPin && joined.length > 0 && !allowDiagonal && terminalCount >= 3 && terminalCount <= 5 &&
       this._legRouterMade(srcPos, P, waypoints, joined) && joined.every((n) => this._routerMade(n));
 
+    // The router does not see the wires of these nets: its route can leave one and come back to it.
+    if (!allowDiagonal && !waypoints.length && srcNet !== targetNet) {
+      newPath = withoutLoop(newPath, srcNet ? this._explicitBranches(srcNet) : [], targetNet ? this._explicitBranches(targetNet) : []);
+    }
+
     const topology = this._snapshotNetTopology();
     let net;
     if (srcNet && targetNet && srcNet !== targetNet) {
@@ -7395,7 +7384,7 @@ export class Circuit {
 
     // Split any branch whose interior contains the meet point, preserving
     // segment styles and keeping arrowheads on the original endpoints.
-    const branches = this._splitBranchesPreservingStyles(net, this._explicitBranches(net), [P]);
+    const branches = this._splitBranchesPreservingStyles(net, this._explicitBranches(net), [P, newPath[0], newPath.at(-1)]);
     // Route the new branch from the terminal to the meet point.
     if (newPath) branches.push(clonePath(newPath, net.allowDiagonal));
 
@@ -7500,10 +7489,10 @@ export class Circuit {
     // valid route.  A straight fallback here can cross a component body.
     const waypoints = points.map((p) => ({ x: snap(p.x), y: snap(p.y) }));
     const newPath = allowDiagonal
-      ? diagonalDraftPath(this, [P0, ...waypoints, P], this._routingEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))))
+      ? diagonalDraftPath(this, [P0, ...waypoints, P], this._netEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))))
       : waypoints.length
       ? clonePath([P0, ...waypoints, P])
-      : smartRoute(P0, P, this._routingEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))));
+      : smartRoute(P0, P, this._netEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))));
     if (!newPath) throw new Error('there is no clear route for the wire. Move a part to make room.');
 
     const net = originNet || targetNet || this._createNet();

@@ -339,6 +339,9 @@ function passesAlongside(a, b, rects = []) {
   return false;
 }
 
+/** The side, in cells, of the tiles that buildGridGraph gives its obstacles. */
+const TILE = 6;
+
 /** Build the coarse-grid graph over cell rows y0..y1 × cols x0..x1 (inclusive).
  *  Terminals are grid points; the graph's vertices are each grid cell in the
  *  rectangle, edges are the legal one-cell steps. */
@@ -350,8 +353,17 @@ function buildGridGraph(x0, y0, x1, y1, terminals, env, canceled = () => false) 
   const px = (v) => ({ x: (v % W + x0) * GRID, y: (Math.floor(v / W) + y0) * GRID });
   const adj = new Array(V);
   for (let i = 0; i < V; i++) adj[i] = [];
+  // Each edge reads only the bodies and the wire segments near its tile.
+  const segments = { ...env, wires: (env.wires || []).flatMap((wire) => wire.slice(1).map((p, i) => [wire[i], p])) };
+  const tiles = new Map();
+  const tileEnv = (cx, cy) => {
+    const [tx, ty] = [Math.floor((cx - x0) / TILE), Math.floor((cy - y0) / TILE)];
+    const key = ty * W + tx;
+    if (!tiles.has(key)) tiles.set(key, envNear(segments, { x: (x0 + tx * TILE) * GRID, y: (y0 + ty * TILE) * GRID, w: TILE * GRID, h: TILE * GRID }));
+    return tiles.get(key);
+  };
   const tryEdge = (ax, ay, bx, by) => {
-    const w = edgeWeight({ x: ax * GRID, y: ay * GRID }, { x: bx * GRID, y: by * GRID }, env);
+    const w = edgeWeight({ x: ax * GRID, y: ay * GRID }, { x: bx * GRID, y: by * GRID }, tileEnv(ax, ay));
     if (w === null) return;
     const ia = id(ax, ay);
     const ib = id(bx, by);
@@ -866,6 +878,7 @@ const AROUND_ROOM = 12;
  * Null for no safe way.
  */
 export function wireAround(from, to, env) {
+  env = envNear(env, rectFromPoints([from, to]), Math.max(AROUND_ROOM, AROUND_PIN) * GRID);
   let best = null;
   let bestScore = null;
   const axes = [['x', 'y'], ['y', 'x']];
@@ -1266,10 +1279,10 @@ const MAX_EXACT_WORK = 120e6;
 // latter alone can admit a low-work, high-memory DP at the graph limit.
 const MAX_EXACT_STATE_CELLS = 2_000_000;
 
-/** `env` with only the bodies, labels, and wires that can have an effect in
- *  `box`: edgeWeight reads nothing more than two cells from its edge. */
-function envNear(env, box) {
-  const reach = 2 * STEP;
+/** `env` with only the bodies, labels, and wires that can have an effect up to
+ *  `margin` around `box`: nothing reads more than two cells from a wire. */
+function envNear(env, box, margin = 0) {
+  const reach = margin + 2 * STEP;
   const near = (r) => r.x <= box.x + box.w + reach && r.x + r.w >= box.x - reach &&
     r.y <= box.y + box.h + reach && r.y + r.h >= box.y - reach;
   return {
@@ -1869,9 +1882,10 @@ export function smartRoute(from, to, env = { rects: [], pins: new Map(), wires: 
       for (const c of routeCandidates(f2 || f, t2 || t)) cands.push(wrap(c, f2, t2));
     }
   }
-  const viable = cands.filter((candidate) => hardSafe(candidate, env));
-  if (!viable.length) return null;
-  const pool = viable;
+  // No candidate goes farther out than its channels and its pin escapes.
+  env = envNear(env, rectFromPoints([f, t]), (CHANNELS_OUTSIDE + 2) * STEP);
+  const pool = cands.filter((candidate) => hardSafe(candidate, env));
+  if (!pool.length) return null;
   let best = pool[0];
   let bestScore = scoreCandidate(best, env);
   for (let i = 1; i < pool.length; i++) {

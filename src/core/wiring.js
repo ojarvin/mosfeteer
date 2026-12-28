@@ -90,7 +90,6 @@ function between(n, a, b) {
   return n >= Math.min(a, b) && n <= Math.max(a, b);
 }
 
-/** True if grid point `p` lies on any segment of `path` (interior or vertex). */
 /** The grid steps of segment `a`-`b`, each `[p, q]` one cell long; a
  *  diagonal segment is one step. */
 export function gridSteps(a, b) {
@@ -104,6 +103,7 @@ export function gridSteps(a, b) {
   });
 }
 
+/** True if grid point `p` lies on any segment of `path` (interior or vertex). */
 export function pointOnPath(p, path = []) {
   const P = { x: snap(p.x), y: snap(p.y) };
   for (let i = 1; i < path.length; i++) {
@@ -113,6 +113,20 @@ export function pointOnPath(p, path = []) {
     if (cross === 0 && between(P.x, a.x, b.x) && between(P.y, a.y, b.y)) return true;
   }
   return false;
+}
+
+/** The new wire `path` from the wires `from` to the wires `to` of its net,
+ *  without a loop: a path that leaves `from` and comes back to it starts at the
+ *  last point there, and one that leaves `to` again ends at the first point. */
+export function withoutLoop(path, from = [], to = []) {
+  if (path.length < 2) return path;
+  const on = (paths) => (p) => paths.some((wire) => pointOnPath(p, wire));
+  const points = [path[0], ...path.slice(1).flatMap((p, i) => gridSteps(path[i], p).map(([, q]) => q))];
+  const first = to.length ? points.findIndex(on(to)) : -1;
+  const end = first > 0 && !points.slice(first).every(on(to)) ? first : points.length - 1;
+  const last = from.length ? points.slice(0, end).findLastIndex(on(from)) : -1;
+  const start = last > 0 && !points.slice(0, last).every(on(from)) ? last : 0;
+  return start || end < points.length - 1 ? normalizePath(points.slice(start, end + 1), true) : path;
 }
 
 /** Split a normalized orthogonal polyline at grid point `p`, which must lie in
@@ -619,13 +633,26 @@ export function unitEdges(paths) {
       const a = path[i - 1];
       const b = path[i];
       if (a.x !== b.x && a.y !== b.y) return null;
-      const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
-      for (let k = 0; k < n; k++) {
-        const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
-        const q = { x: a.x + ((b.x - a.x) * (k + 1)) / n, y: a.y + ((b.y - a.y) * (k + 1)) / n };
+      for (const [p, q] of gridSteps(a, b)) {
         out.add(p.x < q.x || (p.x === q.x && p.y < q.y) ? `${p.x},${p.y}|${q.x},${q.y}` : `${q.x},${q.y}|${p.x},${p.y}`);
       }
     }
   }
   return out;
+}
+
+/** Whether the drawn wire of `paths` has a loop: a step whose two ends the
+ *  other steps connect. Paths with a diagonal have no steps to look at. */
+export function hasLoop(paths) {
+  const piece = new Map();
+  const find = (point) => {
+    while (piece.has(point)) point = piece.get(point);
+    return point;
+  };
+  for (const edge of unitEdges(paths) ?? []) {
+    const [a, b] = edge.split('|').map(find);
+    if (a === b) return true;
+    piece.set(a, b);
+  }
+  return false;
 }
