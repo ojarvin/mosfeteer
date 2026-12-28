@@ -1,4 +1,4 @@
-import { MOS_TYPES, asList, firstDefined } from './shared.js';
+import { MOS_TYPES, asList } from './shared.js';
 import { labelMarkupTex } from '../tex-markup.js';
 import { analyzedCircuit, canonicalNetName } from '../model.js';
 import { feedbackParts, outputParts, resolveLoopBreak, returnRatio } from './loop-gain.js';
@@ -6,6 +6,7 @@ import { poleTimeConstants } from './time-constants.js';
 import { applyApproximations } from './approximation.js';
 import { cancelCommonPolynomialFactor } from './polynomial-gcd.js';
 import { createRationalOps } from './algebra-ops.js';
+import { numberOps } from './mna.js';
 import { symbolProvenance } from './provenance.js';
 import { evaluateExpression, sketchParameters, sketchValues } from './bode.js';
 import { numericQuantities } from './numeric-response.js';
@@ -40,19 +41,6 @@ import {
 /** Report keys of the transfer functions derived beside `transfer` (A_v). */
 const DERIVED_TRANSFERS = Object.freeze({ Zm: 'transimpedance', Gm: 'transconductance', Ai: 'currentGain' });
 
-const DEFAULTS = Object.freeze({
-  ignoreBodyEffect: true,
-  gmroLarge: true,
-  ignoreChannelLengthModulation: false,
-  dominantPoleApproximation: true,
-});
-
-function lookup(values, key) {
-  if (!values || key == null) return undefined;
-  if (typeof values.get === 'function') return values.get(key);
-  return Object.hasOwn(values, key) ? values[key] : undefined;
-}
-
 function decimalValue(value) {
   if (typeof value === 'bigint') return integer(value);
   if (typeof value === 'number' && Number.isSafeInteger(value)) return integer(value);
@@ -70,113 +58,38 @@ function decimalValue(value) {
   return rational(numerator, 10n ** BigInt(scale));
 }
 
-function mapObject(values) {
-  if (!values) return {};
-  if (values instanceof Map) return Object.fromEntries(values);
-  return { ...values };
-}
-
-function modelRegions(options) {
-  if (options.deviceRegions !== undefined) return options.deviceRegions;
-  const source = options.devices;
-  if (!source || typeof source === 'string') return source;
-  const entries = (source instanceof Map ? [...source.entries()] : Object.entries(source))
-    .filter(([, value]) => typeof value === 'string'
-      || (value && typeof value === 'object' && (value.model !== undefined || value.region !== undefined)));
-  return entries.length ? Object.fromEntries(entries) : undefined;
-}
-
 function symbolicValue(value, primitive, options, ops) {
   if (value?.kind) return value;
-  const supplied = lookup(options.values || options.parameters || options.params, primitive?.parameter || value);
+  const supplied = options.values?.[value];
   const resolved = supplied === undefined ? value : supplied;
   if (resolved === undefined || resolved === null || resolved === '') return ops.zero;
-  if (typeof resolved === 'string') {
-    const exact = decimalValue(resolved);
-    return exact || ops.symbol(resolved);
-  }
-  const exact = decimalValue(resolved);
-  if (exact) return exact;
-  return ops.symbol(String(resolved));
+  return decimalValue(resolved) || ops.symbol(String(resolved));
 }
 
-function normalizeOptions(options, circuit, symbolic, ops) {
-  const assumptions = options.assumptions && typeof options.assumptions === 'object'
-    ? options.assumptions
-    : {};
-  const body = firstDefined(
-    options.ignoreBodyEffect,
-    options.neglectBodyEffect,
-    options.gmb0,
-    assumptions.ignoreBodyEffect,
-    assumptions.neglectBodyEffect,
-    assumptions.gmb0,
-    DEFAULTS.ignoreBodyEffect,
-  );
-  const intrinsic = firstDefined(
-    options.gmroLarge,
-    options.highIntrinsicGain,
-    assumptions.gmroLarge,
-    assumptions.highIntrinsicGain,
-    DEFAULTS.gmroLarge,
-  );
-  const output = firstDefined(
-    options.ignoreChannelLengthModulation,
-    options.neglectChannelLengthModulation,
-    options.roInfinity,
-    assumptions.ignoreChannelLengthModulation,
-    assumptions.neglectChannelLengthModulation,
-    assumptions.roInfinity,
-    DEFAULTS.ignoreChannelLengthModulation,
-  );
-  const dominantPole = firstDefined(
-    options.dominantPoleApproximation,
-    options.dominantPole,
-    assumptions.dominantPoleApproximation,
-    assumptions.dominantPole,
-    DEFAULTS.dominantPoleApproximation,
-  );
-
-  const devices = mapObject(options.devices);
-  for (const component of circuit.components.values()) {
-    if (!MOS_TYPES.has(component.type)) continue;
-    const suffix = String(component.refdes).replace(/^M(?=[A-Za-z0-9_])/, '').replace(/[^A-Za-z0-9]/g, '_');
-    // Per-device overrides can use the canonical request names
-    // (neglectBodyEffect, highIntrinsicGain, neglectChannelLengthModulation);
-    // resolve them here so the engine's own flags never shadow them.
-    const override = devices[component.refdes] || {};
-    devices[component.refdes] = {
-      id: component.refdes,
-      gm: `gm${suffix}`,
-      gmb: `gmb${suffix}`,
-      ro: `ro${suffix}`,
-      highIntrinsicGain: Boolean(firstDefined(override.highIntrinsicGain, override.gmroLarge, intrinsic)),
-      gmb0: Boolean(firstDefined(override.gmb0, override.ignoreBodyEffect, override.neglectBodyEffect, body)),
-      roInfinity: Boolean(firstDefined(override.roInfinity, override.ignoreChannelLengthModulation, override.neglectChannelLengthModulation, output)),
-      // A large gm*ro product does not license gm*RS >> 1 or an active
-      // branch's impedance >> RD. Preserve those independent dependencies.
-      intrinsicProduct: true,
-      ...(devices[component.refdes] || {}),
+/** The request with each assumption stated (`options.js` names them), and
+ *  `devices`: each transistor's symbols, and its own assumptions. */
+function normalizeOptions(options, circuit, ops) {
+  const {
+    neglectBodyEffect = true, highIntrinsicGain = true, neglectChannelLengthModulation = false, dominantPole = true,
+  } = options;
+  const assumptions = { neglectBodyEffect, highIntrinsicGain, neglectChannelLengthModulation };
+  const devices = {};
+  for (const { type, refdes } of circuit.components.values()) {
+    if (!MOS_TYPES.has(type)) continue;
+    const suffix = String(refdes).replace(/^M(?=[A-Za-z0-9_])/, '').replace(/[^A-Za-z0-9]/g, '_');
+    devices[refdes] = {
+      id: refdes, gm: `gm${suffix}`, gmb: `gmb${suffix}`, ro: `ro${suffix}`, ...assumptions, ...options.devices?.[refdes],
     };
   }
   return {
-    ...options,
-    ...(!Object.hasOwn(options, 'ignoreBodyEffect') ? { ignoreBodyEffect: Boolean(body) } : {}),
-    ...(!Object.hasOwn(options, 'gmroLarge') ? { gmroLarge: Boolean(intrinsic) } : {}),
-    ...(!Object.hasOwn(options, 'ignoreChannelLengthModulation') ? { ignoreChannelLengthModulation: Boolean(output) } : {}),
-    ...(!Object.hasOwn(options, 'dominantPoleApproximation') ? { dominantPoleApproximation: Boolean(dominantPole) } : {}),
-    assumptions: { ...assumptions, gmb0: Boolean(body), gmroLarge: Boolean(intrinsic), dominantPole: Boolean(dominantPole) },
-    devices,
-    ...(symbolic ? { valueOf: (value, primitive) => symbolicValue(value, primitive, options, ops) } : {}),
+    ...options, ...assumptions, dominantPole, devices,
+    valueOf: (value, primitive) => symbolicValue(value, primitive, options, ops),
   };
 }
 
-function makeEngineOps(options) {
-  const base = options.ops || createRationalOps({
-      variable: options.variable || 's',
-      maxOperations: options.maxOperations,
-    });
-  const ops = {
+function makeEngineOps({ maxOperations }) {
+  const base = createRationalOps({ maxOperations });
+  return {
     ...base,
     div: (left, right) => {
       try {
@@ -187,15 +100,10 @@ function makeEngineOps(options) {
       }
     },
   };
-  return { ops, symbolic: !options.ops };
 }
 
 function responseOptions(options) {
-  return {
-    variable: options.variable || 's',
-    maxOperations: options.maxOperations,
-    ...(options.budget ? { budget: options.budget } : {}),
-  };
+  return { maxOperations: options.maxOperations, budget: options.budget };
 }
 
 function renderRoot(root, kind, index, options) {
@@ -209,9 +117,9 @@ function combineParallel(values, ops) {
   ), null);
 }
 
-function dcLimitOf(value, variable) {
+function dcLimitOf(value) {
   try {
-    const limit = substituteRational(value, new Map([[variable, integer(0)]]), { variable });
+    const limit = substituteRational(value, new Map([['s', integer(0)]]));
     return limit.kind === 'infinity' ? null : limit;
   } catch {
     return null;
@@ -231,10 +139,9 @@ function dcLimitOf(value, variable) {
  * an infinite impedance in parallel with the rest.
  */
 function buildParallelEquivalenceProofs(networkReductionProofs, approximationOptions, ops) {
-  const variable = ops.variable || 's';
   return (networkReductionProofs || []).flatMap(({ impedance, operands }) => {
     const proofs = [provenParallel(impedance, ...operands)];
-    const dcOperands = operands.map((operand) => dcLimitOf(operand, variable)).filter(Boolean);
+    const dcOperands = operands.map((operand) => dcLimitOf(operand)).filter(Boolean);
     if (dcOperands.length >= 2) {
       const dcCombined = combineParallel(dcOperands, ops);
       if (dcCombined) proofs.push(provenParallel(dcCombined, ...dcOperands));
@@ -243,7 +150,7 @@ function buildParallelEquivalenceProofs(networkReductionProofs, approximationOpt
       const reducedOperands = operands.map((operand) => applyApproximations(operand, approximationOptions).selected);
       const combined = combineParallel(reducedOperands, ops);
       if (combined) proofs.push(provenParallel(combined, ...reducedOperands));
-      const reducedDcOperands = reducedOperands.map((operand) => dcLimitOf(operand, variable)).filter(Boolean);
+      const reducedDcOperands = reducedOperands.map((operand) => dcLimitOf(operand)).filter(Boolean);
       if (reducedDcOperands.length >= 2) {
         const reducedDcCombined = combineParallel(reducedDcOperands, ops);
         if (reducedDcCombined) proofs.push(provenParallel(reducedDcCombined, ...reducedDcOperands));
@@ -256,7 +163,7 @@ function buildParallelEquivalenceProofs(networkReductionProofs, approximationOpt
 }
 
 function buildTopologyProofs(topology, queries, approximations, approximationOptions) {
-  const ops = createRationalOps({ variable: approximationOptions.variable || 's', maxOperations: 12000 });
+  const ops = createRationalOps({ maxOperations: 12000 });
   const proofs = [];
   const identities = [
     ...['inputImpedance', 'outputImpedance'].flatMap((key) => queries[key].equivalence ? [queries[key].equivalence] : []),
@@ -275,10 +182,10 @@ function buildTopologyProofs(topology, queries, approximations, approximationOpt
     const combined = product ? multiply(operands) : combineParallel(operands, ops);
     if (!ops.isZero(compactRational(ops.sub(combined, equivalent), ops)) || ops.budget.exceeded) return;
     // A proof compares its DC value by subtraction: no costly cancellation first.
-    const response = canonicalResponseValue(equivalent, { variable: ops.variable, cancelDc: false });
+    const response = canonicalResponseValue(equivalent, { cancelDc: false });
     const prove = product ? provenProduct : provenParallel;
     proofs.push(prove(response.expression, ...operands));
-    const dcOperands = operands.map((value) => dcLimitOf(value, ops.variable));
+    const dcOperands = operands.map((value) => dcLimitOf(value));
     // An infinite branch drops out of a parallel DC limit. In a product,
     // zero times infinity needs a limit of the complete expression instead.
     const finite = product ? dcOperands : dcOperands.filter(Boolean);
@@ -290,7 +197,7 @@ function buildTopologyProofs(topology, queries, approximations, approximationOpt
   try {
     for (const identity of identities) {
       addProof(identity, identity.equivalent, identity.operands);
-      const localOptions = { ...approximationOptions, budget: ops.budget, rational: { budget: ops.budget } };
+      const localOptions = { ...approximationOptions, budget: ops.budget };
       const selected = applyApproximations(identity.equivalent, localOptions).selected;
       const operands = identity.operands.map((value) => applyApproximations(value, localOptions).selected);
       addProof(identity, selected, operands);
@@ -311,38 +218,42 @@ function buildTopologyProofs(topology, queries, approximations, approximationOpt
 }
 
 function buildMillerEquivalenceProofs(pipeline, topology, approximations, approximationOptions) {
-  const ops = createRationalOps({ variable: approximationOptions.variable || 's', maxOperations: 12000 });
-  const options = { ...approximationOptions, budget: ops.budget, rational: { budget: ops.budget } };
+  const ops = createRationalOps({ maxOperations: 12000 });
+  const options = { ...approximationOptions, budget: ops.budget };
   const proofs = [];
-  const addProof = (proof, combined) => {
+  const combine = {
+    'parallel-resistance': (...branches) => combineParallel(branches, ops), product: ops.mul, quotient: ops.div, sum: ops.add,
+  };
+  const addProof = (proof) => {
+    const combined = combine[proof.kind](...proof.operands);
     if (!ops.isZero(compactRational(ops.sub(proof.equivalent, combined), ops))) return;
     proofs.push(proof);
-    const response = canonicalResponseValue(compactRational(proof.equivalent, ops), { variable: ops.variable });
+    const response = canonicalResponseValue(compactRational(proof.equivalent, ops), {});
     proofs.push({ ...proof, equivalent: response.expression });
-    const operands = proof.operands.map((value) => dcLimitOf(value, ops.variable));
+    const operands = proof.operands.map((value) => dcLimitOf(value));
     if (response.dc.value && operands.every(Boolean)) proofs.push({ ...proof, equivalent: response.dc.value, operands });
   };
   try {
     for (const stage of [...(pipeline.millerSubstitutions || []), ...(pipeline.retainedFeedbackNetworks || [])]) {
       const { gain, outputImpedance: load, transadmittance: gm, loadOperands, feedbackImpedance: feedback } = stage;
-      if (loadOperands.length >= 2) addProof(provenParallel(load, ...loadOperands), combineParallel(loadOperands, ops));
-      addProof(provenProduct(gain, gm, load), ops.mul(gm, load));
+      if (loadOperands.length >= 2) addProof(provenParallel(load, ...loadOperands));
+      addProof(provenProduct(gain, gm, load));
       const positiveGain = ops.neg(gain);
-      addProof(provenProduct(positiveGain, ops.neg(gm), load), ops.mul(ops.neg(gm), load));
+      addProof(provenProduct(positiveGain, ops.neg(gm), load));
       const inverse = ops.div(ops.one, positiveGain);
-      addProof(provenQuotient(inverse, ops.one, positiveGain), ops.div(ops.one, positiveGain));
+      addProof(provenQuotient(inverse, ops.one, positiveGain));
       for (const term of [positiveGain, inverse]) {
         const factor = ops.add(ops.one, term);
-        addProof(provenSum(factor, ops.one, term), ops.add(ops.one, term));
+        addProof(provenSum(factor, ops.one, term));
         const admittance = ops.div(factor, feedback);
-        addProof(provenQuotient(admittance, factor, feedback), ops.div(factor, feedback));
+        addProof(provenQuotient(admittance, factor, feedback));
         const impedance = ops.div(feedback, factor);
-        addProof(provenQuotient(impedance, feedback, factor), ops.div(feedback, factor));
+        addProof(provenQuotient(impedance, feedback, factor));
         const selected = applyApproximations(impedance, options).selected;
         const selectedFeedback = applyApproximations(feedback, options).selected;
         const selectedFactor = applyApproximations(factor, options).selected;
         if (!ops.isZero(ops.sub(selectedFactor, ops.one))) {
-          addProof(provenQuotient(selected, selectedFeedback, selectedFactor), ops.div(selectedFeedback, selectedFactor));
+          addProof(provenQuotient(selected, selectedFeedback, selectedFactor));
         }
       }
       if (pipeline.retainedFeedbackNetworks?.includes(stage)
@@ -353,14 +264,14 @@ function buildMillerEquivalenceProofs(pipeline, topology, approximations, approx
         const numerator = ops.add(feedback, load);
         const denominator = ops.add(ops.one, positiveGain);
         const zin = pipeline.queries.inputImpedance.value;
-        addProof(provenSum(numerator, feedback, load), ops.add(feedback, load));
-        addProof(provenQuotient(zin, numerator, denominator), ops.div(numerator, denominator));
+        addProof(provenSum(numerator, feedback, load));
+        addProof(provenQuotient(zin, numerator, denominator));
         const selectedZin = approximations.Zin.selected;
         const selectedNumerator = applyApproximations(numerator, options).selected;
         const selectedDenominator = applyApproximations(denominator, options).selected;
-        addProof(provenQuotient(selectedZin, selectedNumerator, selectedDenominator), ops.div(selectedNumerator, selectedDenominator));
+        addProof(provenQuotient(selectedZin, selectedNumerator, selectedDenominator));
         const shortGm = topology.stages.length === 1 ? topology.stages[0].transadmittance : null;
-        if (shortGm) addProof(provenSum(shortGm, gm, ops.div(ops.one, feedback)), ops.add(gm, ops.div(ops.one, feedback)));
+        if (shortGm) addProof(provenSum(shortGm, gm, ops.div(ops.one, feedback)));
       }
     }
   } catch { /* retain the exact identities already checked within budget */ }
@@ -395,14 +306,13 @@ const EXACT_CANCELLATION_WORK = 8_000_000;
 /** Poles, zeros, and degrees from the response with common factors canceled. */
 function withCanceledRoots(response, value, options, approximationOptions) {
   const canceled = value?.kind === 'rational'
-    ? cancelCommonPolynomialFactor(value, { variable: options.variable || 's' })
+    ? cancelCommonPolynomialFactor(value)
     : value;
   const reduced = canceled === value ? response : analyzeResponse(canceled, options);
   return {
     ...response,
     numeratorDegree: reduced.numeratorDegree,
     denominatorDegree: reduced.denominatorDegree,
-    degrees: reduced.degrees,
     poles: reduced.poles.map((root) => approximatedRoot(root, approximationOptions)),
     zeros: reduced.zeros.map((root) => approximatedRoot(root, approximationOptions)),
   };
@@ -418,7 +328,7 @@ function withCanceledRoots(response, value, options, approximationOptions) {
 function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, mainOptions, mainApproximationOptions, rawOptions = {}) {
   let target = { kind: 'element', element: request.element };
   if (request.at !== undefined) {
-    const parasitics = pipelineOptions.parasitics === true || pipelineOptions.deviceCapacitances === true || pipelineOptions.includeParasitics === true;
+    const parasitics = pipelineOptions.parasitics === true;
     target = resolveLoopBreak(circuit, request.at, { parasitics });
     if (!target.ok) return { ok: false, at: String(request.at), error: target.error };
     // A rail is no part of a loop: naming it as a port can lift it off AC ground.
@@ -440,9 +350,9 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
     : brokenLoopReport(target, { ...opts, ...ports }, ops, options, approximation));
   // A budget of its own: a loop gain too large to solve must not take the
   // port quantities down with it.
-  const ops = createRationalOps({ variable: mainApproximationOptions.variable || 's', maxOperations: rawOptions.loopGainOperations || sideBudget(LOOP_GAIN_OPERATIONS, rawOptions) });
+  const ops = createRationalOps({ maxOperations: rawOptions.loopGainOperations || sideBudget(LOOP_GAIN_OPERATIONS, rawOptions) });
   const options = { ...mainOptions, budget: ops.budget };
-  const approximationOptions = { ...mainApproximationOptions, budget: ops.budget, rational: { ...(mainApproximationOptions.rational || {}), budget: ops.budget } };
+  const approximationOptions = { ...mainApproximationOptions, budget: ops.budget };
   let exact;
   try {
     // Its own algebra too: the model rebuilt with it, symbols and all.
@@ -466,7 +376,7 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
   // the sketch was left at -- so only s is left: T(s) with numeric
   // coefficients, its poles, and a sketch with its phase margin.
   try {
-    const numericOps = createRationalOps({ variable: mainApproximationOptions.variable || 's', maxOperations: sideBudget(LOOP_GAIN_OPERATIONS, rawOptions) });
+    const numericOps = createRationalOps({ maxOperations: sideBudget(LOOP_GAIN_OPERATIONS, rawOptions) });
     const symbolicOptions = { ...pipelineOptions, noise: null, ops: numericOps, s: numericOps.s(), valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, numericOps) };
     const model = buildExactAnalysisPipeline(solved, { ...symbolicOptions, ...ports, millerApproximation: false, solve: false });
     if (!model.ok) return exact;
@@ -480,7 +390,7 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
     const numericPipelineOptions = { ...symbolicOptions, valueOf: (value, primitive) => symbolicValue(value, primitive, { ...rawOptions, values }, numericOps) };
     // Only s is left: its coefficients read as decimals (present.js numericRationalTex).
     const numericOptions = { ...mainOptions, budget: numericOps.budget, numericDisplay: true };
-    const numericApproximation = { ...mainApproximationOptions, budget: numericOps.budget, rational: { ...(mainApproximationOptions.rational || {}), budget: numericOps.budget } };
+    const numericApproximation = { ...mainApproximationOptions, budget: numericOps.budget };
     const numeric = loopGainReport(numericPipelineOptions, numericOps, numericOptions, numericApproximation);
     // What it was solved at, so the Values sliders can set it again: the
     // symbols the model stamps (not those a simplification left out).
@@ -488,7 +398,7 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
     const stamped = new Set();
     for (const { value } of model.primitives) {
       if (typeof value === 'string') stamped.add(value);
-      else expressionSymbols(value, mainApproximationOptions.variable || 's', stamped);
+      else expressionSymbols(value, 's', stamped);
     }
     const parameters = Object.keys(values).filter((name) => stamped.has(name));
     return numeric.ok ? { ...numeric, numeric: true, values, parameters, provenance, outputComponents: [...outputComponents] } : exact;
@@ -517,7 +427,7 @@ function sideBudget(operations, options) {
  * other branches), with a budget of its own: rows to read, or why not.
  */
 function analyzeTimeConstants(circuit, pipelineOptions, options, rawOptions = {}) {
-  const ops = createRationalOps({ variable: 's', maxOperations: rawOptions.timeConstantOperations || sideBudget(TIME_CONSTANT_OPERATIONS, rawOptions) });
+  const ops = createRationalOps({ maxOperations: rawOptions.timeConstantOperations || sideBudget(TIME_CONSTANT_OPERATIONS, rawOptions) });
   const tooLarge = { ok: false, error: 'the time constants are too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances).' };
   try {
     const s = ops.s();
@@ -530,7 +440,7 @@ function analyzeTimeConstants(circuit, pipelineOptions, options, rawOptions = {}
     if (ops.budget.exceeded) return tooLarge;
     if (!result.ok) return result;
     const tidy = (value) => {
-      const cleanupOps = createRationalOps({ variable: 's', maxOperations: 12000 });
+      const cleanupOps = createRationalOps({ maxOperations: 12000 });
       const compact = compactRational(value, cleanupOps);
       // A time constant has no s: a common factor is one in any of its symbols.
       let canceled = cleanupOps.budget.exceeded ? value : compact;
@@ -582,12 +492,18 @@ function analyzeTimeConstants(circuit, pipelineOptions, options, rawOptions = {}
 
 const TIME_CONSTANT_OPERATIONS = 400000;
 
-/** A loop gain made compact, its common factors in `variable` canceled. */
-const loopTidy = (variable) => (value) => {
-  const cleanupOps = createRationalOps({ variable, maxOperations: 12000 });
+/** A loop gain made compact, its common factors in s canceled. */
+const tidyLoop = (value) => {
+  const cleanupOps = createRationalOps({ maxOperations: 12000 });
   const compact = compactRational(value, cleanupOps);
-  return cancelCommonPolynomialFactor(cleanupOps.budget.exceeded ? value : compact, { variable, maxWork: EXACT_CANCELLATION_WORK });
+  return cancelCommonPolynomialFactor(cleanupOps.budget.exceeded ? value : compact, { maxWork: EXACT_CANCELLATION_WORK });
 };
+
+/** The quantity `name` of a loop as it is shown: tidied, then approximated. */
+function displayLoop(name, value, options, approximationOptions) {
+  const exact = canonicalResponseValue(tidyLoop(value), options).expression;
+  return displayResponse(name, exact, applyApproximations(exact, approximationOptions), options, approximationOptions);
+}
 
 /** T solved from the loop broken where the drawing says: -v(return) /
  *  v(drive), the drive net driven and each input at zero. */
@@ -600,14 +516,11 @@ function brokenLoopReport(target, pipelineOptions, ops, options, approximationOp
     return { ok: false, at, error: `the loop broken at ${at} does not solve: ${model.error}` };
   }
   const gain = model.queries?.transfer?.value;
-  if (ops.budget?.exceeded) return tooLarge();
+  if (ops.budget.exceeded) return tooLarge();
   if (!gain) return { ok: false, at, error: `the loop broken at ${at} does not solve` };
   if (ops.isZero(gain)) return { ok: false, at, error: `nothing comes back around a loop broken at ${at}: its loop gain is zero` };
-  const tidy = loopTidy(approximationOptions.variable || 's');
-  const exact = canonicalResponseValue(tidy(ops.neg(gain)), options);
-  const approximation = applyApproximations(exact.expression, approximationOptions);
-  const displayed = displayResponse('T', exact.expression, approximation, options, approximationOptions);
-  if (ops.budget?.exceeded) return tooLarge();
+  const displayed = displayLoop('T', ops.neg(gain), options, approximationOptions);
+  if (ops.budget.exceeded) return tooLarge();
   return {
     ok: true,
     at,
@@ -617,7 +530,6 @@ function brokenLoopReport(target, pipelineOptions, ops, options, approximationOp
     infinite: false,
     ...displayed,
     ...(target.loading.length ? { loading: target.loading } : {}),
-    equations: displayed.equations,
   };
 }
 
@@ -629,21 +541,17 @@ function elementLoopReport(circuit, pipeline, pipelineOptions, element, ops, opt
   const result = returnRatio(loopPipeline, element, ops);
   if (!result.ok) return { ok: false, element, error: result.error, tooLarge: /budget/i.test(result.error || '') };
   const tooLarge = () => ({ ok: false, element, tooLarge: true, error: `the loop gain at ${element} is too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances), or break the loop at a smaller part of it.` });
-  if (ops.budget?.exceeded) return tooLarge();
+  if (ops.budget.exceeded) return tooLarge();
   // No loop through it: its return ratio is exactly zero.
   if (ops.isZero(result.loop ?? result.beta)) return { ok: false, element, error: `${element} is in no feedback loop: its return ratio is zero` };
-  const tidy = loopTidy(approximationOptions.variable || 's');
-  const name = result.loop ? 'T' : 'beta';
-  const exact = canonicalResponseValue(tidy(result.loop || result.beta), options);
-  const approximation = applyApproximations(exact.expression, approximationOptions);
-  const displayed = displayResponse(name, exact.expression, approximation, options, approximationOptions);
+  const displayed = displayLoop(result.loop ? 'T' : 'beta', result.loop || result.beta, options, approximationOptions);
   let beta = null;
   if (result.kind === 'opamp' && result.loop) {
-    const betaValue = canonicalResponseValue(tidy(result.beta), options);
+    const betaValue = canonicalResponseValue(tidyLoop(result.beta), options);
     beta = { expression: betaValue.expression, equation: renderQuantityEquation('beta', betaValue.hasFrequency ? 's' : null, betaValue.expression, options) };
   }
-  if (ops.budget?.exceeded) return tooLarge();
-  const split = result.loop ? asymptoticGain(loopPipeline, element, ops, options, approximationOptions, tidy) : null;
+  if (ops.budget.exceeded) return tooLarge();
+  const split = result.loop ? asymptoticGain(loopPipeline, element, ops, options, approximationOptions) : null;
   return {
     ok: true,
     element,
@@ -664,22 +572,17 @@ function elementLoopReport(circuit, pipeline, pipelineOptions, element, ops, opt
  * when they do not solve within what is left of the loop's budget: they
  * add to T, never cost it.
  */
-function asymptoticGain(loopPipeline, element, ops, options, approximationOptions, tidy) {
+function asymptoticGain(loopPipeline, element, ops, options, approximationOptions) {
   try {
     const parts = feedbackParts(loopPipeline, element, ops);
-    if (!parts.ok || ops.budget?.exceeded) return null;
-    const part = (name, value) => {
-      const exact = canonicalResponseValue(tidy(value), options);
-      return displayResponse(name, exact.expression, applyApproximations(exact.expression, approximationOptions), options, approximationOptions);
-    };
-    const ideal = part('Avideal', parts.ideal);
-    const direct = ops.isZero(parts.direct) ? null : part('Avdirect', parts.direct);
-    if (ops.budget?.exceeded) return null;
-    const rows = (shown) => [shown.ac?.equation, shown.dc?.equation].filter(Boolean);
+    if (!parts.ok || ops.budget.exceeded) return null;
+    const ideal = displayLoop('Avideal', parts.ideal, options, approximationOptions);
+    const direct = ops.isZero(parts.direct) ? null : displayLoop('Avdirect', parts.direct, options, approximationOptions);
+    if (ops.budget.exceeded) return null;
     const identity = direct
       ? 'A_v = A_{v\\infty} \\frac{T}{1 + T} + \\frac{A_{v0}}{1 + T}'
       : 'A_v = A_{v\\infty} \\frac{T}{1 + T} \\quad (A_{v0} = 0)';
-    return { ideal, direct, identity, equations: [identity, ...rows(ideal), ...(direct ? rows(direct) : [])] };
+    return { ideal, direct, identity, equations: [identity, ...ideal.equations, ...(direct?.equations || [])] };
   } catch {
     return null;
   }
@@ -709,7 +612,6 @@ function displayResponse(name, exact, approximation, options, approximationOptio
     expression: selected.expression,
     ac,
     dc,
-    dcLimit: selected.dc,
     poles: selected.poles,
     zeros: selected.zeros,
     equations: [ac?.equation, dc.equation].filter(Boolean),
@@ -725,17 +627,11 @@ function canonicalResponseValue(value, options) {
   if (canonical?.kind === 'infinity') {
     return {
       expression: canonical,
-      numerator: canonical,
-      denominator: null,
       numeratorCoefficients: null,
       denominatorCoefficients: null,
       numeratorDegree: null,
       denominatorDegree: null,
-      numeratorValuation: null,
-      denominatorValuation: null,
-      degrees: { numerator: null, denominator: null },
-      dc: { kind: 'infinite', value: canonical, order: null, coefficient: canonical },
-      infinity: { kind: 'infinite', value: canonical, order: null, coefficient: canonical },
+      dc: { kind: 'infinite', value: canonical },
       hasFrequency: false,
       poles: [],
       zeros: [],
@@ -749,10 +645,10 @@ function canonicalResponseValue(value, options) {
   if (numerator === undefined || denominator === undefined) return response;
   // A common factor in the parameters (a finite-gain opamp's loop leaves
   // R_1 (1 + A) + R_2 above and below) cancels here, as noise rows' do.
-  const valueAtZero = cancelParameterFactors(rationalFunction(numerator, denominator, { variable: options.variable || 's' }));
+  const valueAtZero = cancelParameterFactors(rationalFunction(numerator, denominator));
   return {
     ...response,
-    dc: { ...response.dc, value: valueAtZero, coefficient: valueAtZero },
+    dc: { ...response.dc, value: valueAtZero },
   };
 }
 
@@ -772,12 +668,11 @@ const NOISE_OPERATIONS = 60000;
  */
 function analyzeNoise(queries, transfer, request, approximationOptions, rawOptions = {}) {
   if (!queries.noise || !request) return null;
-  const variable = approximationOptions.variable || 's';
-  const ops = createRationalOps({ variable, maxOperations: sideBudget(NOISE_OPERATIONS, rawOptions) });
-  const options = { ...approximationOptions, budget: ops.budget, rational: { budget: ops.budget } };
+  const ops = createRationalOps({ maxOperations: sideBudget(NOISE_OPERATIONS, rawOptions) });
+  const options = { ...approximationOptions, budget: ops.budget };
   const compact = (value) => compactRational(value, ops);
   const dcLimit = (value) => {
-    const response = canonicalResponseValue(compact(value), { variable });
+    const response = canonicalResponseValue(compact(value), {});
     if (response.dc.kind === 'zero') return ops.zero;
     return response.dc.kind === 'finite' ? cancelParameterFactors(compact(response.dc.value)) : null;
   };
@@ -818,54 +713,24 @@ function nodeNames(circuit) {
   return new Map([...circuit.nets.values()].map((net) => [net.id, net.name || net.id]));
 }
 
-function solveFailureSource(pipeline) {
-  const failure = pipeline?.solution || pipeline;
-  const code = String(failure?.code || '').toLowerCase();
-  const text = `${failure?.error || ''} ${pipeline?.error || ''}`.toLowerCase();
-  const singular = code === 'singular'
-    || code === 'inconsistent'
-    || code === 'singular-system'
-    || code === 'inconsistent-system'
-    || text.includes('singular system')
-    || text.includes('no pivot');
-  if (!singular) return failure;
-  return {
-    code: 'singular-system',
-    severity: 'error',
-    stage: 'solve',
-    error: failure?.error || pipeline?.error || 'small-signal solve has no unique solution',
-    metadata: {
-      cause: 'no-pivot',
-      ...(failure?.pivotColumn === undefined ? {} : { pivotColumn: failure.pivotColumn }),
-      ...(failure?.pivotRow === undefined ? {} : { pivotRow: failure.pivotRow }),
-      ...(code && code !== 'singular-system' ? { originalCode: code } : {}),
-    },
-  };
-}
-
-function failureReport(pipeline, options, error = null) {
-  const source = pipeline?.stage === 'solve'
-    ? { solve: [solveFailureSource(pipeline)] }
-    : pipeline
-      ? { ...pipeline }
-      : { error: error?.message || error || 'analysis failed' };
-  const diagnostics = presentDiagnostics(source);
+/** The report of a `pipeline` that stopped: what it built, and why it stopped. */
+function failureReport(pipeline, options) {
+  const diagnostics = presentDiagnostics(pipeline.stage === 'solve' ? { solve: pipeline.solution } : pipeline);
   return {
     ok: false,
     version: 2,
-    stage: pipeline?.stage || 'analysis',
-    error: pipeline?.error || error?.message || String(error || 'analysis failed'),
-    context: pipeline?.context || null,
+    stage: pipeline.stage,
+    error: pipeline.error,
+    context: pipeline.context || null,
     exact: null,
     approximate: null,
     input: null,
     output: null,
     transfer: null,
-    dc: null,
     poles: [],
     zeros: [],
     assumptions: [],
-    details: pipeline || null,
+    details: pipeline,
     netlist: describeSmallSignalNetlist([], options),
     smallSignalNetlist: '',
     diagnostics,
@@ -934,18 +799,6 @@ function budgetFailureReport(stage, budget, options) {
   }, options);
 }
 
-/** Plain floating-point arithmetic for the numeric model. */
-const FLOAT_OPS = Object.freeze({
-  zero: 0,
-  one: 1,
-  add: (a, b) => a + b,
-  sub: (a, b) => a - b,
-  mul: (a, b) => a * b,
-  div: (a, b) => a / b,
-  neg: (a) => -a,
-  isZero: (value) => value === 0,
-});
-
 /** A primitive's value as a number: its parameter's value, a number as it
  *  is, an expression (an opamp's inverse gain, say) evaluated. */
 function floatValue(value, primitive, values) {
@@ -953,12 +806,11 @@ function floatValue(value, primitive, values) {
   if (typeof value === 'bigint') return Number(value);
   if (value?.kind === 'number') return Number(value.numerator) / Number(value.denominator);
   if (value?.kind) return evaluateExpression(value, values);
-  const key = primitive?.parameter ?? value;
-  const number = values[key];
+  const number = values[value];
   if (number === undefined) {
-    const decimal = Number(key);
-    if (key !== '' && Number.isFinite(decimal)) return decimal;
-    throw new Error(`no value for ${key}`);
+    const decimal = Number(value);
+    if (value !== '' && Number.isFinite(decimal)) return decimal;
+    throw new Error(`no value for ${value}`);
   }
   return number;
 }
@@ -977,15 +829,11 @@ function floatValue(value, primitive, values) {
 export function numericSmallSignal(circuit, options = {}) {
   if (!circuit) throw new TypeError('circuit is required');
   circuit = analyzedCircuit(circuit);
-  const { ops } = makeEngineOps({});
+  const ops = makeEngineOps({});
   const openInput = openLoopInput(circuit, options);
-  const normalized = normalizeOptions(openInput ? { ...options, acGrounds: [...asList(options.acGrounds), openInput] } : options, circuit, true, ops);
-  const regions = modelRegions(options);
+  const normalized = normalizeOptions(openInput ? { ...options, acGrounds: [...asList(options.acGrounds), openInput] } : options, circuit, ops);
   const base = {
     ...normalized,
-    devices: regions,
-    deviceRegions: regions,
-    deviceAssumptions: normalized.devices,
     millerApproximation: false,
     noise: null,
     solve: false,
@@ -1008,7 +856,7 @@ export function numericSmallSignal(circuit, options = {}) {
   const systemAt = (s, values) => {
     const model = buildExactAnalysisPipeline(circuit, {
       ...base,
-      ops: FLOAT_OPS,
+      ops: numberOps(),
       s,
       valueOf: (value, primitive) => floatValue(value, primitive, values),
     });
@@ -1056,7 +904,7 @@ export function numericSmallSignal(circuit, options = {}) {
  */
 export function numericLoopGain(circuit, options = {}) {
   circuit = analyzedCircuit(circuit);
-  const parasitics = options.parasitics === true || options.deviceCapacitances === true || options.includeParasitics === true;
+  const parasitics = options.parasitics === true;
   const target = resolveLoopBreak(circuit, options.loopGain?.at, { parasitics });
   if (!target.ok) return { ok: false, error: target.error };
   if (target.kind !== 'break') return { ok: false, error: 'an opamp\'s loop gain is a return ratio' };
@@ -1082,7 +930,7 @@ export function numericLoopGain(circuit, options = {}) {
 /** The model's derived symbols: `{ name, value, component, device, side }`
  *  per Miller capacitance, in the order the model has them. */
 function derivedSymbols(pipeline) {
-  return (pipeline.exactPrimitives || []).filter((primitive) => primitive.metadata?.millerSymbol).map(({ id, metadata }) => ({
+  return (pipeline.primitives || []).filter((primitive) => primitive.metadata?.millerSymbol).map(({ id, metadata }) => ({
     name: metadata.millerSymbol,
     value: metadata.millerCapacitance,
     component: metadata.feedbackComponents?.[0] || metadata.component,
@@ -1101,7 +949,7 @@ function derivedSymbols(pipeline) {
  * engine's identities, which the report adapter does not have.
  */
 function derivedDefinitions(pipeline, equivalences, renderOptions, approximationOptions) {
-  const ops = createRationalOps({ variable: renderOptions.variable || 's', maxOperations: 12000 });
+  const ops = createRationalOps({ maxOperations: 12000 });
   return derivedSymbols(pipeline).map((symbol) => {
     const table = new Map(equivalences);
     const prove = (proofs) => { for (const [key, proof] of equivalenceTable(proofs)) table.set(key, proof); };
@@ -1166,9 +1014,8 @@ function withDerivedProvenance(table, derived) {
  * the stage's, 1/Z_f + G_m = 0.
  */
 function describeStages(stages, portName, analysisOptions, millerSubstitutions = []) {
-  const variable = analysisOptions.variable || 's';
   const options = responseOptions(analysisOptions);
-  const ops = createRationalOps({ variable, maxOperations: 20000 });
+  const ops = createRationalOps({ maxOperations: 20000 });
   const same = (a, b) => {
     try { return ops.isZero(ops.sub(a, b)); } catch { return false; }
   };
@@ -1180,7 +1027,7 @@ function describeStages(stages, portName, analysisOptions, millerSubstitutions =
     const source = coupled ? stage.gain : stage.impedance;
     const response = withCanceledRoots(canonicalResponseValue(source, options), source, options, null);
     // The dominant-pole approximation: poles far apart, each a ratio of two coefficients.
-    const split = analysisOptions.dominantPoleApproximation ? splitPoles(response, variable) : null;
+    const split = analysisOptions.dominantPole ? splitPoles(response) : null;
     let zeros = response.zeros.filter((root) => !(root.root?.kind && bridgeZeros.some((zero) => same(root.root, zero))));
     let bridged = false;
     for (const entry of millerSubstitutions) {
@@ -1201,7 +1048,7 @@ function describeStages(stages, portName, analysisOptions, millerSubstitutions =
       fromName: portName(stage.from),
       toName: portName(stage.to),
       impedanceDc: response.dc?.value ?? null,
-      gainDc: dcLimitOf(stage.gain, variable),
+      gainDc: dcLimitOf(stage.gain),
       poles: response.poles,
       zeros,
     };
@@ -1216,10 +1063,10 @@ function describeStages(stages, portName, analysisOptions, millerSubstitutions =
  * loop is no cascade or the solve is too large.
  */
 function loopStageDetails(circuit, pipelineOptions, request, approximationOptions, analysisOptions, rawOptions) {
-  const parasitics = pipelineOptions.parasitics === true || pipelineOptions.deviceCapacitances === true || pipelineOptions.includeParasitics === true;
+  const parasitics = pipelineOptions.parasitics === true;
   const target = resolveLoopBreak(circuit, request.at, { parasitics });
   if (!target.ok || target.kind !== 'break') return null;
-  const ops = createRationalOps({ variable: analysisOptions.variable || 's', maxOperations: sideBudget(LOOP_GAIN_OPERATIONS, rawOptions) });
+  const ops = createRationalOps({ maxOperations: sideBudget(LOOP_GAIN_OPERATIONS, rawOptions) });
   try {
     const model = buildExactAnalysisPipeline(target.circuit, {
       ...pipelineOptions, noise: null, ops, s: ops.s(),
@@ -1251,20 +1098,10 @@ function openLoopInput(circuit, options) {
 export function analyzeSmallSignalV2(circuit, options = {}) {
   if (!circuit) throw new TypeError('circuit is required');
   circuit = analyzedCircuit(circuit);
-  const { ops, symbolic } = makeEngineOps(options);
-  const normalized = normalizeOptions(options, circuit, symbolic, ops);
-  const analysisOptions = { ...normalized, ...(ops.budget ? { budget: ops.budget } : {}) };
-  const regions = modelRegions(options);
-  const pipelineOptions = {
-    ...normalized,
-    ops,
-    devices: regions,
-    deviceRegions: regions,
-    deviceAssumptions: normalized.devices,
-    s: options.s === undefined
-      ? (symbolic ? ops.s() : (typeof ops.s === 'function' ? ops.s() : ops.one))
-      : (symbolic ? symbolicValue(options.s, {}, options, ops) : options.s),
-  };
+  const ops = makeEngineOps(options);
+  const normalized = normalizeOptions(options, circuit, ops);
+  const analysisOptions = { ...normalized, budget: ops.budget };
+  const pipelineOptions = { ...normalized, ops, s: ops.s() };
   const openInput = openLoopInput(circuit, options);
   if (openInput) pipelineOptions.acGrounds = [...asList(pipelineOptions.acGrounds), openInput];
   const openInputAssumptions = openInput ? [`${openInput} at AC ground: the loop's open input`] : [];
@@ -1273,8 +1110,8 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
   // Leaving r_o out can float a node driven only by current sources (an
   // inverter's output). Then fall back to the exact model and take the
   // post-solve r_o -> infinity limit, which shows how the result grows.
-  if (!pipeline.ok && pipeline.stage === 'solve' && Object.values(normalized.devices || {}).some((device) => device.roInfinity)) {
-    const retained = buildExactAnalysisPipeline(circuit, { ...pipelineOptions, deviceAssumptions: null });
+  if (!pipeline.ok && pipeline.stage === 'solve' && Object.values(normalized.devices || {}).some((device) => device.neglectChannelLengthModulation)) {
+    const retained = buildExactAnalysisPipeline(circuit, { ...pipelineOptions, devices: null });
     if (retained.ok) {
       pipeline = retained;
       retainedOutputResistance = true;
@@ -1285,16 +1122,15 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
   const withLoop = (report) => {
     // An element loop builds its own model with its own budget: a main model out of budget does not stop it.
     if (options.loopGain?.at || (options.loopGain?.element && (pipeline.selectedMna || pipeline.stage === 'budget'))) {
-      const loopOptions = { ...analysisOptions, parameters: analysisOptions.parameters || {}, rational: { maxOperations: options.maxOperations } };
-      report.loop = analyzeLoopGain(circuit, pipeline, pipelineOptions, options.loopGain, ops, responseOptions(loopOptions), loopOptions, options);
+      report.loop = analyzeLoopGain(circuit, pipeline, pipelineOptions, options.loopGain, ops, responseOptions(analysisOptions), analysisOptions, options);
     }
     return report;
   };
   if (!pipeline.ok) return withLoop(failureReport(pipeline, normalized));
-  if (ops.budget?.exceeded) return withLoop(budgetFailureReport('exact solve', ops.budget, analysisOptions));
+  if (ops.budget.exceeded) return withLoop(budgetFailureReport('exact solve', ops.budget, analysisOptions));
 
   const queries = pipeline.queries;
-  if (ops.budget?.exceeded) return withLoop(budgetFailureReport('query extraction', ops.budget, analysisOptions));
+  if (ops.budget.exceeded) return withLoop(budgetFailureReport('query extraction', ops.budget, analysisOptions));
   const transferFunctions = transferFunctionList(options.transferFunctions);
   const values = {
     Av: queries?.transfer?.value,
@@ -1311,43 +1147,33 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     queries,
   }, normalized);
 
-  const approximationOptions = {
-    ...analysisOptions,
-    parameters: analysisOptions.parameters || {},
-    rational: {
-      maxOperations: options.maxOperations,
-      ...(ops.budget ? { budget: ops.budget } : {}),
-    },
-  };
-
-  const equivalences = equivalenceTable(buildParallelEquivalenceProofs(pipeline.networkReductionProofs, approximationOptions, ops));
+  const equivalences = equivalenceTable(buildParallelEquivalenceProofs(pipeline.networkReductionProofs, analysisOptions, ops));
   const withEquivalences = (options) => ({ ...options, equivalences });
 
   const exact = {};
   for (const [name, value] of Object.entries(values)) {
-    const cleanupOps = createRationalOps({ variable: analysisOptions.variable || 's', maxOperations: 12000 });
+    const cleanupOps = createRationalOps({ maxOperations: 12000 });
     const compact = compactRational(value, cleanupOps);
     // A block-wise solve can leave a frequency-dependent factor on both sides
     // (a two-stage OTA's comes out degree 4 over 5 with two capacitors).
     // Cancel it one time here, so each later step -- approximations, displayed
     // equations, poles and zeros -- works on the reduced function.
     const reduced = cancelCommonPolynomialFactor(cleanupOps.budget.exceeded ? value : compact, {
-      variable: analysisOptions.variable || 's',
       maxWork: EXACT_CANCELLATION_WORK,
     });
     exact[name] = canonicalResponseValue(reduced, withEquivalences(responseOptions(analysisOptions)));
-    if (ops.budget?.exceeded) return withLoop(budgetFailureReport(`${name} response normalization`, ops.budget, analysisOptions));
+    if (ops.budget.exceeded) return withLoop(budgetFailureReport(`${name} response normalization`, ops.budget, analysisOptions));
   }
-  if (ops.budget?.exceeded) return withLoop(budgetFailureReport('response normalization', ops.budget, analysisOptions));
+  if (ops.budget.exceeded) return withLoop(budgetFailureReport('response normalization', ops.budget, analysisOptions));
   const approximations = {};
   for (const [name, response] of Object.entries(exact)) {
     approximations[name] = response.expression?.kind === 'infinity'
       ? { exact: response.expression, selected: response.expression, changed: false, assumptions: [] }
-      : applyApproximations(response.expression, approximationOptions);
-    if (ops.budget?.exceeded) return withLoop(budgetFailureReport(`${name} approximation`, ops.budget, analysisOptions));
+      : applyApproximations(response.expression, analysisOptions);
+    if (ops.budget.exceeded) return withLoop(budgetFailureReport(`${name} approximation`, ops.budget, analysisOptions));
   }
   const topology = buildTopologyIdentities(pipeline, analysisOptions);
-  const topologicalApproximation = approximateTopology(topology, queries, approximationOptions);
+  const topologicalApproximation = approximateTopology(topology, queries, analysisOptions);
   if (topologicalApproximation) {
     for (const [name, composed, stageAssumptions] of [
       ['Av', topologicalApproximation.selected, topologicalApproximation.assumptions],
@@ -1357,42 +1183,35 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
       // over what they compose to as well. Without this the topological form
       // silently replaced a stronger whole-expression reduction -- a diode
       // load stayed 1/g_m2 || r_o1 || r_o2 where g_m r_o >> 1 says 1/g_m2.
-      const reduced = applyApproximations(composed, approximationOptions);
+      const reduced = applyApproximations(composed, analysisOptions);
       const selected = reduced.selected;
       const assumptions = unique([...stageAssumptions, ...reduced.assumptions]);
-      const comparisonOps = createRationalOps({ variable: analysisOptions.variable || 's', maxOperations: 12000 });
+      const comparisonOps = createRationalOps({ maxOperations: 12000 });
       const changed = !comparisonOps.isZero(compactRational(comparisonOps.sub(selected, exact[name].expression), comparisonOps));
       approximations[name] = { ...approximations[name], selected, changed, assumptions: changed ? assumptions : [] };
     }
     topology.selectedIdentities = topologicalApproximation.identities;
   }
-  for (const [key, proof] of equivalenceTable(buildTopologyProofs(topology, queries, approximations, approximationOptions))) {
+  for (const [key, proof] of equivalenceTable(buildTopologyProofs(topology, queries, approximations, analysisOptions))) {
     equivalences.set(key, proof);
   }
-  for (const [key, proof] of equivalenceTable(buildMillerEquivalenceProofs(pipeline, topology, approximations, approximationOptions))) {
+  for (const [key, proof] of equivalenceTable(buildMillerEquivalenceProofs(pipeline, topology, approximations, analysisOptions))) {
     equivalences.set(key, proof);
   }
-  const derived = derivedDefinitions(pipeline, equivalences, withEquivalences(responseOptions(analysisOptions)), approximationOptions);
+  const derived = derivedDefinitions(pipeline, equivalences, withEquivalences(responseOptions(analysisOptions)), analysisOptions);
+  const show = (name, equivalence) => displayResponse(name, exact[name].expression, approximations[name], withEquivalences({
+    ...responseOptions(analysisOptions), ...(equivalence ? { equivalence } : {}),
+  }), analysisOptions);
   const displayed = {
-    transfer: displayResponse('Av', exact.Av.expression, approximations.Av, withEquivalences(responseOptions(analysisOptions)), approximationOptions),
-    input: displayResponse('Zin', exact.Zin.expression, approximations.Zin, withEquivalences({
-      ...responseOptions(analysisOptions),
-      ...(queries.inputImpedance.equivalence ? { equivalence: queries.inputImpedance.equivalence } : {}),
-    }), approximationOptions),
-    output: displayResponse('Zout', exact.Zout.expression, approximations.Zout, withEquivalences({
-      ...responseOptions(analysisOptions),
-      ...(queries.outputImpedance.equivalence ? { equivalence: queries.outputImpedance.equivalence } : {}),
-    }), approximationOptions),
+    transfer: show('Av'),
+    input: show('Zin', queries.inputImpedance.equivalence),
+    output: show('Zout', queries.outputImpedance.equivalence),
+    ...Object.fromEntries(transferFunctions.filter((name) => name !== 'Av').map((name) => [DERIVED_TRANSFERS[name], show(name)])),
   };
-  for (const name of transferFunctions) {
-    if (name === 'Av') continue;
-    displayed[DERIVED_TRANSFERS[name]] = displayResponse(name, exact[name].expression, approximations[name],
-      withEquivalences(responseOptions(analysisOptions)), approximationOptions);
-  }
   // Only what the report shows lends it assumptions: an unselected A_v is
   // still solved, but its reductions say nothing about the rows displayed.
   const shown = ['Zin', 'Zout', ...transferFunctions];
-  if (ops.budget?.exceeded) return withLoop(budgetFailureReport('report formatting', ops.budget, analysisOptions));
+  if (ops.budget.exceeded) return withLoop(budgetFailureReport('report formatting', ops.budget, analysisOptions));
   const millerAssumptions = (pipeline.millerSubstitutions || []).map(({ device }) => `Miller approximation${device ? ` (${device})` : ''}`);
   const outputResistanceAssumptions = (pipeline.omittedOutputResistances || []).map((device) => `r_o -> infinity (${device})`);
   // One global statement when the option is global: the model dropped each
@@ -1400,11 +1219,11 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
   // nothing the single rule does not.
   const omittedBody = pipeline.omittedBodyEffect || [];
   const bodyEffectAssumptions = omittedBody.length
-    ? (analysisOptions.assumptions?.gmb0 ? ['g_mb = 0'] : omittedBody.map((device) => `g_mb = 0 (${device})`))
+    ? (analysisOptions.neglectBodyEffect ? ['g_mb = 0'] : omittedBody.map((device) => `g_mb = 0 (${device})`))
     : [];
-  const noise = analyzeNoise(queries, values.Av, noiseRequest(options.noise), approximationOptions, options);
+  const noise = analyzeNoise(queries, values.Av, noiseRequest(options.noise), analysisOptions, options);
   const loop = options.loopGain?.element || options.loopGain?.at
-    ? analyzeLoopGain(circuit, pipeline, pipelineOptions, options.loopGain, ops, withEquivalences(responseOptions(analysisOptions)), approximationOptions, options)
+    ? analyzeLoopGain(circuit, pipeline, pipelineOptions, options.loopGain, ops, withEquivalences(responseOptions(analysisOptions)), analysisOptions, options)
     : null;
   const timeConstants = options.timeConstants
     ? analyzeTimeConstants(circuit, pipelineOptions, responseOptions(analysisOptions), options)
@@ -1423,31 +1242,28 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
   ]);
   const transfer = displayed.transfer.response;
   const roots = rootRows(transfer, responseOptions(analysisOptions));
-  if (ops.budget?.exceeded) return withLoop(budgetFailureReport('pole and zero extraction', ops.budget, analysisOptions));
+  if (ops.budget.exceeded) return withLoop(budgetFailureReport('pole and zero extraction', ops.budget, analysisOptions));
+  const names = nodeNames(circuit);
   const netlist = describeSmallSignalNetlist(pipeline.selected, {
     ...normalized,
     equivalences,
     acGroundIds: pipeline.context.acGroundIds,
-    nodeAliases: pipeline.context.nodeAliases,
-    nodeNames: nodeNames(circuit),
+    nodeNames: names,
   });
   const diagnostics = presentDiagnostics({
     context: pipeline.context,
     conversion: pipeline.conversion,
-    graph: pipeline.coupled,
-    queries,
   });
-  const names = nodeNames(circuit);
   const portName = (variable) => {
     const node = variable.slice(2, -1);
     return names.get(node) || node;
   };
   // The stages of a cascade: each one's gain, the impedance at its node, and
   // the poles and zeros there.
-  const stages = describeStages(stageDetails(pipeline, topology, approximationOptions), portName, analysisOptions, pipeline.millerSubstitutions || []);
+  const stages = describeStages(stageDetails(pipeline, topology, analysisOptions), portName, analysisOptions, pipeline.millerSubstitutions || []);
   // The loop's stages, from the broken loop solved with the same model.
   if (loop?.ok && options.loopGain?.at !== undefined) {
-    const loopStages = loopStageDetails(circuit, pipelineOptions, options.loopGain, approximationOptions, analysisOptions, options);
+    const loopStages = loopStageDetails(circuit, pipelineOptions, options.loopGain, analysisOptions, analysisOptions, options);
     if (loopStages?.length) loop.stages = loopStages;
   }
   const topologyLog = topology.stages.map((stage, index) => (
@@ -1468,21 +1284,11 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     ...(timeConstants ? { timeConstants } : {}),
     exact,
     approximate: approximations,
-    dc: {
-      input: displayed.input.dcLimit,
-      output: displayed.output.dcLimit,
-      transfer: displayed.transfer.dcLimit,
-    },
-    dcLimits: {
-      input: displayed.input.dcLimit,
-      output: displayed.output.dcLimit,
-      transfer: displayed.transfer.dcLimit,
-    },
     poles: transfer.poles,
     zeros: transfer.zeros,
     roots,
     ...(stages.length ? { stages } : {}),
-    separatedPoles: Boolean(analysisOptions.dominantPoleApproximation),
+    separatedPoles: Boolean(analysisOptions.dominantPole),
     assumptions,
     portDefinitions: portDefinitions(pipeline.context, transferFunctions),
     equations: [
@@ -1495,9 +1301,6 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     details: {
       topology,
       pipeline,
-      queries,
-      exact,
-      approximations,
       system: pipeline.system,
       solution: pipeline.solution,
     },
@@ -1508,7 +1311,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     // in symbols whose own primitive left the model but whose name survived
     // into an equation — a Miller-absorbed feedback capacitor, or an r_o the
     // engine had to keep. See `provenance.js`.
-    symbolProvenance: withDerivedProvenance(symbolProvenance(pipeline.exactPrimitives, pipeline.conversion?.primitives,
+    symbolProvenance: withDerivedProvenance(symbolProvenance(pipeline.primitives, pipeline.conversion?.primitives,
       noiseProvenancePrimitives(pipeline.noiseSources)), derivedSymbols(pipeline)),
     // Symbols the model stands in for an expression with: a Miller
     // capacitance, `C_{M1,in}`, as the model figure names it. Listed under

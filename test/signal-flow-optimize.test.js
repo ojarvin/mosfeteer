@@ -204,7 +204,7 @@ test('a plot\'s source is saved with the document; the old dither setting is not
   assert.equal([...back.labels.values()].find((label) => label.plot)?.plot.source, 'net:N7');
 });
 
-import { coefficientGroups, fractionGrid, fractionSnapper, fractionText, polishSearch } from '../src/core/analysis/rounding.js';
+import { coefficientGroups, fractionSnapper, fractionText, polishSearch } from '../src/core/analysis/rounding.js';
 
 // The second-order loop with a gain c_1 between the integrators: H2 reads c_1 and k_2.
 function scaledModulator() {
@@ -215,9 +215,7 @@ function scaledModulator() {
     'connect H2.out QZ1.in', 'connect V.p K1.in', 'connect V.p K2.in'], [['S1', 's'], ['S3', 's']]);
 }
 
-test('fractions: the grid m/n up to a denominator, powers of two, a value written as one', () => {
-  assert.deepEqual(fractionGrid(0, 1, 3).map((f) => `${f.m}/${f.n}`), ['0/1', '1/3', '1/2', '2/3', '1/1']);
-  assert.deepEqual(fractionGrid(0.2, 0.8, 4, { powersOfTwo: true }).map((f) => `${f.m}/${f.n}`), ['0/1', '1/4', '1/2', '3/4']);
+test('fractions: a value written as one', () => {
   assert.equal(fractionText(1 / 3), '1/3');
   assert.equal(fractionText(-6 / 32), '-3/16');
   assert.equal(fractionText(2), null);

@@ -21,24 +21,6 @@ function componentTerminalNet(circuit, component, term) {
 }
 
 function netByValue(circuit, value, role) {
-  if (value && typeof value === 'object' && value.comp && value.term) {
-    try {
-      const terminal = circuit.resolveTerm(value);
-      const net = circuit.netOfTerminal(terminal);
-      return net
-        ? { ok: true, net, value: `${value.comp}.${value.term}` }
-        : { ok: false, diagnostic: diagnostic('unconnected-port', `${role} terminal "${value.comp}.${value.term}" is not connected to a net`) };
-    } catch {
-      return { ok: false, diagnostic: diagnostic('unknown-terminal', `unknown ${role} terminal "${value.comp}.${value.term}"`) };
-    }
-  }
-  if (value && typeof value === 'object' && value.id) {
-    const net = circuit.nets.get(value.id);
-    return net
-      ? { ok: true, net, value: value.id }
-      : { ok: false, diagnostic: diagnostic('unknown-net', `unknown ${role} net "${value.id}"`) };
-  }
-
   const raw = String(value ?? '').trim();
   if (!raw) return { ok: false, diagnostic: diagnostic('missing-port', `${role} net is required`) };
   const byId = circuit.nets.get(raw);
@@ -246,41 +228,6 @@ function nodeForNet(netId, acGroundIds, aliases = null) {
   return aliases?.get(netId) ?? netId;
 }
 
-export function resolveMosBulk(circuit, component, acGroundIds = new Set(), aliases = null) {
-  if (!component || !MOS_TYPES.has(component.type)) {
-    return { ok: false, diagnostic: diagnostic('not-mos', 'bulk resolution requires a MOS component') };
-  }
-  const hasExplicitBulk = component.def?.terminals?.some(({ name }) => name === 'b');
-  if (hasExplicitBulk) {
-    const net = componentTerminalNet(circuit, component, 'b');
-    if (!net) {
-      return {
-        ok: false,
-        diagnostic: diagnostic('unconnected-bulk', `${component.refdes} has an unconnected explicit bulk terminal`, {
-          component: component.refdes,
-        }),
-      };
-    }
-    return {
-      ok: true,
-      component: component.refdes,
-      kind: 'explicit',
-      reference: null,
-      netId: net.id,
-      node: nodeForNet(net.id, acGroundIds, aliases),
-    };
-  }
-  const reference = component.type.startsWith('pmos') ? 'VDD' : 'VSS';
-  return {
-    ok: true,
-    component: component.refdes,
-    kind: 'implicit',
-    reference,
-    netId: null,
-    node: AC_GROUND,
-  };
-}
-
 function normalizedPort(result, role, acGroundIds, aliases) {
   return {
     role,
@@ -292,48 +239,14 @@ function normalizedPort(result, role, acGroundIds, aliases) {
   };
 }
 
-function optionValue(options, role) {
-  const ports = options.ports || {};
-  return options[role] ?? ports[role];
-}
-
-function normalizeDeviceRegions(options) {
-  const source = options.deviceRegions ?? options.devices;
-  if (!source) return new Map();
-  const entries = source instanceof Map
-    ? [...source.entries()]
-    : Array.isArray(source)
-      ? source.map((entry) => {
-        const match = String(entry).trim().match(/^([^:=\s]+)\s*[:=]\s*(.+)$/);
-        return match ? [match[1], match[2]] : [];
-      }).filter(([refdes]) => refdes)
-      : typeof source === 'string'
-        ? source.split(',').map((entry) => {
-          const match = entry.trim().match(/^([^:=\s]+)\s*[:=]\s*(.+)$/);
-          return match ? [match[1], match[2]] : [];
-        }).filter(([refdes]) => refdes)
-        : Object.entries(source);
-  const regions = new Map();
-  for (const [refdes, value] of entries) {
-    if (value === undefined || value === null || value === '') continue;
-    regions.set(String(refdes), value && typeof value === 'object' ? { ...value } : { model: value });
-  }
-  return regions;
-}
-
 export function resolveAnalysisContext(circuit, options = {}) {
-  const normalizedOptions = options || {};
   const diagnostics = [];
-  const inputResult = resolveAnalysisPort(circuit, optionValue(normalizedOptions, 'input'), 'input');
-  const outputResult = resolveAnalysisPort(circuit, optionValue(normalizedOptions, 'output'), 'output');
+  const inputResult = resolveAnalysisPort(circuit, options.input, 'input');
+  const outputResult = resolveAnalysisPort(circuit, options.output, 'output');
   if (!inputResult.ok) diagnostics.push(inputResult.diagnostic);
   if (!outputResult.ok) diagnostics.push(outputResult.diagnostic);
 
-  const groundValues = [
-    ...asList(normalizedOptions.acGrounds ?? normalizedOptions.acGround),
-    ...asList(normalizedOptions.reference),
-  ];
-  const groundResult = collectAcGrounds(circuit, groundValues);
+  const groundResult = collectAcGrounds(circuit, [...asList(options.acGrounds), ...asList(options.reference)]);
   diagnostics.push(...groundResult.diagnostics);
   const virtualAliases = virtualNetAliases(circuit);
   expandGroundsThroughAliases(groundResult.ids, virtualAliases);
@@ -370,12 +283,11 @@ export function resolveAnalysisContext(circuit, options = {}) {
     }));
   }
 
-  const bulks = new Map();
   for (const component of circuit.components.values()) {
-    if (!MOS_TYPES.has(component.type)) continue;
-    const result = resolveMosBulk(circuit, component, groundResult.ids, virtualAliases);
-    if (result.ok) bulks.set(component.refdes, result);
-    else diagnostics.push(result.diagnostic);
+    if (MOS_TYPES.has(component.type) && component.def.terminals.some(({ name }) => name === 'b')
+      && !componentTerminalNet(circuit, component, 'b')) {
+      diagnostics.push(diagnostic('unconnected-bulk', `${component.refdes} has an unconnected explicit bulk terminal`, { component: component.refdes }));
+    }
   }
 
   const nodeAliases = new Map([
@@ -405,29 +317,20 @@ export function resolveAnalysisContext(circuit, options = {}) {
     if (rail === 'VSS') referenceNodes.set('GND', port.node);
     if (rail === 'GND') referenceNodes.set('VSS', port.node);
   }
-  const deviceRegions = normalizeDeviceRegions(normalizedOptions);
-  // Device capacitances are opt-in: off unless the request asks for them, and
-  // a device's own attribute can still opt in or out on its own.
-  const parasitics = normalizedOptions.parasitics === true
-    || normalizedOptions.deviceCapacitances === true
-    || normalizedOptions.includeParasitics === true;
   const ok = diagnostics.length === 0;
   return {
     ok,
     input,
     output,
-    acGround: AC_GROUND,
     acGroundIds: groundResult.ids,
-    referenceIds: groundResult.ids,
     nodeAliases,
     terminalNodes,
     referenceNodes,
-    referenceNets: referenceNodes,
-    rails: referenceNodes,
-    deviceRegions,
-    parasitics,
-    acGroundNode: AC_GROUND,
-    bulks,
+    // Each transistor's region as the request chose it: { refdes: { region } }.
+    deviceRegions: options.deviceRegions || {},
+    // Device capacitances are opt-in: off unless the request asks for them, and
+    // a device's own attribute can still opt in or out on its own.
+    parasitics: options.parasitics === true,
     diagnostics: { errors: diagnostics, warnings: [] },
     error: ok ? null : diagnostics.map(({ message }) => message).join('; '),
   };

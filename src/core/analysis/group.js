@@ -50,6 +50,18 @@ function monomialKey(vars) {
   return [...vars.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([name, e]) => `${name}^${e}`).join('*');
 }
 
+/** The variables `vars` divided by the monomial `by` (name and exponent
+ *  pairs), or null when it does not divide them. */
+function varsOver(vars, by) {
+  const out = new Map(vars);
+  for (const [name, e] of by) {
+    const left = (out.get(name) || 0) - e;
+    if (left < 0) return null;
+    if (left) out.set(name, left); else out.delete(name);
+  }
+  return out;
+}
+
 /** Add the term (coefficient `c`, variables `vars`) into `out`, in place. */
 function addTerm(out, key, c, vars) {
   const before = out.get(key);
@@ -140,13 +152,8 @@ function divideExactly(p, q) {
   for (let guard = 0; rest.size; guard++) {
     if (guard > MAX_TERMS) return null;
     const lr = leading(rest, names);
-    const vars = new Map();
-    for (const [name, e] of lr.vars) vars.set(name, e);
-    for (const [name, e] of lq.vars) {
-      const left = (vars.get(name) || 0) - e;
-      if (left < 0) return null;
-      if (left) vars.set(name, left); else vars.delete(name);
-    }
+    const vars = varsOver(lr.vars, lq.vars);
+    if (!vars) return null;
     const term = new Map([[monomialKey(vars), { c: fracDiv(lr.c, lq.c), vars }]]);
     polyAddInto(quotient, term);
     const product = polyMul(term, q);
@@ -295,9 +302,7 @@ function admittanceBranches(sum, candidates, variable) {
   let resistances = [...candidates];
   for (let round = 0; round < 4 && resistances.length; round++) {
     const names = resistances.map((x) => x.name);
-    const counts = new Map();
-    for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
-    if ([...counts.values()].some((count) => count > 1)) return null;
+    if (new Set(names).size < names.length) return null;
     const branches = [];
     const seen = new Set();
     let ok = true;
@@ -310,7 +315,7 @@ function admittanceBranches(sum, candidates, variable) {
         seen.add(lacking[0]);
       } else if (!lacking.length && c[0] > 0n) {
         // A monomial admittance: its own factors beyond the x_i.
-        const own = [...vars.entries()].map(([name, e]) => [name, e - (names.includes(name) ? 1 : 0)]).filter(([, e]) => e > 0);
+        const own = [...varsOver(vars, names.map((name) => [name, 1]))];
         if (!own.length || extra.length !== own.length) { ok = false; break; }
         const admittance = multiply(rational(c[0], c[1]), ...own.map(([name, e]) => power(symbol(name), e)));
         branches.push(rationalFunction(rational(1n), admittance, { variable }));
@@ -330,12 +335,11 @@ function admittanceBranches(sum, candidates, variable) {
   return null;
 }
 
-/** The resistance pairs of a sum's symbols, in textbook order (at most 15). */
-function pairsIn(sum) {
-  const names = [...expressionSymbols(sum, null)].map((name) => symbol(name)).filter(isResistance).sort(byName).slice(0, 6);
-  const pairs = [];
-  for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) pairs.push([names[i], names[j]]);
-  return pairs;
+/** The pairs of the resistances (the first `limit`) that `values` use, in textbook order. */
+function pairsIn(values, limit = 6) {
+  const names = [...new Set(values.flatMap((value) => [...expressionSymbols(value, null)]))]
+    .map((name) => symbol(name)).filter(isResistance).sort(byName).slice(0, limit);
+  return names.flatMap((a, i) => names.slice(i + 1).map((b) => [a, b]));
 }
 
 /**
@@ -350,8 +354,7 @@ function onePlusOf(sum, operands, parallel) {
   if (!rest?.size || rest.size >= tPoly.size) return null;
   if (![...rest.values()].every(({ vars }) => operands.every((x) => (vars.get(x.name) || 0) >= 1))) return null;
   const terms = [...rest.values()].map(({ c, vars }) => {
-    const left = new Map(vars);
-    for (const x of operands) { const e = left.get(x.name) - 1; if (e) left.set(x.name, e); else left.delete(x.name); }
+    const left = varsOver(vars, operands.map((x) => [x.name, 1]));
     return product([...factorsOf(collapse(new Map([[monomialKey(left), { c, vars: left }]]))), parallel]);
   });
   // 1 first, then the rest with their shared parallel collected.
@@ -373,21 +376,14 @@ function groupFraction(top, bottom, variable, proofs) {
   let changed = false;
   const parallelOf = (operands, sum) => {
     const node = { kind: 'rational', numerator: product(operands), denominator: sum, variable };
-    proofs.push({ kind: 'parallel-resistance', proven: true, equivalent: node, operands });
+    proofs.push({ kind: 'parallel-resistance', equivalent: node, operands });
     return node;
   };
   const symbolsIn = (factors) => factors.filter((factor) => factor?.kind === 'symbol');
 
   // Factor: a sum on one side divided by a pair sum whose product is on the other side.
   const factorSums = (side, other) => {
-    const deep = new Set(other.flatMap((factor) => [...expressionSymbols(factor, null)]));
-    const names = [...deep].map((name) => symbol(name)).filter(isResistance).sort(byName);
-    const pairs = [];
-    for (let i = 0; i < names.length; i++) {
-      for (let j = i + 1; j < names.length; j++) {
-        if (names[i].name !== names[j].name) pairs.push([names[i], names[j]].sort(byName));
-      }
-    }
+    const pairs = pairsIn(other, Infinity);
     if (!pairs.length) return side;
     const out = [];
     for (const factor of side) {
@@ -436,7 +432,7 @@ function groupFraction(top, bottom, variable, proofs) {
   const onePlus = (sSide, tSide) => {
     for (let j = 0; j < tSide.length; j++) {
       if (tSide[j]?.kind !== 'add') continue;
-      for (const operands of pairsIn(tSide[j])) {
+      for (const operands of pairsIn([tSide[j]])) {
         const sum = add(...operands);
         const at = sSide.findIndex((factor) => keyOfNode(factor) === keyOfNode(sum) || (parallelPattern(factor) && keyOfNode(add(...parallelPattern(factor))) === keyOfNode(sum)));
         const restOfProduct = at < 0 ? without(sSide, operands) : null;
@@ -466,7 +462,7 @@ function groupFraction(top, bottom, variable, proofs) {
     const outside = new Set(rest.filter((f) => f?.kind === 'symbol').map((f) => f.name));
     if (found.branches.some((branch) => branch?.kind === 'rational' && [...expressionSymbols(branch.denominator, null)].some((name) => outside.has(name)))) continue;
     const node = { kind: 'rational', numerator: product(found.resistances), denominator: bottom[i], variable };
-    proofs.push({ kind: 'parallel-resistance', proven: true, equivalent: node, operands: found.branches });
+    proofs.push({ kind: 'parallel-resistance', equivalent: node, operands: found.branches });
     top = [...rest, node];
     bottom = [...bottom.slice(0, i), ...bottom.slice(i + 1)];
     changed = true;
@@ -544,23 +540,19 @@ function groupFraction(top, bottom, variable, proofs) {
         if (used.has(key)) continue;
         const ea = term.vars.get(a.name) || 0;
         const eb = term.vars.get(b.name) || 0;
-        const vars = new Map(term.vars);
+        let vars;
         if (ea && eb) {
           // x_1 x_2 / (x_1 + x_2) is the parallel.
-          if (ea > 1) vars.set(a.name, ea - 1); else vars.delete(a.name);
-          if (eb > 1) vars.set(b.name, eb - 1); else vars.delete(b.name);
+          vars = varsOver(term.vars, [[a.name, 1], [b.name, 1]]);
           vars.set(marks[j], (vars.get(marks[j]) || 0) + 1);
         } else if (ea || eb) {
           // The term with x_1 and its partner with x_2 in its place (or the other way).
-          const [own, other, e] = ea ? [a, b, ea] : [b, a, eb];
-          const partner = new Map(term.vars);
-          if (e > 1) partner.set(own.name, e - 1); else partner.delete(own.name);
-          partner.set(other.name, 1);
-          const partnerKey = monomialKey(partner);
+          const [own, other] = ea ? [a, b] : [b, a];
+          vars = varsOver(term.vars, [[own.name, 1]]);
+          const partnerKey = monomialKey(new Map(vars).set(other.name, 1));
           const found = poly.get(partnerKey);
           if (!found || used.has(partnerKey) || found.c[0] !== term.c[0] || found.c[1] !== term.c[1]) return null;
           used.add(partnerKey);
-          if (e > 1) vars.set(own.name, e - 1); else vars.delete(own.name);
         } else {
           return null;
         }
@@ -673,13 +665,12 @@ export function withCommonFactor(value) {
     if (least > 0) shared.set(name, least);
   }
   let rest = new Map(terms.map(({ c, vars }) => {
-    const left = new Map(vars);
-    for (const [name, e] of shared) { const k = left.get(name) - e; if (k) left.set(name, k); else left.delete(name); }
+    const left = varsOver(vars, shared);
     return [monomialKey(left), { c, vars: left }];
   }));
   // Then each pair sum of resistances that divides what is left: (r_2 + r_4) (r_5 + r_10).
   const sums = [];
-  for (const pair of pairsIn(value)) {
+  for (const pair of pairsIn([value])) {
     if (rest.size < 2) break;
     const quotient = divideExactly(rest, expand(add(...pair)));
     if (quotient) { sums.push(add(...pair)); rest = quotient; }
@@ -704,7 +695,7 @@ function withoutMonomial(node, shared) {
     return terms.every(Boolean) ? add(...terms) : null;
   }
   const factors = node?.kind === 'multiply' ? [...node.factors] : [node];
-  const left = new Map(shared);
+  let left = shared;
   for (let i = 0; i < factors.length && left.size; i++) {
     const factor = factors[i];
     const base = factor?.kind === 'power' ? factor.base : factor;
@@ -713,11 +704,11 @@ function withoutMonomial(node, shared) {
       const take = Math.min(exponent, left.get(base.name));
       const rest = exponent - take;
       factors[i] = rest ? power(base, rest) : null;
-      if (left.get(base.name) === take) left.delete(base.name); else left.set(base.name, left.get(base.name) - take);
+      left = varsOver(left, [[base.name, take]]);
     } else if (base?.kind === 'add' && exponent === 1) {
       // A sum factor that carries the rest of the monomial in each of its terms.
       const divided = withoutMonomial(base, left);
-      if (divided) { factors[i] = divided; left.clear(); }
+      if (divided) { factors[i] = divided; left = new Map(); }
     }
   }
   if (left.size) return null;

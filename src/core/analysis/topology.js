@@ -134,8 +134,8 @@ export function carriesSum(value) {
 
 export function approximateTopology(topology, queries, options) {
   if (!topology.stages.length) return null;
-  const ops = createRationalOps({ variable: options.variable || 's', maxOperations: STAGE_OPERATIONS });
-  const localOptions = { ...options, budget: ops.budget, rational: { budget: ops.budget } };
+  const ops = createRationalOps({ maxOperations: STAGE_OPERATIONS });
+  const localOptions = { ...options, budget: ops.budget };
   try {
     const identities = [];
     const stages = topology.stages.map((stage, index) => {
@@ -208,7 +208,7 @@ export function buildTopologyIdentities(pipeline, options = {}) {
   if (options.topologicalPresentation === false || pipeline.queries.transfer.value?.kind !== 'rational'
       || pipeline.system?.nullorReduced
       || !pipeline.selectedMna.some((primitive) => primitive.kind === 'vccs')) return empty;
-  const ops = createRationalOps({ variable: options.variable || 's', maxOperations: STAGE_OPERATIONS });
+  const ops = createRationalOps({ maxOperations: STAGE_OPERATIONS });
   try {
     const graph = findSignalCuts(pipeline, ops);
     const transconductances = new Set();
@@ -314,8 +314,8 @@ function branchOrder(a, b) {
  */
 export function stageDetails(pipeline, topology, options) {
   if ((topology?.stages || []).length < 2) return null;
-  const ops = createRationalOps({ variable: options.variable || 's', maxOperations: 20000 });
-  const localOptions = { ...options, budget: ops.budget, rational: { budget: ops.budget } };
+  const ops = createRationalOps({ maxOperations: 20000 });
+  const localOptions = { ...options, budget: ops.budget };
   const approximate = (value) => applyApproximations(value, localOptions);
   try {
     const unknowns = pipeline.system.unknowns;

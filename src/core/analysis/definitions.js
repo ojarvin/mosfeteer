@@ -178,7 +178,6 @@ function valueKey(node) {
  */
 export function chooseDefinitions(rows, options = {}) {
   const variable = options.variable || 's';
-  const limit = options.maxDefinitions ?? MAX_DEFINITIONS;
   const values = new Map();
   const valueKeyOf = (node) => {
     const key = structuralKey(node);
@@ -186,7 +185,7 @@ export function chooseDefinitions(rows, options = {}) {
     return values.get(key);
   };
   const chosen = new Map();
-  while (chosen.size < limit) {
+  while (chosen.size < MAX_DEFINITIONS) {
     const candidates = new Map();
     rows.forEach((expressions, row) => {
       const long = expressions.reduce((sum, value) => sum + leaves(value), 0) >= LONG_ROW_LEAVES;

@@ -5,7 +5,6 @@ import {
   AC_GROUND,
   collectAcGrounds,
   resolveAnalysisContext,
-  resolveMosBulk,
 } from '../src/core/analysis/context.js';
 
 function net(circuit, name, ...refs) {
@@ -31,7 +30,6 @@ test('all global DC reference rails resolve to one AC ground', () => {
   const circuit = referenceCircuit();
   const result = resolveAnalysisContext(circuit, { input: 'VIN', output: 'VOUT' });
   assert.equal(result.ok, true, result.error);
-  assert.equal(result.acGround, AC_GROUND);
   assert.deepEqual([...result.acGroundIds].sort(), ['N3', 'N4']);
   assert.equal(result.nodeAliases.get('N3'), AC_GROUND);
   assert.equal(result.nodeAliases.get('N4'), AC_GROUND);
@@ -41,54 +39,13 @@ test('all global DC reference rails resolve to one AC ground', () => {
   assert.notEqual(result.output.node, AC_GROUND);
 });
 
-test('three-terminal MOS devices use polarity-specific implicit bulk references', () => {
+test('an open explicit bulk is refused, never guessed', () => {
   const circuit = referenceCircuit();
-  circuit.addComponent('nmos', { refdes: 'MN', x: 80, y: 0 });
-  circuit.addComponent('pmos', { refdes: 'MP', x: 320, y: 0 });
-  const result = resolveAnalysisContext(circuit, { input: 'VIN', output: 'VOUT' });
-  assert.equal(result.ok, true, result.error);
-  assert.deepEqual(result.bulks.get('MN'), {
-    ok: true,
-    component: 'MN',
-    kind: 'implicit',
-    reference: 'VSS',
-    netId: null,
-    node: AC_GROUND,
-  });
-  assert.deepEqual(result.bulks.get('MP'), {
-    ok: true,
-    component: 'MP',
-    kind: 'implicit',
-    reference: 'VDD',
-    netId: null,
-    node: AC_GROUND,
-  });
-});
-
-test('moving-source implicit bulk remains a reference, never a source tie', () => {
-  const circuit = referenceCircuit();
-  const mos = circuit.addComponent('nmos', { refdes: 'M1', x: 80, y: 0 });
-  const source = net(circuit, 'SOURCE', 'M1.s');
-  const bulk = resolveMosBulk(circuit, mos, new Set());
-  assert.equal(bulk.kind, 'implicit');
-  assert.equal(bulk.reference, 'VSS');
-  assert.equal(bulk.node, AC_GROUND);
-  assert.equal(bulk.netId, null);
-  assert.notEqual(source.id, bulk.netId);
-});
-
-test('four-terminal MOS devices preserve their explicit bulk net', () => {
-  const circuit = referenceCircuit();
-  const mos = circuit.addComponent('nmosb', { refdes: 'M1', x: 80, y: 0 });
-  const body = net(circuit, 'BODY', 'M1.b');
-  const result = resolveMosBulk(circuit, mos, new Set());
-  assert.equal(result.ok, true);
-  assert.equal(result.kind, 'explicit');
-  assert.equal(result.netId, body.id);
-  assert.equal(result.node, body.id);
-  const grounded = resolveMosBulk(circuit, mos, new Set([body.id]));
-  assert.equal(grounded.node, AC_GROUND);
-  assert.equal(grounded.reference, null);
+  circuit.addComponent('nmosb', { refdes: 'M1', x: 80, y: 0 });
+  const open = resolveAnalysisContext(circuit, { input: 'VIN', output: 'VOUT' });
+  assert.deepEqual(open.diagnostics.errors.map(({ code }) => code), ['unconnected-bulk']);
+  net(circuit, 'BODY', 'M1.b');
+  assert.equal(resolveAnalysisContext(circuit, { input: 'VIN', output: 'VOUT' }).ok, true);
 });
 
 test('context exposes resolved terminal nodes for primitive construction', () => {
@@ -102,7 +59,6 @@ test('context exposes resolved terminal nodes for primitive construction', () =>
   assert.equal(result.terminalNodes.get('M1.d'), drain.id);
   assert.equal(result.terminalNodes.get('M1.s'), source.id);
   assert.equal(result.terminalNodes.get('M1.g'), gate.id);
-  assert.equal(result.bulks.get('M1').node, AC_GROUND);
   assert.ok(mos);
 });
 
@@ -125,13 +81,4 @@ test('explicit AC-ground selections join the reference group without assumptions
   const result = collectAcGrounds(circuit, [bias.id]);
   assert.equal(result.diagnostics.length, 0);
   assert.ok(result.ids.has(bias.id));
-});
-
-test('structured device regions survive context normalization', () => {
-  const circuit = referenceCircuit();
-  const override = { region: 'triode', source: 'form', gmroLarge: true };
-  const result = resolveAnalysisContext(circuit, {
-    input: 'VIN', output: 'VOUT', deviceRegions: new Map([['M1', override]]),
-  });
-  assert.deepEqual(result.deviceRegions.get('M1'), override);
 });

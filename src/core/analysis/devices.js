@@ -35,126 +35,19 @@ function diagnostic(code, message, component = null, severity = 'error', migrati
   };
 }
 
-function asNode(value) {
-  if (value === undefined || value === null || value === '') return null;
-  if (typeof value === 'string' || typeof value === 'number') return String(value);
-  if (typeof value !== 'object') return String(value);
-  if (value.node !== undefined) return asNode(value.node);
-  if (value.nodeId !== undefined) return asNode(value.nodeId);
-  if (value.netId !== undefined) return asNode(value.netId);
-  if (value.id !== undefined) return asNode(value.id);
-  if (value.name !== undefined) return asNode(value.name);
-  return null;
-}
-
-function lookupMap(map, key) {
-  if (!map) return null;
-  if (typeof map.get === 'function') return asNode(map.get(key));
-  if (Object.hasOwn(map, key)) return asNode(map[key]);
-  return null;
-}
-
-function terminalKey(refdes, terminal) {
-  return `${refdes}.${terminal}`;
-}
-
-function terminalNet(circuit, component, terminal) {
-  return circuit.netOfTerminal({ comp: component.refdes, term: terminal });
-}
-
-function contextTerminalNode(circuit, component, terminal, context) {
-  const ref = { comp: component.refdes, term: terminal };
-  const key = terminalKey(component.refdes, terminal);
-  const resolver = context.nodeOfTerminal || context.resolveNode || context.nodeForTerminal;
-  if (typeof resolver === 'function') {
-    const resolved = resolver(ref, component);
-    const node = asNode(resolved);
-    if (node) return node;
-  }
-  for (const map of [context.terminalNodes, context.nodes, context.nodeByTerminal]) {
-    const node = lookupMap(map, key) || lookupMap(map, ref);
-    if (node) return node;
-  }
-  const net = terminalNet(circuit, component, terminal);
-  if (!net) return null;
-  return lookupMap(context.nodeAliases, net.id) || asNode(net.id);
-}
-
-function referenceNode(context, rail) {
-  for (const map of [context.referenceNodes, context.referenceNets, context.rails]) {
-    const node = lookupMap(map, rail);
-    if (node) return node;
-  }
-  const references = context.references;
-  if (references && typeof references === 'object' && !(references instanceof Set)) {
-    const node = lookupMap(references, rail);
-    if (node) return node;
-  }
-  if (context.acGroundNode !== undefined) return asNode(context.acGroundNode);
-  if (context.groundNode !== undefined) return asNode(context.groundNode);
-  return rail;
-}
-
-function nodeFor(circuit, component, terminal, context, { required = true } = {}) {
-  const node = contextTerminalNode(circuit, component, terminal, context);
-  if (!node && required) {
-    return {
-      node: null,
-      error: diagnostic(
-        'missing-terminal-node',
-        `${component.refdes}.${terminal} has no resolved physical net`,
-        component,
-      ),
-    };
-  }
-  return { node, error: null };
+function terminalNode(component, terminal, context) {
+  return context.terminalNodes.get(`${component.refdes}.${terminal}`) ?? null;
 }
 
 /** The nodes of `terminals` by name, as a list, and an error for each that has none. */
-function terminalNodes(circuit, component, terminals, context) {
-  const results = terminals.map((terminal) => [terminal, nodeFor(circuit, component, terminal, context)]);
+function terminalNodes(component, terminals, context) {
+  const results = terminals.map((terminal) => [terminal, terminalNode(component, terminal, context)]);
   return {
-    nodes: Object.fromEntries(results.map(([terminal, { node }]) => [terminal, node])),
-    touched: results.map(([, { node }]) => node).filter(Boolean),
-    diagnostics: results.map(([, { error }]) => error).filter(Boolean),
-  };
-}
-
-function modelOverride(component, context) {
-  const fromContext = lookupDeviceRegion(context.deviceRegions, component.refdes);
-  if (fromContext) return normalizeModel(modelName(fromContext));
-  return normalizeModel(component.analysis?.model);
-}
-
-function modelName(value) {
-  if (!value || typeof value !== 'object') return value;
-  if (value.region !== undefined) return value.region;
-  if (value.model !== undefined) return value.model;
-  return value.triode === true ? 'triode' : value.triode;
-}
-
-function lookupDeviceRegion(models, refdes) {
-  if (!models) return null;
-  if (typeof models.get === 'function') return models.get(refdes) ?? null;
-  if (Object.hasOwn(models, refdes)) {
-    return models[refdes];
-  }
-  return null;
-}
-
-function modelMetadata(component, context, model) {
-  const region = lookupDeviceRegion(context.deviceRegions, component.refdes);
-  return {
-    model,
-    ...(region && typeof region === 'object' ? { deviceRegion: { ...region } } : {}),
-  };
-}
-
-function primitiveMetadata(component, context, model, extra = {}) {
-  return {
-    component: component.refdes,
-    ...modelMetadata(component, context, model),
-    ...extra,
+    nodes: Object.fromEntries(results),
+    touched: results.map(([, node]) => node).filter(Boolean),
+    diagnostics: results.filter(([, node]) => !node).map(([terminal]) => diagnostic(
+      'missing-terminal-node', `${component.refdes}.${terminal} has no resolved physical net`, component,
+    )),
   };
 }
 
@@ -193,16 +86,6 @@ function sourcePrimitive(component, kind, positive, negative) {
   };
 }
 
-function mosOrientation(type) {
-  const pmos = type.startsWith('pmos');
-  return {
-    channel: pmos ? 'p' : 'n',
-    currentDirection: 'drain-to-source',
-    polarity: 1,
-    convention: 'i_ds = gm(v_g-v_s) + gmb(v_b-v_s) + (v_d-v_s)/ro',
-  };
-}
-
 /**
  * Whether this device contributes its own gate capacitances. They are part of
  * the device's small-signal model exactly as `g_m` and `r_o` are -- nobody
@@ -215,7 +98,7 @@ function includesParasitics(component, context) {
   const own = component.analysis?.parasitics;
   if (own === 'include') return true;
   if (own === 'omit') return false;
-  return context?.parasitics === true;
+  return context.parasitics === true;
 }
 
 /** `C_gs` and `C_gd`: the two that set a stage's input pole and drive Miller. */
@@ -238,22 +121,24 @@ function parasiticPrimitives(component, nodes, metadata) {
   ];
 }
 
-function mosPrimitives(component, nodes, model, metadata) {
+/** i_ds = gm(v_g-v_s) + gmb(v_b-v_s) + (v_d-v_s)/ro, drain to source for
+ *  both polarities. */
+function mosPrimitives(component, nodes, metadata) {
   const names = {
     gm: parameterName('gm', component.refdes),
     gmb: parameterName('gmb', component.refdes),
     ro: parameterName('ro', component.refdes),
   };
-  const orientation = mosOrientation(component.type);
+  const channel = component.type.startsWith('pmos') ? 'p' : 'n';
   const explicitBulk = component.def.terminals.some((terminal) => terminal.name === 'b');
   const deviceMetadata = {
     ...metadata,
     device: 'mos',
-    channel: orientation.channel,
+    channel,
     bulk: {
       node: nodes.b,
       implicit: !explicitBulk,
-      ...(!explicitBulk ? { reference: orientation.channel === 'p' ? 'VDD' : 'VSS' } : {}),
+      ...(!explicitBulk ? { reference: channel === 'p' ? 'VDD' : 'VSS' } : {}),
     },
   };
   return [
@@ -294,10 +179,10 @@ function triodePrimitive(component, nodes, metadata) {
   };
 }
 
-function convertMos(circuit, component, context) {
+function convertMos(component, context) {
   const diagnostics = [];
-  const override = lookupDeviceRegion(context.deviceRegions, component.refdes);
-  const model = modelOverride(component, context);
+  const override = context.deviceRegions?.[component.refdes];
+  const model = normalizeModel(override ? override.region : component.analysis?.model);
   if (MOS_CURRENT_SOURCE_MODELS.has(model)) {
     diagnostics.push(diagnostic(
       'legacy-mos-current-source',
@@ -314,13 +199,11 @@ function convertMos(circuit, component, context) {
   }
 
   const hasBulk = component.def.terminals.some((terminal) => terminal.name === 'b');
-  const { nodes, diagnostics: missing } = terminalNodes(circuit, component, ['d', 's', 'g', ...(hasBulk ? ['b'] : [])], context);
+  const { nodes, diagnostics: missing } = terminalNodes(component, ['d', 's', 'g', ...(hasBulk ? ['b'] : [])], context);
   diagnostics.push(...missing);
-  if (!hasBulk) nodes.b = referenceNode(context, component.type.startsWith('pmos') ? 'VDD' : 'VSS');
+  if (!hasBulk) nodes.b = context.referenceNodes.get(component.type.startsWith('pmos') ? 'VDD' : 'VSS');
   if (diagnostics.length) return { primitives: [], diagnostics, nodes: Object.values(nodes).filter(Boolean) };
-  const metadata = primitiveMetadata(component, context, model, override && typeof override === 'object'
-    ? { deviceRegion: { ...override } }
-    : {});
+  const metadata = { component: component.refdes, model, ...(override ? { deviceRegion: { ...override } } : {}) };
   // A device's own capacitances belong to whichever region it is in.
   const parasitics = includesParasitics(component, context)
     ? parasiticPrimitives(component, nodes, { ...metadata, device: 'mos' })
@@ -333,7 +216,7 @@ function convertMos(circuit, component, context) {
     };
   }
   return {
-    primitives: [...mosPrimitives(component, nodes, 'saturation', metadata), ...parasitics],
+    primitives: [...mosPrimitives(component, nodes, metadata), ...parasitics],
     diagnostics,
     nodes: Object.values(nodes),
   };
@@ -358,9 +241,9 @@ export function opampModel(component) {
   return { model: 'ideal', parameter: null };
 }
 
-function convertAmplifier(circuit, component, context) {
+function convertAmplifier(component, context) {
   const names = component.def.terminals.map((terminal) => terminal.name).filter((name) => name !== 'cmfb');
-  const { nodes, touched, diagnostics } = terminalNodes(circuit, component, names, context);
+  const { nodes, touched, diagnostics } = terminalNodes(component, names, context);
   if (diagnostics.length) return { primitives: [], diagnostics, nodes: touched };
   const metadata = { component: component.refdes, device: component.type };
   if (GM_TYPES.has(component.type)) {
@@ -404,8 +287,8 @@ function convertAmplifier(circuit, component, context) {
 /** A diode is its small-signal resistance `r_d = n V_T / I_D` from anode to
  *  cathode, forward biased; marked off (`analysis.resistance` infinite: a
  *  reverse-biased clamp, say), it is open and adds nothing. */
-function convertDiode(circuit, component, context) {
-  const { nodes, touched, diagnostics } = terminalNodes(circuit, component, ['a', 'b'], context);
+function convertDiode(component, context) {
+  const { nodes, touched, diagnostics } = terminalNodes(component, ['a', 'b'], context);
   if (diagnostics.length) return { primitives: [], diagnostics, nodes: touched };
   if (component.analysis?.resistance === 'infinite') return { primitives: [], diagnostics: [], nodes: touched };
   return {
@@ -421,13 +304,13 @@ function convertDiode(circuit, component, context) {
   };
 }
 
-function convertOneComponent(circuit, component, context) {
+function convertOneComponent(component, context) {
   if (IGNORED_TYPES.has(component.type)) return { primitives: [], diagnostics: [], nodes: [] };
-  if (component.type === 'diode') return convertDiode(circuit, component, context);
-  if (MOS_TYPES.has(component.type)) return convertMos(circuit, component, context);
-  if (OPAMP_TYPES.has(component.type) || GM_TYPES.has(component.type)) return convertAmplifier(circuit, component, context);
+  if (component.type === 'diode') return convertDiode(component, context);
+  if (MOS_TYPES.has(component.type)) return convertMos(component, context);
+  if (OPAMP_TYPES.has(component.type) || GM_TYPES.has(component.type)) return convertAmplifier(component, context);
   if (component.type === 'voltage_source' || component.type === 'current_source') {
-    const { nodes, touched, diagnostics } = terminalNodes(circuit, component, ['a', 'b'], context);
+    const { nodes, touched, diagnostics } = terminalNodes(component, ['a', 'b'], context);
     if (diagnostics.length) return { primitives: [], diagnostics, nodes: touched };
     return {
       primitives: [sourcePrimitive(component, component.type === 'voltage_source' ? 'voltage-source' : 'current-source', nodes.a, nodes.b)],
@@ -437,7 +320,7 @@ function convertOneComponent(circuit, component, context) {
   }
   const kind = PASSIVE_TYPES.get(component.type);
   if (kind) {
-    const { nodes, touched, diagnostics } = terminalNodes(circuit, component, ['a', 'b'], context);
+    const { nodes, touched, diagnostics } = terminalNodes(component, ['a', 'b'], context);
     if (diagnostics.length) return { primitives: [], diagnostics, nodes: touched };
     // "Treat as R = infinity" (model.js `setComponentAnalysis`, a per-component
     // small-signal attribute, mirroring the MOS triode `analysis.model`
@@ -449,7 +332,7 @@ function convertOneComponent(circuit, component, context) {
     return { primitives: [twoTerminalPrimitive(component, kind, nodes.a, nodes.b)], diagnostics: [], nodes: touched };
   }
   const terminals = component.def?.terminals
-    ?.map((terminal) => nodeFor(circuit, component, terminal.name, context, { required: false }).node)
+    ?.map((terminal) => terminalNode(component, terminal.name, context))
     .filter(Boolean) || [];
   if (terminals.length) {
     return {
@@ -462,21 +345,13 @@ function convertOneComponent(circuit, component, context) {
   return { primitives: [], diagnostics: [], nodes: [] };
 }
 
-/** Convert one circuit component into flat, exact MNA-ready primitive descriptors. */
-export function componentToPrimitives(circuit, component, context = {}) {
-  if (!circuit || !component) throw new TypeError('component conversion requires a Circuit and component');
-  return convertOneComponent(circuit, component, context || {});
-}
-
 /** Convert each supported electrical component in a Circuit. */
-export function convertCircuitToPrimitives(circuit, context = {}) {
-  if (!circuit?.components?.values) throw new TypeError('primitive conversion requires a Circuit');
-  context = context || {};
+export function convertCircuitToPrimitives(circuit, context) {
   const primitives = [];
   const diagnostics = [];
   const nodes = new Set();
   for (const component of circuit.components.values()) {
-    const converted = convertOneComponent(circuit, component, context);
+    const converted = convertOneComponent(component, context);
     primitives.push(...converted.primitives);
     diagnostics.push(...converted.diagnostics);
     converted.nodes.forEach((node) => nodes.add(node));

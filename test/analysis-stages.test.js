@@ -80,7 +80,7 @@ function twoStageOta({ bridge = false } = {}) {
 }
 
 // The tail, M1, and the diode with r_o -> infinity, as a textbook takes them for G_m.
-const OTA_DEVICES = { M8: { roInfinity: true }, M1: { roInfinity: true }, M3: { roInfinity: true } };
+const OTA_DEVICES = { M8: { neglectChannelLengthModulation: true }, M1: { neglectChannelLengthModulation: true }, M3: { neglectChannelLengthModulation: true } };
 
 test('a differential pair with a mirror load is a stage: its transadmittance, and A_v(0) as the product of the stages', () => {
   const report = analyzeSmallSignalV2(twoStageOta(), { input: 'VINP', output: 'VOUT', devices: OTA_DEVICES });
@@ -174,7 +174,7 @@ function coupledOutput() {
 }
 
 test('a stage over three coupled nodes has the poles and zeros of its block: three capacitors, three poles', () => {
-  const report = analyzeSmallSignalV2(coupledOutput(), { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true, millerApproximation: false });
+  const report = analyzeSmallSignalV2(coupledOutput(), { input: 'VIN', output: 'VOUT', neglectBodyEffect: true, millerApproximation: false });
   assert.equal(report.ok, true, report.error || '');
   const rows = Object.fromEntries(adaptCombinedReport(report).equationEntries.map((entry) => [entry.title, entry.result.equation]));
   const roots = (title) => [...new Set(rows[title].match(/[pz]_\{[\d,]+\}/g))];
@@ -211,7 +211,7 @@ test('the rows of N(s) and D(s): a constant numerator is one value, and a sum be
     'add capacitor C1 --at -200 160 --rot 90', 'add capacitor C2 --at 280 160 --rot 90', 'add capacitor C3 --at 800 160 --rot 90', 'add supply VDD --at 300 -480', 'add ground GND --at 300 320',
     'add input VIN --at -600 0', 'add output VOUT --at 960 -80',
     'connect VIN.p R1.a', 'connect R1.b M1.g C1.a', 'connect M1.d R2.b M2.g C2.a', 'connect M2.d R3.b C3.a VOUT.p', 'connect M1.s M2.s C1.b C2.b C3.b GND.gnd', 'connect R2.a R3.a VDD.p']) runCommand(circuit, line);
-  const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', gmroLarge: false, dominantPoleApproximation: false, millerApproximation: false });
+  const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', highIntrinsicGain: false, dominantPole: false, millerApproximation: false });
   assert.equal(report.ok, true, report.error || '');
   const rows = Object.fromEntries(adaptCombinedReport(report, { nameSubexpressions: false }).equationEntries.map((entry) => [entry.title, entry.result.equation]));
   assert.equal(rows['Numerator of A_v'], 'N_{A_v}(s) = g_{m1} \\, r_{o1} \\, g_{m2} \\, r_{o2} \\, R_{2} \\, R_{3}');

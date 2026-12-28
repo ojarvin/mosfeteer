@@ -117,7 +117,7 @@ test('each transfer function reports its own poles, and none leaves only the imp
 
   const none = adaptCombinedReport(analyzeSmallSignalV2(circuit, { ...ports, transferFunctions: [] }));
   assert.equal(none.complete, true);
-  assert.deepEqual(none.equationOrder, ['Ports', 'AC input impedance', 'DC input impedance', 'AC output impedance', 'DC output impedance']);
+  assert.deepEqual(none.equationEntries.map(({ title }) => title), ['Ports', 'AC input impedance', 'DC input impedance', 'AC output impedance', 'DC output impedance']);
 });
 
 test('a transistor that conducts no current drops out of the port impedances', () => {

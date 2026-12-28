@@ -132,7 +132,7 @@ test('topological display remains exact when all approximations are disabled', (
   for (const id of ['nmos-common-gate', 'nmos-common-drain', 'source-degeneration', 'nmos-cascode', 'pivot-cross-coupled-pair']) {
     const fixture = smallSignalGoldenCorpus.find((fixture) => fixture.id === id);
     const options = { input: 'VIN.p', output: 'VOUT.p', millerApproximation: false,
-      ignoreBodyEffect: false, gmroLarge: false, ...(id.includes('cascode') ? { acGrounds: ['VBIAS'] } : {}) };
+      neglectBodyEffect: false, highIntrinsicGain: false, ...(id.includes('cascode') ? { acGrounds: ['VBIAS'] } : {}) };
     const report = analyzeSmallSignalV2(fixture.build(), options);
     assert.equal(report.ok, true, `${id}: ${report.error}`);
     assert.deepEqual(report.assumptions, [], id);

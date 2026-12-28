@@ -3,133 +3,41 @@ import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import { analyzeSmallSignalV2 } from '../src/core/analysis/engine.js';
 import { adaptCombinedReport } from '../src/core/analysis/report-adapter.js';
-import { add, integer, multiply, rationalFunction, symbol } from '../src/core/analysis/rational.js';
-import { analyzeResponse } from '../src/core/analysis/response.js';
+import { runCommand } from '../src/core/commands.js';
 
-const R = symbol('R');
-const C = symbol('C');
-const s = symbol('s');
-
-function exact(expression) {
-  return analyzeResponse(expression);
+/** A low-pass: R1 from the input to the output, C1 from there to ground. */
+function lowPass(options = {}) {
+  const circuit = new Circuit();
+  for (const line of ['add input VIN --at -240 0', 'add output VOUT --at 400 0', 'add resistor R1 --at 0 0', 'add capacitor C1 --at 240 160',
+    'add ground GND --at 240 400', 'connect VIN.p R1.a', 'connect R1.b C1.a VOUT.p', 'connect C1.b GND.gnd']) runCommand(circuit, line);
+  return analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', ...options });
 }
 
-function fixture(overrides = {}) {
-  return {
-    context: {
-      input: { node: 'VIN', name: 'V_{IN}' },
-      output: { node: 'VOUT', name: 'V_{OUT}' },
-      reference: { node: '0', name: 'AC_GROUND' },
-    },
-    results: {
-      Zin: exact(R),
-      Zout: exact(R),
-      Av: exact(integer(1)),
-    },
-    details: { equations: ['VOUT = VIN'], solution: { 'V(VOUT)': 'VIN' }, log: ['solved'] },
-    smallSignalNetlist: '* v2 netlist',
-    ...overrides,
-  };
-}
-
-test('maps an exact non-reactive response without AC rows', () => {
-  const report = adaptCombinedReport(fixture());
-
-  assert.equal(report.ok, true);
+test('maps the responses, their DC values, the zero-based roots, and the ports', () => {
+  const v2 = lowPass();
+  const report = adaptCombinedReport(v2);
+  assert.equal(report.ok, true, report.error);
   assert.equal(report.complete, true);
-  assert.equal(report.reports.input.equation, 'Z_{in} = R');
-  assert.equal(report.reports.input.frequencyResponse, undefined);
-  assert.equal(report.reports.transfer.acTransfer, undefined);
-  assert.equal(report.reports.transfer.dcGain.equation, 'A_v(0) = 1');
-  assert.deepEqual(report.equationOrder, ['DC input impedance', 'DC output impedance', 'DC voltage gain']);
-  assert.deepEqual(report.reports.transfer.equations, ['VOUT = VIN']);
-  assert.deepEqual(report.reports.transfer.solution, { 'V(VOUT)': 'VIN' });
-  assert.equal(report.smallSignalNetlist, '* v2 netlist');
-});
-
-test('keeps selected ports separate from solved impedance quantities', () => {
-  const report = adaptCombinedReport(fixture());
-
-  assert.deepEqual(report.input, fixture().context.input);
-  assert.deepEqual(report.output, fixture().context.output);
-  assert.deepEqual(report.reference, fixture().context.reference);
-  assert.deepEqual(report.inputPort, report.context.input);
-  assert.deepEqual(report.outputPort, report.context.output);
-  assert.deepEqual(report.referencePort, report.context.reference);
-  assert.strictEqual(report.inputImpedance, report.reports.input);
-  assert.strictEqual(report.outputImpedance, report.reports.output);
-  assert.strictEqual(report.voltageTransfer, report.reports.transfer);
-  assert.notEqual(report.input, report.inputImpedance);
-});
-
-test('maps selected approximations while retaining exact equations', () => {
-  const report = adaptCombinedReport(fixture({
-    assumptions: ['g_mb = 0'],
-    approximations: ['g_m r_o >> 1'],
-    results: {
-      Zin: exact(R),
-      Zout: { exact: exact(multiply(R, symbol('g_m'))), selected: exact(R) },
-      Av: exact(integer(1)),
-    },
-  }));
-
-  const output = report.reports.output;
-  assert.equal(output.equation, 'Z_{out} \\approx R');
-  assert.equal(output.exactEquation, 'Z_{out} = g_{m} \\, R');
-  assert.deepEqual(report.assumptions, ['g_mb = 0']);
-  assert.deepEqual(report.approximations, ['g_m r_o >> 1']);
-});
-
-test('maps reactive responses, DC limits, and zero-based roots', () => {
-  const transfer = rationalFunction(integer(1), add(integer(1), multiply(R, C, s)));
-  const report = adaptCombinedReport(fixture({
-    results: { Zin: exact(rationalFunction(integer(1), multiply(s, C))), Zout: exact(R), Av: exact(transfer) },
-  }));
-
-  assert.equal(report.reports.input.equation, 'Z_{in}(s) = \\frac{1}{s \\, C}');
-  assert.equal(report.reports.transfer.acTransfer.equation, 'A_v(s) = \\frac{1}{s \\, C \\, R + 1}');
-  assert.equal(report.reports.transfer.dcGain.equation, 'A_v(0) = 1');
-  assert.equal(report.reports.transfer.frequencyResponse.poles[0].index, 0);
-  assert.equal(report.reports.transfer.frequencyResponse.poles[0].equation, 'p_{0} = -\\frac{1}{C \\, R}');
-  assert.deepEqual(report.equationOrder, [
-    'AC input impedance', 'DC input impedance', 'DC output impedance',
+  assert.equal(report.reports.transfer.equation, 'A_v(s) = \\frac{1}{s \\, C_{1} \\, R_{1} + 1}');
+  assert.equal(report.dcGain.equation, 'A_v(0) = 1');
+  assert.deepEqual(report.equationEntries.map(({ title }) => title), [
+    'Ports', 'AC input impedance', 'DC input impedance', 'AC output impedance', 'DC output impedance',
     'AC voltage gain', 'DC voltage gain', 'Poles',
   ]);
+  assert.equal(report.equationEntries.at(-1).result.equation, 'p_{0} = -\\frac{1}{C_{1} \\, R_{1}}');
+  assert.deepEqual(report.input, v2.context.input);
+  assert.deepEqual(report.outputPort, v2.context.output);
+  assert.equal(report.smallSignalNetlist, v2.smallSignalNetlist);
 });
 
-test('preserves partial child failures and marks the combined report incomplete', () => {
-  const report = adaptCombinedReport(fixture({
-    results: {
-      Zin: exact(R),
-      Zout: { ok: false, error: 'singular output test', diagnostics: [{ code: 'singular-system' }] },
-      Av: exact(integer(1)),
-    },
-  }));
-
-  assert.equal(report.ok, true);
-  assert.equal(report.complete, false);
-  assert.equal(report.reports.output.ok, false);
-  assert.equal(report.reports.output.error, 'singular output test');
-  assert.deepEqual(report.reports.output.diagnostics, [{ code: 'singular-system' }]);
-});
-
-test('maps a singular combined report into three explicit failures', () => {
-  const report = adaptCombinedReport({
-    ok: false,
-    error: 'singular system',
-    stage: 'solve',
-    diagnostics: [{ code: 'singular-system' }],
-    details: { equations: ['0 = 1'], solution: null, log: ['pivot failed'] },
-  });
-
+test('a failed analysis is three explicit failures', () => {
+  const report = adaptCombinedReport(lowPass({ input: 'NOPE' }));
   assert.equal(report.ok, false);
   assert.equal(report.complete, false);
-  assert.equal(report.reports.input.error, 'singular system');
-  assert.equal(report.reports.output.error, 'singular system');
-  assert.equal(report.reports.transfer.error, 'singular system');
-  assert.equal(report.reports.transfer.stage, 'solve');
-  assert.deepEqual(report.reports.transfer.equations, ['0 = 1']);
-  assert.deepEqual(report.reports.transfer.log, ['pivot failed']);
+  for (const quantity of ['input', 'output', 'transfer']) {
+    assert.equal(report.reports[quantity].ok, false);
+    assert.equal(report.reports[quantity].error, 'unknown input net "NOPE"');
+  }
 });
 
 test('carries network-pre-reduction parallel notation through to the legacy shape the GUI actually renders', () => {
@@ -157,7 +65,7 @@ test('carries network-pre-reduction parallel notation through to the legacy shap
 });
 
 test('does not mutate the v2 report while producing the legacy shape', () => {
-  const input = fixture();
+  const input = lowPass();
   const before = JSON.stringify(input, (_, value) => typeof value === 'bigint' ? `${value}n` : value);
   adaptCombinedReport(input);
   const after = JSON.stringify(input, (_, value) => typeof value === 'bigint' ? `${value}n` : value);

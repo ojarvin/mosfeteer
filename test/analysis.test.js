@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import {
   analyzeSmallSignal,
-  expressionHasFrequency,
 } from '../src/core/analysis/index.js';
 
 function net(circuit, name, ...refs) {
@@ -59,15 +58,12 @@ test('public analysis performs one combined solve for all three quantities', () 
 
   assert.equal(report.ok, true, report.error);
   assert.equal(report.complete, true);
-  assert.deepEqual(report.equationOrder, [
+  assert.deepEqual(report.equationEntries.map(({ title }) => title), [
     'Ports',
     'DC input impedance',
     'DC output impedance',
     'DC voltage gain',
   ]);
-  assert.strictEqual(report.reports.input.solution, report.details.solution);
-  assert.strictEqual(report.reports.output.solution, report.details.solution);
-  assert.strictEqual(report.reports.transfer.solution, report.details.solution);
   assert.strictEqual(report.details.solution, report.details.pipeline.solution);
 });
 
@@ -80,12 +76,12 @@ test('reactive analysis exposes AC, DC, poles, and zero-based indexing', () => {
   assert.equal(report.ok, true, report.error);
   assert.ok(report.reports.input.frequencyResponse?.hasFrequency);
   assert.ok(report.reports.output.frequencyResponse?.hasFrequency);
-  assert.ok(report.reports.transfer.acTransfer);
+  assert.ok(report.reports.transfer.frequencyResponse);
   assert.equal(report.dcGain.ok, true);
   assert.equal(report.dcInputImpedance.ok, true);
   assert.equal(report.dcOutputImpedance.ok, true);
-  assert.equal(report.frequencyResponse.poles[0].index, 0);
-  assert.deepEqual(report.equationOrder, [
+  assert.equal(report.reports.transfer.frequencyResponse.poles[0].index, 0);
+  assert.deepEqual(report.equationEntries.map(({ title }) => title), [
     'Ports',
     'AC input impedance',
     'DC input impedance',
@@ -153,7 +149,6 @@ test('removed legacy controls cannot alter the combined analysis', () => {
   });
 
   assert.equal(legacy.reports.transfer.equation, baseline.reports.transfer.equation);
-  assert.ok(legacy.reports.transfer.acTransfer);
 });
 
 test('missing ports return structured failures', () => {
@@ -213,17 +208,6 @@ test('a rail\'s spellings are one node when the rail is the input', () => {
   assert.match(gains[0], /R_\{1\}/);
   assert.match(gains[0], /R_\{3\}/);
   assert.equal(gains[1], gains[0], 'either spelling picks the one rail');
-});
-
-test('frequency detection understands canonical rational expressions', () => {
-  const report = analyzeSmallSignal(divider({ capacitor: true }), {
-    input: 'VIN',
-    output: 'VOUT',
-  });
-
-  assert.equal(expressionHasFrequency(report.reports.transfer.expression), true);
-  assert.equal(expressionHasFrequency(report.dcGain.expression), false);
-  assert.equal(expressionHasFrequency('gain'), false);
 });
 
 // A diode from VDD to OUT over R1 to ground: supply rejection through it.

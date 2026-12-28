@@ -10,19 +10,11 @@ export function analysisFailure(code, error, details = {}) {
 export const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
 export const lcm = (a, b) => (a * b) / gcd(a, b);
 
-/** First value that is neither undefined nor null. */
-export function firstDefined(...values) {
-  return values.find((value) => value !== undefined && value !== null);
-}
-
 /** Normalize a scalar, array, or set into a list of meaningful values. */
 export function asList(value) {
   if (value === undefined || value === null || value === '') return [];
   return value instanceof Set || Array.isArray(value) ? [...value] : [value];
 }
-
-/** Safe own-property test for plain option/record objects. */
-export const OWN = Object.prototype.hasOwnProperty;
 
 /** Component types modeled as MOS devices. */
 export { MOS_TYPES } from '../mos-size.js';

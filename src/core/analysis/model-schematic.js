@@ -53,30 +53,21 @@ function isGround(node) {
   return node === undefined || node === null || AC_GROUND_NAMES.has(String(node));
 }
 
-/** Accept each primitive shape the pipeline hands out: branches carry `a`/`b`
- * or `terminals`, controlled sources carry `outPlus`/`outMinus`. */
-function normalize(primitive) {
-  if (!primitive || typeof primitive !== 'object') return null;
-  // A differential opamp's common-mode constraint has no branch to draw.
-  if (String(primitive.kind || '').toLowerCase() === 'opamp-cm') return null;
-  const a = primitive.a ?? primitive.terminals?.a ?? primitive.outPlus;
-  const b = primitive.b ?? primitive.terminals?.b ?? primitive.outMinus;
-  if (a === undefined && b === undefined) return null;
-  const controlA = primitive.control?.a ?? primitive.controlPlus;
-  const controlB = primitive.control?.b ?? primitive.controlMinus;
+/** A primitive as the drawing takes it: AC ground is one node. Null for a
+ *  differential opamp's common-mode constraint, which has no branch. */
+function drawnElement(primitive) {
+  const { id, kind, terminals, control, value, metadata = {} } = primitive;
+  if (kind === 'opamp-cm') return null;
+  const node = (name) => (isGround(name) ? AC_GROUND_NODE : name);
   return {
-    id: String(primitive.id || primitive.kind || 'primitive'),
-    kind: String(primitive.kind || '').toLowerCase(),
-    a: isGround(a) ? AC_GROUND_NODE : String(a),
-    b: isGround(b) ? AC_GROUND_NODE : String(b),
-    control: controlA === undefined && controlB === undefined ? null : {
-      a: isGround(controlA) ? AC_GROUND_NODE : String(controlA),
-      b: isGround(controlB) ? AC_GROUND_NODE : String(controlB),
-    },
-    parameter: primitive.parameter ? String(primitive.parameter) : '',
-    value: primitive.value,
-    metadata: primitive.metadata || {},
-    source: primitive,
+    id,
+    kind,
+    a: node(terminals.a),
+    b: node(terminals.b),
+    control: control ? { a: node(control.a), b: node(control.b) } : null,
+    parameter: typeof value === 'string' ? value : '',
+    value,
+    metadata,
   };
 }
 
@@ -374,7 +365,7 @@ function drawModel(report, options, rowHeight) {
     return { ok: false, notes: [], error: 'this analysis produced no small-signal primitives to draw' };
   }
   const withPorts = options.ports !== false;
-  const elements = primitives.map(normalize).filter(Boolean);
+  const elements = primitives.map(drawnElement).filter(Boolean);
   const names = nodeNames(report, options);
   // The node's own name, markup included: label text renders `_{...}`.
   const nodeName = (node) => (!node || node === AC_GROUND_NODE ? '' : String(names.get(node) || node));

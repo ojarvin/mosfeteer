@@ -18,7 +18,6 @@ test('disconnected RLC islands are excluded while ground does not bridge islands
   const result = coupledSubgraph(primitives, ['IN']);
   assert.deepEqual(result.primitiveIndices, [0]);
   assert.deepEqual(result.nodeOrder, ['IN']);
-  assert.deepEqual([...result.nodes], ['IN']);
 });
 
 test('independent current sources do not couple an attached island', () => {
@@ -65,7 +64,7 @@ test('controlled sources use the strict terminal contract', () => {
     p('vccs', 'E1', 'OUT', '0', 1, ['N1', '0']),
   ];
   const result = coupledSubgraph(primitives, ['OUT'], {
-    nodeAliases: { '0': AC_GROUND },
+    nodeAliases: new Map([['0', AC_GROUND]]),
   });
   assert.deepEqual(result.primitiveIndices, [0, 1]);
   assert.deepEqual(result.nodeOrder, ['OUT', 'N1', 'N2']);
@@ -79,14 +78,6 @@ test('controlled sources retain output and control dependencies', () => {
   const result = coupledSubgraph(primitives, ['OUT']);
   assert.deepEqual(result.primitiveIndices, [0, 1]);
   assert.deepEqual(result.nodeOrder, ['OUT', 'MIRROR']);
-});
-
-test('unsupported controlled-source kinds are ignored by the relevance graph', () => {
-  const result = coupledSubgraph([
-    p('vcvs', 'E1', 'OUT', '0', 1, ['IN', '0']),
-  ], ['OUT']);
-  assert.equal(result.primitives.length, 0);
-  assert.deepEqual(result.diagnostics, []);
 });
 
 test('graph ordering follows primitive order and uses linear queue traversal', () => {
@@ -107,13 +98,8 @@ test('splitAtNode separates two branches joined only at the boundary node', () =
     p('resistor', 'R3', 'B', 'OUT'),
     p('resistor', 'R4', 'B', AC_GROUND),
   ];
-  const split = splitAtNode(primitives, 'OUT');
-  assert.equal(split.components.length, 2);
-  assert.deepEqual(split.shunts, []);
-  const groups = split.components.map(({ primitiveIndices }) => [...primitiveIndices].sort());
-  assert.deepEqual(groups.sort(), [[0, 1], [2, 3]]);
-  assert.equal(split.componentOf('OUT'), null);
-  assert.notEqual(split.componentOf('A'), split.componentOf('B'));
+  const split = splitAtNode(primitives, 'OUT', {});
+  assert.deepEqual(split, [[0, 1], [2, 3]]);
 });
 
 test('splitAtNode refuses a split when a controlled source crosses branches', () => {
@@ -124,10 +110,10 @@ test('splitAtNode refuses a split when a controlled source crosses branches', ()
     p('resistor', 'R4', 'B', AC_GROUND),
     p('vccs', 'GX', 'A', AC_GROUND, 1, ['B', AC_GROUND]),
   ];
-  assert.equal(splitAtNode(primitives, 'OUT'), null);
+  assert.equal(splitAtNode(primitives, 'OUT', {}), null);
 });
 
-test('splitAtNode reports a direct node-to-ground shunt separately', () => {
+test('splitAtNode gives a direct node-to-ground shunt a component of its own', () => {
   const primitives = [
     p('resistor', 'R1', 'A', 'OUT'),
     p('resistor', 'R2', 'A', AC_GROUND),
@@ -135,9 +121,8 @@ test('splitAtNode reports a direct node-to-ground shunt separately', () => {
     p('resistor', 'R4', 'B', AC_GROUND),
     p('resistor', 'RSHUNT', 'OUT', AC_GROUND),
   ];
-  const split = splitAtNode(primitives, 'OUT');
-  assert.equal(split.components.length, 2);
-  assert.deepEqual(split.shunts, [4]);
+  const split = splitAtNode(primitives, 'OUT', {});
+  assert.deepEqual(split, [[0, 1], [2, 3], [4]]);
 });
 
 test('splitAtNode returns null when the node is not an articulation point', () => {
@@ -146,5 +131,5 @@ test('splitAtNode returns null when the node is not an articulation point', () =
     p('resistor', 'R2', 'A', 'B'),
     p('resistor', 'R3', 'B', 'OUT'),
   ];
-  assert.equal(splitAtNode(primitives, 'OUT'), null);
+  assert.equal(splitAtNode(primitives, 'OUT', {}), null);
 });

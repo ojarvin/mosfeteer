@@ -6,7 +6,7 @@ import { convertCircuitToPrimitives } from '../src/core/analysis/devices.js';
 import { createRationalOps } from '../src/core/analysis/algebra-ops.js';
 import { buildExactAnalysisPipeline, toMnaPrimitives } from '../src/core/analysis/pipeline.js';
 import { buildMNA } from '../src/core/analysis/mna.js';
-import { processResponses } from '../src/core/analysis/response.js';
+import { analyzeResponse } from '../src/core/analysis/response.js';
 import { solveMNA } from '../src/core/analysis/solve.js';
 import { applyApproximations } from '../src/core/analysis/approximation.js';
 import {
@@ -47,12 +47,9 @@ function symbolicPipeline(fixtureId, options = {}) {
     assert.fail(`${fixtureId}: exact symbolic pipeline threw: ${error.message}`);
   }
   assert.equal(report.ok, true, `${fixtureId}: ${report.stage || 'pipeline'}: ${report.error || 'unknown failure'}`);
-  const responses = processResponses({
-    Av: report.queries.transfer.value,
-    Zin: report.queries.inputImpedance.value,
-    Zout: report.queries.outputImpedance.value,
-  }, { maxOperations: 100000 });
-  return { fixture, ops, report, responses };
+  const { transfer, inputImpedance, outputImpedance } = report.queries;
+  const [Av, Zin, Zout] = [transfer, inputImpedance, outputImpedance].map(({ value }) => analyzeResponse(value, { maxOperations: 100000 }));
+  return { fixture, ops, report, responses: { Av, Zin, Zout } };
 }
 
 function assertExpression(actual, expected, message = '') {
@@ -155,7 +152,7 @@ test('reports an RL high-pass origin zero through the production response reduce
     input: 'VIN', output: 'VOUT', ops, s: ops.s(), valueOf,
   });
   assert.equal(report.ok, true, report.error);
-  const response = processResponses({ Av: report.queries.transfer.value }, { maxOperations: 100000 }).Av;
+  const response = analyzeResponse(report.queries.transfer.value, { maxOperations: 100000 });
   assert.equal(response.hasFrequency, true);
   assert.equal(response.dc.kind, 'zero');
   assert.equal(response.zeros.length, 1);
@@ -209,8 +206,7 @@ test('retains source-follower body effect in the exact symbolic transfer', () =>
 test('applies gmb=0 after solving without changing the source-follower topology', () => {
   const { transfer } = oneInputTransfer(sourceFollower());
   const result = applyApproximations(transfer, {
-    parameters: { M1: { gm: 'gm1', gmb: 'gmb1', ro: 'ro1' } },
-    global: { gmb0: true },
+    devices: { M1: { id: 'M1', gm: 'gm1', gmb: 'gmb1', ro: 'ro1', neglectBodyEffect: true } },
   });
   const expected = rationalFunction(
     multiply(symbol('RS'), symbol('gm1'), symbol('ro1')),
@@ -223,8 +219,7 @@ test('applies gmb=0 after solving without changing the source-follower topology'
 test('gives r_o infinity precedence over high-intrinsic-gain reduction', () => {
   const exact = rationalFunction(add(symbol('ro1'), symbol('gmb1'), symbol('gm1')));
   const result = applyApproximations(exact, {
-    parameters: { M1: { gm: 'gm1', gmb: 'gmb1', ro: 'ro1' } },
-    global: { gmb0: true, roInfinity: true, highIntrinsicGain: true },
+    devices: { M1: { id: 'M1', gm: 'gm1', gmb: 'gmb1', ro: 'ro1', neglectBodyEffect: true, neglectChannelLengthModulation: true, highIntrinsicGain: true } },
   });
   assertRational(result.selected, rationalFunction(symbol('ro1')));
   assert.deepEqual(result.assumptions, ['g_mb = 0 (M1)', 'r_o -> infinity (M1)']);
@@ -235,7 +230,7 @@ test('does not let a disconnected reactive island change the selected port solve
   const { responses, report } = symbolicPipeline('disconnected-reactive-island');
   const ro1 = symbol('ro1');
   const RD = symbol('RD');
-  assert.equal(report.coupled.primitives.some(({ component }) => component === 'CISO'), false);
+  assert.equal(report.selected.some(({ metadata }) => metadata.component === 'CISO'), false);
   assertRational(responses.Zout.expression, rationalFunction(multiply(RD, ro1), add(RD, ro1)), 'isolated-island Zout');
 });
 

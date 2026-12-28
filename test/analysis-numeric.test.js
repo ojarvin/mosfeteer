@@ -56,7 +56,7 @@ const SLOW_WITH_CAPACITANCES = new Set(['explicit-bulk-moving-source', 'source-d
 
 test('the numeric model agrees with the exact solve over the whole corpus', () => {
   let checked = 0;
-  for (const settings of [{}, { parasitics: true, ignoreBodyEffect: false, millerApproximation: false }]) {
+  for (const settings of [{}, { parasitics: true, neglectBodyEffect: false, millerApproximation: false }]) {
     for (const entry of smallSignalGoldenCorpus) {
       // Two circuits take seconds to solve symbolically with every capacitance.
       if (settings.parasitics && SLOW_WITH_CAPACITANCES.has(entry.id)) continue;

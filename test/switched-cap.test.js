@@ -4,7 +4,7 @@ import { Circuit } from '../src/core/model.js';
 import { runCommand } from '../src/core/commands.js';
 import { removeTimingDiagram } from '../src/core/timing-diagram.js';
 import { analyzeSwitchedCap, switchedCapNoiseFigures, switchedCapPhases } from '../src/core/analysis/switched-cap.js';
-import { integer, rationalAt, substituteRational } from '../src/core/analysis/rational.js';
+import { evaluateExpression } from '../src/core/analysis/bode.js';
 import { responseCurve, transferTex } from '../src/core/analysis/signal-flow.js';
 
 /**
@@ -56,10 +56,7 @@ test('the stray-insensitive integrator: (CS/CF) z^-1 / (1 - z^-1) read at the en
   assert.equal(atPhi2.tex, '\\frac{\\frac{C_{S}}{C_{F}}}{1 - z^{-1}}');
   // In numbers: at z = -1 (half the sample rate), CS = 2, CF = 1:
   // 2 z^-1 / (1 - z^-1) = -2 / 2 = -1.
-  const numbered = substituteRational(atPhi1.value, new Map([['CS', integer(2)], ['CF', integer(1)]]));
-  const at = rationalAt(numbered, integer(-1));
-  assert.equal(at.numerator, -1n);
-  assert.equal(at.denominator, 1n);
+  assert.equal(numberAt(atPhi1.value, { CS: 2, CF: 1 }, -1), -1);
 });
 
 test('the inverting integrator: -(CS/CF) / (1 - z^-1) read at the end of φ1', () => {
@@ -141,11 +138,7 @@ test('a fully differential op-amp: its outputs symmetric about ground, each half
   assert.equal(minus.ok, true, minus.error);
   // Both halves' capacitors equal (CS, CF): each output half of
   // (CS/CF) z^-1 / (1 - z^-1), the two opposite.
-  const at = (result) => {
-    const numbered = substituteRational(result.value, new Map([['CSP', integer(2)], ['CSM', integer(2)], ['CFP', integer(1)], ['CFM', integer(1)]]));
-    const value = rationalAt(numbered, integer(-1));
-    return Number(value.numerator) / Number(value.denominator);
-  };
+  const at = (result) => numberAt(result.value, { CSP: 2, CSM: 2, CFP: 1, CFM: 1 }, -1);
   assert.equal(at(plus), -0.5);
   assert.equal(at(minus), 0.5);
 });
@@ -170,11 +163,7 @@ test('a finite-gain op-amp (its small-signal model, gain A1): the integrator lea
   assert.deepEqual(result.gains, ['A1']);
   // By hand, read at the end of φ2 with the virtual ground at -v_o / A:
   // H = C_S / (C_F (1 + 1/A) + C_S / A - C_F (1 + 1/A) z^-1).
-  const at = (values, z) => {
-    const numbered = substituteRational(result.value, new Map(Object.entries(values).map(([name, value]) => [name, integer(value)])));
-    const value = rationalAt(numbered, integer(z));
-    return Number(value.numerator) / Number(value.denominator);
-  };
+  const at = (values, z) => numberAt(result.value, values, z);
   const byHand = ({ CS, CF, A1 }, z) => CS / (CF * (1 + 1 / A1) + CS / A1 - CF * (1 + 1 / A1) / z);
   for (const values of [{ CS: 2, CF: 1, A1: 10 }, { CS: 3, CF: 2, A1: 100 }]) {
     for (const z of [-1, 2, 5]) assert.ok(Math.abs(at(values, z) - byHand(values, z)) < 1e-12, `${JSON.stringify(values)} z=${z}`);
@@ -189,13 +178,6 @@ test('a finite-gain op-amp (its small-signal model, gain A1): the integrator lea
   assert.match(gbw.error, /U1/);
 });
 
-/** A noise entry in numbers, at z = `z` (white noise is the same at any). */
-const noiseAt = (value, values, z = 1) => {
-  const numbered = substituteRational(value, new Map(Object.entries(values).map(([name, number]) => [name, integer(number)])));
-  const at = rationalAt(numbered, integer(z));
-  return Number(at.numerator) / Number(at.denominator);
-};
-
 test('kT/C noise: the integrator samples kT/C_S in each phase, 2kT/C_S in all, input-referred', () => {
   for (const options of [{ readout: 0 }, {}, { inverting: true }]) {
     const result = analyzeSwitchedCap(integrator({ inverting: options.inverting }), { readout: options.readout, noise: true });
@@ -203,8 +185,8 @@ test('kT/C noise: the integrator samples kT/C_S in each phase, 2kT/C_S in all, i
     const rows = result.noise.contributors;
     assert.deepEqual(rows.map((row) => row.capacitors), [['CS'], ['CS']]);
     assert.deepEqual(rows.map((row) => row.switches), options.inverting ? [['S1', 'S4'], ['S2', 'S3']] : [['S1', 'S3'], ['S2', 'S4']]);
-    assert.equal(noiseAt(rows[0].input, { CS: 4 }), 0.25);
-    assert.equal(noiseAt(result.noise.total.input, { CS: 4 }), 0.5);
+    assert.equal(numberAt(rows[0].input, { CS: 4 }), 0.25);
+    assert.equal(numberAt(result.noise.total.input, { CS: 4 }), 0.5);
   }
 });
 
@@ -217,7 +199,7 @@ test('kT/C noise with a finite-gain op-amp: the gain moves noise and signal alik
   circuit.components.get('U1').analysis.model = 'finite-gain';
   const result = analyzeSwitchedCap(circuit, { readout: 0, noise: true });
   assert.equal(result.noise.ok, true, result.noise.error);
-  assert.equal(noiseAt(result.noise.total.input, { CS: 4, A1: 7 }), 0.5);
+  assert.equal(numberAt(result.noise.total.input, { CS: 4, A1: 7 }), 0.5);
   // Each row reduced: no (1 + A1)^2 over and under.
   for (const row of result.noise.contributors) assert.equal(transferTex(row.input, 'z', { symbolicLead: true }), '\\frac{1}{C_{S}}');
 });
@@ -232,7 +214,7 @@ test('kT/C noise of matched differential halves: each half samples twice, every 
   assert.equal(result.noise.ok, true, result.noise.error);
   assert.deepEqual(result.noise.contributors.map((row) => row.capacitors.join()), ['CSP', 'CSM', 'CSP', 'CSM']);
   // Referred to the one input V_INP (H = C_S / 2C_F): kT/C_S a sample each.
-  assert.equal(noiseAt(result.noise.total.input, { C_S: 2 }), 2);
+  assert.equal(numberAt(result.noise.total.input, { C_S: 2 }), 2);
 });
 
 test('kT/C noise of unmatched halves reads in symbols, as the calculator gives it in numbers', () => {
@@ -245,7 +227,7 @@ test('kT/C noise of unmatched halves reads in symbols, as the calculator gives i
   // The same total at numbers as the numeric solve gives, at two values of z.
   const numbers = { CSP: 2, CSM: 3, CFP: 5, CFM: 7 };
   const numeric = analyzeSwitchedCap(circuit, { input: 'VINP', output: 'VOUTP', readout: 0, noise: true, numbers });
-  for (const z of [2, 3]) assert.ok(Math.abs(noiseAt(result.noise.total.input, numbers, z) - noiseAt(numeric.noise.total.input, {}, z)) < 1e-12);
+  for (const z of [2, 3]) assert.ok(Math.abs(numberAt(result.noise.total.input, numbers, z) - numberAt(numeric.noise.total.input, {}, z)) < 1e-12);
   // Past its budget it is refused, and the calculator still gives its numbers.
   const refused = analyzeSwitchedCap(circuit, { input: 'VINP', output: 'VOUTP', readout: 0, noise: true, noiseMaxOperations: 1000 });
   assert.equal(refused.noise.ok, false);
@@ -270,6 +252,9 @@ test('the noise calculator: sqrt(kT/C) a sample, the RMS over the band to f_s/2,
 });
 
 import { STRAY, switchedCapStrays } from '../src/core/analysis/switched-cap.js';
+
+/** A result in numbers, at z = `z` (white noise is the same at any). */
+const numberAt = (value, values, z = 1) => evaluateExpression(value, { ...values, z });
 
 test('plate parasitics: none reach the stray-insensitive integrator; the sensitive one\'s floating plate adds its stray to C_S', () => {
   // Every plate of the stray-insensitive integrator is held in every phase:
@@ -397,7 +382,7 @@ test('a gap between the phases, no switch closed: C_S keeps its charge, and H(z)
   const tex = [0, 1, 2, 3].map((readout) => {
     const result = analyzeSwitchedCap(circuit, { readout, noise: true });
     assert.equal(result.ok, true, result.error);
-    assert.equal(noiseAt(result.noise.total.input, { CS: 4 }), 0.5);
+    assert.equal(numberAt(result.noise.total.input, { CS: 4 }), 0.5);
     return result.tex;
   });
   const [delayed, direct] = ['\\frac{\\frac{C_{S}}{C_{F}} z^{-1}}{1 - z^{-1}}', '\\frac{\\frac{C_{S}}{C_{F}}}{1 - z^{-1}}'];
@@ -418,7 +403,7 @@ test('kT/C noise through a capacitive T in the feedback: its middle node moves w
     const result = analyzeSwitchedCap(drawing([...parts, ...beside], 'φ1=10 φ2=01'), { noise: true });
     assert.equal(result.ok, true, result.error);
     assert.equal(result.noise.ok, true, result.noise.error);
-    assert.equal(noiseAt(result.noise.total.input, { CS: 4, CF: 3, CG: 5, CT: 7, CP: 2 }), 0.5);
+    assert.equal(numberAt(result.noise.total.input, { CS: 4, CF: 3, CG: 5, CT: 7, CP: 2 }), 0.5);
   }
 });
 

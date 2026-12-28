@@ -15,17 +15,8 @@
  *   caller, so a symbolic caller can pass `s*C` and `s*L` directly.
  */
 
-const REQUIRED_OPS = Object.freeze([
-  'add', 'sub', 'mul', 'div', 'neg', 'isZero',
-]);
-
-const MNA_OPS = Object.freeze([
-  'zero', 'one', ...REQUIRED_OPS,
-]);
-
-function firstDefined(...values) {
-  return values.find((value) => value !== undefined);
-}
+/** The functions an algebra must have, beside `zero` and `one`. */
+const REQUIRED_OPS = Object.freeze(['add', 'sub', 'mul', 'div', 'neg', 'isZero']);
 
 /** Return a ring implementation for ordinary JavaScript numbers. */
 export function numberOps() {
@@ -43,13 +34,8 @@ export function numberOps() {
 
 /** Validate the deliberately minimal algebra contract used by MNA/solve. */
 export function validateMnaOps(ops) {
-  if (!ops || typeof ops !== 'object') throw new TypeError('MNA ops are required');
-  for (const name of MNA_OPS) {
-    const valid = ['zero', 'one'].includes(name)
-      ? Object.prototype.hasOwnProperty.call(ops, name)
-      : typeof ops[name] === 'function';
-    if (!valid) throw new TypeError(`MNA ops.${name} is required`);
-  }
+  for (const name of ['zero', 'one']) if (!Object.hasOwn(ops, name)) throw new TypeError(`MNA ops.${name} is required`);
+  for (const name of REQUIRED_OPS) if (typeof ops[name] !== 'function') throw new TypeError(`MNA ops.${name} is required`);
   return ops;
 }
 
@@ -70,10 +56,6 @@ function sourceVector(value, columnCount, ops, role) {
     throw new RangeError(`${role} has ${value.length} RHS values; expected ${columnCount}`);
   }
   return [...value];
-}
-
-function branchName(element, index) {
-  return String(element.id || `${element.kind}${index + 1}`);
 }
 
 function nodeList(elements, requested, groundSet) {
@@ -111,7 +93,6 @@ function stampVccs(matrix, element, nodeIndex, ops) {
   const controlPlus = nodeIndex.get(asNode(element.control.a, 'VCCS control.a'));
   const controlMinus = nodeIndex.get(asNode(element.control.b, 'VCCS control.b'));
   const gm = element.value;
-  if (gm === undefined) throw new TypeError('VCCS transconductance is required');
 
   // I(outPlus -> outMinus) = gm * (V(controlPlus) - V(controlMinus)).
   addMatrixEntry(matrix, outPlus, controlPlus, gm, ops);
@@ -124,53 +105,12 @@ function branchElement(kind) {
   return kind === 'voltage-source' || kind === 'inductor' || kind === 'opamp' || kind === 'opamp-cm';
 }
 
-function normalizedKind(element) {
-  return String(element.kind || '').toLowerCase().replaceAll('_', '-');
-}
-
-// Legacy MNA descriptors are normalized here, before the strict stamping path.
-function normalizeElement(element) {
-  if (!element || typeof element !== 'object') throw new TypeError('MNA elements must be objects');
-  const kind = normalizedKind(element);
-  if (!kind) throw new TypeError('MNA element kind is required');
-  const id = element.id ?? element.name;
-  if (!id) throw new TypeError('MNA element id is required');
-  const terminals = element.terminals || {
-    a: element.a ?? element.outPlus ?? element.positive ?? element.p,
-    b: element.b ?? element.outMinus ?? element.negative ?? element.n,
-  };
-  const control = element.control || (kind === 'vccs' || kind === 'opamp' ? {
-    a: element.controlPlus ?? element.cp,
-    b: element.controlMinus ?? element.cn,
-  } : undefined);
-  const value = firstDefined(
-    element.value,
-    kind === 'resistor' ? element.resistance : undefined,
-    kind === 'capacitor' ? element.admittance : undefined,
-    kind === 'inductor' ? element.impedance : undefined,
-    kind === 'vccs' ? element.gm : undefined,
-    kind === 'voltage-source' ? element.voltage : undefined,
-    kind === 'current-source' ? element.current : undefined,
-  );
-  if (!terminals || terminals.a === undefined || terminals.b === undefined) {
-    throw new TypeError(`MNA ${kind} terminals.a and terminals.b are required`);
-  }
+/** Each element has its two terminals and a value, a controlled one its control pair. */
+function checkElement({ kind, terminals, control, value }) {
+  if (terminals?.a === undefined || terminals?.b === undefined) throw new TypeError(`MNA ${kind} terminals.a and terminals.b are required`);
   if (value === undefined) throw new TypeError(`MNA ${kind} value is required`);
-  if ((kind === 'vccs' || kind === 'opamp') && (!control || control.a === undefined || control.b === undefined)) {
+  if ((kind === 'vccs' || kind === 'opamp') && (control?.a === undefined || control?.b === undefined)) {
     throw new TypeError(`MNA ${kind} control.a and control.b are required`);
-  }
-  return {
-    kind,
-    id: String(id),
-    terminals: { a: terminals.a, b: terminals.b },
-    value,
-    ...(control ? { control: { a: control.a, b: control.b } } : {}),
-  };
-}
-
-function matrixShape(value, name, rows, columns) {
-  if (!Array.isArray(value) || value.length !== rows || value.some((row) => !isVector(row) || row.length !== columns)) {
-    throw new RangeError(`${name} must be a ${rows}x${columns} matrix`);
   }
 }
 
@@ -178,24 +118,16 @@ function matrixShape(value, name, rows, columns) {
  * Build one MNA matrix and any number of RHS columns.
  *
  * `options.rhsCount` fixes the number of excitations. Otherwise it is inferred
- * from vector-valued source values and defaults to one. `options.rhs` can add
- * an already prepared row-major RHS matrix after source stamps.
+ * from vector-valued source values and defaults to one.
  */
-export function buildMNA(inputElements = [], options = {}) {
+export function buildMNA(elements = [], options = {}) {
   const ops = validateMnaOps(options.ops || numberOps());
-  const elements = inputElements.map(normalizeElement);
+  elements.forEach(checkElement);
   const ground = String(options.ground ?? '0');
   const groundSet = new Set([ground, ...(options.grounds || [])].map(String));
-  const explicitRhs = options.rhs;
   const sourceWidths = elements
     .filter((element) => ['voltage-source', 'current-source'].includes(element.kind))
-    .map((element) => {
-      const value = element.value ?? ops.zero;
-      return isVector(value) ? value.length : 1;
-    });
-  if (explicitRhs !== undefined && Array.isArray(explicitRhs) && explicitRhs.length) {
-    sourceWidths.push(isVector(explicitRhs[0]) ? explicitRhs[0].length : 0);
-  }
+    .map(({ value }) => (isVector(value) ? value.length : 1));
   const inferredWidth = Math.max(1, ...sourceWidths);
   const columnCount = options.rhsCount ?? inferredWidth;
   if (!Number.isInteger(columnCount) || columnCount < 1) throw new RangeError('rhsCount must be a positive integer');
@@ -206,15 +138,14 @@ export function buildMNA(inputElements = [], options = {}) {
   const nodes = nodeList(elements, options.nodes, groundSet);
   const nodeIndex = new Map(nodes.map((node, index) => [node, index]));
   const branchElements = elements.filter((element) => branchElement(element.kind));
-  const branches = branchElements.map((element, index) => ({
+  const branches = branchElements.map((element) => ({
     element,
-    name: branchName(element, index),
+    name: String(element.id),
     kind: ['inductor', 'opamp', 'opamp-cm'].includes(element.kind) ? element.kind : 'voltage-source',
   }));
   if (new Set(branches.map((branch) => branch.name)).size !== branches.length) {
     throw new RangeError('MNA branch names must be unique');
   }
-  const branchIndex = new Map(branches.map((branch, index) => [branch.name, nodes.length + index]));
   const branchColumn = new Map(branches.map((branch, index) => [branch.element, nodes.length + index]));
   const unknowns = [
     ...nodes.map((node) => `V(${node})`),
@@ -252,8 +183,7 @@ export function buildMNA(inputElements = [], options = {}) {
         stampVccs(matrix, element, nodeIndex, ops);
         break;
       case 'current-source': {
-        const current = element.value ?? ops.zero;
-        const values = sourceVector(current, columnCount, ops, `${element.kind} source`);
+        const values = sourceVector(element.value, columnCount, ops, `${element.kind} source`);
         for (let column = 0; column < columnCount; column++) {
           if (a !== undefined && !ops.isZero(values[column])) rhs[a][column] = ops.sub(rhs[a][column], values[column]);
           if (b !== undefined && !ops.isZero(values[column])) rhs[b][column] = ops.add(rhs[b][column], values[column]);
@@ -263,8 +193,7 @@ export function buildMNA(inputElements = [], options = {}) {
       case 'voltage-source': {
         const branch = branchColumn.get(element);
         stampBranchKcl(a, b, branch);
-        const voltage = element.value ?? ops.zero;
-        const values = sourceVector(voltage, columnCount, ops, `${element.kind} source`);
+        const values = sourceVector(element.value, columnCount, ops, `${element.kind} source`);
         for (let column = 0; column < columnCount; column++) {
           if (!ops.isZero(values[column])) rhs[branch][column] = ops.add(rhs[branch][column], values[column]);
         }
@@ -307,17 +236,9 @@ export function buildMNA(inputElements = [], options = {}) {
     }
   }
 
-  if (explicitRhs !== undefined) {
-    matrixShape(explicitRhs, 'rhs', size, columnCount);
-    for (let row = 0; row < size; row++) {
-      for (let column = 0; column < columnCount; column++) {
-        rhs[row][column] = ops.add(rhs[row][column], explicitRhs[row][column]);
-      }
-    }
-  }
   const opamps = elements.filter((element) => element.kind === 'opamp');
   if (opamps.length) {
-    return reduceNullors({ ops, ground, nodes, branches, columnCount, unknowns, matrix, rhs }, opamps.map((element) => ({
+    return reduceNullors({ ops, nodes, branches, columnCount, unknowns, matrix, rhs }, opamps.map((element) => ({
       out: indexOf(element.terminals.a),
       ref: indexOf(element.terminals.b),
       plus: indexOf(element.control.a),
@@ -330,19 +251,12 @@ export function buildMNA(inputElements = [], options = {}) {
   return {
     ok: true,
     ops,
-    ground,
     nodes,
     branches,
     rhsCount: columnCount,
     unknowns,
-    nodeVoltageUnknowns: nodes.map((node) => `V(${node})`),
-    branchCurrentUnknowns: branches.map((branch) => `I(${branch.name})`),
-    nodeIndex,
-    branchIndex,
     A: matrix,
     B: rhs,
-    matrix,
-    rhs,
   };
 }
 
@@ -426,19 +340,12 @@ function reduceNullors(system, opamps) {
   return {
     ok: true,
     ops,
-    ground: system.ground,
     nodes,
     branches,
     rhsCount: columnCount,
     unknowns: reducedUnknowns,
-    nodeVoltageUnknowns: nodes.map((node) => `V(${node})`),
-    branchCurrentUnknowns: branches.map((branch) => `I(${branch.name})`),
-    nodeIndex: new Map(nodes.map((node) => [node, reducedUnknowns.indexOf(`V(${node})`)])),
-    branchIndex: new Map(branches.map((branch) => [branch.name, reducedUnknowns.indexOf(`I(${branch.name})`)])),
     A,
     B,
-    matrix: A,
-    rhs: B,
     nullorReduced: true,
     aliases,
   };

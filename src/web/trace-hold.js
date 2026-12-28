@@ -31,21 +31,48 @@ function saveHolds(mode, records) {
 
 /**
  * A graph's held traces for analysis `mode`: `traces()` the graph's list;
- * `heldLabel(trace)` and `liveLabel(trace)` name a held and a live one;
- * `isOf(record, trace)` tells whether a record was held from a live trace;
- * `heldFrom(record, live)` makes a held trace; `skip(record)` a record that
- * is not a trace of this list. Returns { holds, holdsChanged, label(trace),
- * shown(), restore() }: `shown()` the traces checked, each named, and
- * `restore()` the held traces whose live one is on the graph again (a
- * Derive brought it back). They are made from their records.
+ * `numbers()` gives a function from a name to its number now; `tex()` one
+ * from a name to its TeX; `keep(trace)`
+ * what a record keeps of the trace held (its `values`); `remake(record,
+ * live)` what the held trace has in place of the live one's, and
+ * `asDrawn(live)` the live trace as it is drawn now. `keyOf(trace)` is the
+ * live trace's identity; `isOf(record, trace)` tells whether a record was
+ * held from it; `skip(record)` a record that is not a trace of this list;
+ * `colored()` all that has a color on the graph; `redraw()` draws it again.
+ * Returns { holds, holdsChanged, label(trace), hold(trace), shown(),
+ * restore() }: `hold(trace)` puts a copy at the numbers now on the graph, in
+ * a color of its own; `shown()` the traces checked, each named; and
+ * `restore()` the held traces whose live one is on the graph again (a Derive
+ * brought it back). They are made from their records.
  */
-export function heldTraces(mode, { traces, heldLabel, liveLabel, isOf, heldFrom, skip = () => false }) {
+export function heldTraces(mode, {
+  traces, numbers, tex, keep, remake = () => ({}), asDrawn = (live) => live, keyOf = (trace) => trace.id,
+  isOf = (record, trace) => record.of === keyOf(trace), skip = () => false, colored = traces, redraw,
+  valuesOf = (trace) => trace.held.values,
+}) {
   const holds = () => savedHolds(mode);
-  const label = (trace) => (trace.held ? heldLabel(trace) : liveLabel(trace));
+  const holdsChanged = (records) => saveHolds(mode, records);
+  // A held trace by the numbers it was held at that differ from now; a live
+  // one, beside its held copies, by its numbers now for the names theirs give.
+  const label = (trace) => {
+    const now = numbers();
+    const names = tex?.();
+    if (trace.held) return heldName(trace.held.base, differing(valuesOf(trace), now, { tex: names }));
+    return liveName(trace.label, traces().filter((t) => t.held?.of === keyOf(trace)).flatMap((t) => differingNames(valuesOf(t), now)), now, { tex: names });
+  };
+  const heldFrom = (record, live) => ({
+    ...live, id: `${live.id}\n${record.key}`, color: record.color, on: record.on !== false, ...remake(record, live), held: { ...record, of: keyOf(live) },
+  });
   return {
     holds,
-    holdsChanged: (records) => saveHolds(mode, records),
+    holdsChanged,
     label,
+    hold(trace) {
+      const record = { key: holdKey(), of: keyOf(trace), base: trace.label, color: freeTraceColor(colored()), ...keep(trace) };
+      holdsChanged([...holds(), record]);
+      traces().push(heldFrom(record, asDrawn(trace)));
+      redraw();
+    },
     shown: () => traces().filter((trace) => trace.on).map((trace) => ({ ...trace, label: label(trace) })),
     restore() {
       const list = traces();
@@ -58,9 +85,10 @@ export function heldTraces(mode, { traces, heldLabel, liveLabel, isOf, heldFrom,
   };
 }
 
-/** A trace color none of `used` (a Set) has, else the next round the palette after `count` traces. */
-export function freeTraceColor(used, count) {
-  return TRACE_COLORS.find((candidate) => !used.has(candidate)) || TRACE_COLORS[count % TRACE_COLORS.length];
+/** A trace color none of `items` has, else the next round the palette after them. */
+export function freeTraceColor(items) {
+  const used = new Set(items.map((item) => item.color));
+  return TRACE_COLORS.find((candidate) => !used.has(candidate)) || TRACE_COLORS[items.length % TRACE_COLORS.length];
 }
 
 /** A new held trace's key, unlike any saved before. */
@@ -110,10 +138,10 @@ function legendActions(hold, remove) {
  * saved with it), its swatch, its TeX `label` in its color, Hold for a
  * live one, and ×. `holds()` and `holdsChanged(records)` are the graph's
  * held records; `onShow()` redraws after the box changes, `onRemove()`
- * takes the trace off (its held record already gone).
+ * takes the trace off (its held record already gone). `what` it is a row of.
  */
-export function traceLegendRow(trace, { label, holds, holdsChanged, onHold, onShow, onRemove }) {
-  const check = el('input', { type: 'checkbox', 'aria-label': 'Show this trace' });
+export function traceLegendRow(trace, { label, holds, holdsChanged, onHold, onShow, onRemove, what = 'trace' }) {
+  const check = el('input', { type: 'checkbox', 'aria-label': `Show this ${what}` });
   check.checked = trace.on;
   check.addEventListener('change', () => {
     trace.on = check.checked;
@@ -126,7 +154,7 @@ export function traceLegendRow(trace, { label, holds, holdsChanged, onHold, onSh
   // Found again to rename when the numbers move (signal-flow-ui.js).
   if (trace.held) name.dataset.hold = trace.held.key;
   else if (trace.id !== undefined) name.dataset.live = trace.id;
-  const remove = el('button', { type: 'button', class: 'signal-flow-legend-remove', 'aria-label': 'Remove this trace', title: 'Remove', text: '×', onclick: () => {
+  const remove = el('button', { type: 'button', class: 'signal-flow-legend-remove', 'aria-label': `Remove this ${what}`, title: 'Remove', text: '×', onclick: () => {
     if (trace.held) holdsChanged(holds().filter((record) => record.key !== trace.held.key));
     onRemove();
   } });

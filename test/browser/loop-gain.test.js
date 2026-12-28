@@ -74,7 +74,7 @@ describe('loop gain where the drawing says', { skip: browserSkip() }, () => {
     const names = await h.evaluate(`(async () => {
       const base = document.querySelector('script[src="main.js"]').src;
       const [engine, adapter, bode, state] = await Promise.all(['../core/analysis/engine.js', '../core/analysis/report-adapter.js', 'bode-ui.js', 'editor-state.js'].map((path) => import(new URL(path, base).href)));
-      const request = { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true, loopGain: { at: 'M2.g' }, loopGainOperations: 5 };
+      const request = { input: 'VIN', output: 'VOUT', neglectBodyEffect: true, loopGain: { at: 'M2.g' }, loopGainOperations: 5 };
       const report = adapter.adaptCombinedReport(engine.analyzeSmallSignalV2(state.editor.circuit, request));
       if (!report.reports.loop?.numeric) return 'not numeric';
       // As Derive does: the loop in numbers too, for the curve to follow.

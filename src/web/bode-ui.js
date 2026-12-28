@@ -32,7 +32,7 @@ import { installPlotsWindow, offerPlots, plotsShown } from './plots-window.js';
 import { matchPlotTraces, placeResponsePlot, registerPlotUpdater } from './signal-flow-ui.js';
 import { registerAnnotations } from './annotate-menu.js';
 import { bodeGraphFooter, bodeGraphPair, showBodeGraphs } from './bode-actions.js';
-import { differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } from './trace-hold.js';
+import { freeTraceColor, heldTraces } from './trace-hold.js';
 import { numberTex, siText } from '../core/number-text.js';
 import { compareNames } from '../core/compare-names.js';
 
@@ -168,7 +168,7 @@ function addTrace(report, key) {
     old.label = fresh.label;
     return;
   }
-  fresh.color = freeTraceColor(new Set(traces.map((trace) => trace.color)), traces.length);
+  fresh.color = freeTraceColor(traces);
   traces.push(fresh);
   // The design keeps its held copies, and they come back with it.
   restoreHolds();
@@ -192,42 +192,21 @@ function heldRatios(trace) {
   return held;
 }
 
-/** A held trace's name: the Values it was held at that differ from now. */
-function heldLabel(trace) {
-  const now = ratioValues(ratios);
-  return heldName(trace.held.base, differing(heldRatios(trace), (name) => now[name] ?? 1, { tex: ratioTex() }));
-}
-
-/** A live trace's name beside its held copies: its Values now for the
- *  names theirs give. */
-function liveLabel(trace) {
-  const now = ratioValues(ratios);
-  const current = (name) => now[name] ?? 1;
-  return liveName(trace.label, traces.filter((t) => t.held?.of === trace.id).flatMap((t) => differingNames(heldRatios(t), current)), current, { tex: ratioTex() });
-}
-
 // Held traces are saved with the design (trace-hold.js): a record each, by
-// the trace it was held from. It becomes a trace as a Derive brings it back;
-// the traces drawn, each held one named by the Values it was held at.
-const { holds, holdsChanged, label: traceLabel, shown: shownTraces, restore: restoreHolds } = heldTraces('small-signal', {
-  traces: () => traces, heldLabel, liveLabel, heldFrom, isOf: (record, trace) => record.of === trace.id, skip: (record) => !record.ratios,
+// the trace it was held from and the Values it was held at. It becomes a
+// trace as a Derive brings that one back.
+const { holds, holdsChanged, label: traceLabel, hold: holdTrace, shown: shownTraces, restore: restoreHolds } = heldTraces('small-signal', {
+  traces: () => traces,
+  numbers: () => {
+    const now = ratioValues(ratios);
+    return (name) => now[name] ?? 1;
+  },
+  valuesOf: heldRatios,
+  tex: ratioTex,
+  keep: () => ({ values: {}, ratios: { intrinsicGain: ratios.intrinsicGain, parasiticRatio: ratios.parasiticRatio, multipliers: { ...ratios.multipliers } } }),
+  skip: (record) => !record.ratios,
+  redraw: () => renderPlots(),
 });
-
-/** Hold a trace: a copy at the Values now, in a color of its own. */
-function holdTrace(trace) {
-  const color = freeTraceColor(new Set(traces.map((t) => t.color)), traces.length);
-  const record = { key: holdKey(), of: trace.id, base: trace.label, color, values: {}, ratios: { intrinsicGain: ratios.intrinsicGain, parasiticRatio: ratios.parasiticRatio, multipliers: { ...ratios.multipliers } } };
-  holdsChanged([...holds(), record]);
-  traces.push(heldFrom(record, trace));
-  renderPlots();
-}
-
-/** A held trace from its record and the live trace it was held from (its
- *  report: a newer Derive's, when it came back). */
-function heldFrom(record, live) {
-  return { ...live, id: `${live.id}\n${record.key}`, color: record.color, on: record.on !== false, held: { ratios: record.ratios, base: record.base, key: record.key, of: record.of } };
-}
-
 
 // ----- the Plots window ------------------------------------------------------------------
 
@@ -418,7 +397,7 @@ function bodePlotOf(sketches, { phase = true, asymptotes = asymptotesShown() } =
 function bodePlotUpdate(plot) {
   if (!latest) return { error: 'derive the circuit first (Shift+S)' };
   if (plot.kind !== 'response') return { error: 'a sketch is drawn as it was' };
-  const matched = matchPlotTraces(plot, traces.map((trace) => ({ ...trace, label: trace.held ? heldLabel(trace) : liveLabel(trace) })));
+  const matched = matchPlotTraces(plot, traces.map((trace) => ({ ...trace, label: traceLabel(trace) })));
   const sketches = (matched || []).map((trace) => ({ trace, ...(sketchOf(trace) || {}) }));
   if (!matched || sketches.some((entry) => !entry.sketch)) return { error: 'its traces are no longer on the graph' };
   // Its asymptotes stay as they were drawn, on or off.

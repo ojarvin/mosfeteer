@@ -1,28 +1,24 @@
-import { OWN, firstDefined } from './shared.js';
 import { labelMarkupTex } from '../tex-markup.js';
 import { withCommonFactor } from './group.js';
 import { analyzeResponse, splitPoles } from './response.js';
 import {
   joinProvenanceRenders,
-  renderEquation,
-  renderEquationWithProvenance,
   renderExpression,
   renderExpressionWithProvenance,
-  renderRootEquation,
-  renderRootEquationWithProvenance,
   stripProvenanceMarkers,
   structuralKey,
 } from './present.js';
 import { add, infinity, integer, isMinusOne, isOne, isZero, mentions, multiply, polynomialCoefficients, power, rationalFunction, rationalMultiply, symbol } from './rational.js';
 import { chooseDefinitions, nameDefinitions, symbolsIn } from './definitions.js';
 
+/** Each quantity: its report key, its query, and its symbol. */
 const QUANTITIES = Object.freeze([
-  ['input', 'Zin', 'input-impedance', 'Z_{in}'],
-  ['output', 'Zout', 'output-impedance', 'Z_{out}'],
-  ['transfer', 'Av', 'voltage-transfer', 'A_v'],
-  ['transimpedance', 'Zm', 'transimpedance', 'Z_m'],
-  ['transconductance', 'Gm', 'transconductance', 'G_m'],
-  ['currentGain', 'Ai', 'current-gain', 'A_i'],
+  ['input', 'input-impedance', 'Z_{in}'],
+  ['output', 'output-impedance', 'Z_{out}'],
+  ['transfer', 'voltage-transfer', 'A_v'],
+  ['transimpedance', 'transimpedance', 'Z_m'],
+  ['transconductance', 'transconductance', 'G_m'],
+  ['currentGain', 'current-gain', 'A_i'],
 ]);
 
 /** Each transfer function's report key and the name its rows go by. */
@@ -33,237 +29,65 @@ const TRANSFERS = Object.freeze([
   ['Ai', 'currentGain', 'current gain'],
 ]);
 
-const SOURCE_NAMES = Object.freeze({
-  Av: ['Av', 'av', 'transfer', 'voltageTransfer', 'voltage-transfer'],
-  Zin: ['Zin', 'zin', 'inputImpedance', 'input-impedance'],
-  Zout: ['Zout', 'zout', 'outputImpedance', 'output-impedance'],
-  Zm: ['transimpedance'],
-  Gm: ['transconductance'],
-  Ai: ['currentGain'],
-});
-
 /** The transfer functions a report shows; one without the list shows A_v. */
 function selectedTransfers(report) {
-  const names = Array.isArray(report?.transferFunctions) ? report.transferFunctions : ['Av'];
+  const names = report.transferFunctions || ['Av'];
   return TRANSFERS.filter(([name]) => names.includes(name));
 }
 
-function asArray(value) {
-  if (value === undefined || value === null) return [];
-  return Array.isArray(value) ? value : [value];
-}
-
-function unique(values) {
-  return [...new Set(values.flatMap(asArray).filter((value) => value !== undefined && value !== null && value !== ''))];
-}
-
-function lookup(source, names) {
-  if (!source || typeof source !== 'object') return undefined;
-  for (const name of names) {
-    if (OWN.call(source, name) && source[name] !== undefined && source[name] !== null) return source[name];
-  }
-  return undefined;
-}
-
-function isExpression(value) {
-  return value && typeof value === 'object' && typeof value.kind === 'string';
-}
-
-function expressionOf(value) {
-  if (value === undefined || value === null) return undefined;
-  if (value.kind === 'rational') return value;
-  if (isExpression(value)) return value;
-  if (typeof value === 'object' && OWN.call(value, 'expression')) return value.expression;
-  return value;
-}
-
-function hasFrequency(value) {
-  if (value?.kind === 'rational') return hasFrequency(value.numerator) || hasFrequency(value.denominator);
-  if (value?.kind === 'symbol') return value.name === 's' || /(?:^|[^A-Za-z])s(?:[^A-Za-z]|$)/.test(String(value.name || ''));
-  if (value?.kind === 'power') return hasFrequency(value.base);
-  if (value?.kind === 'add' || value?.kind === 'multiply') {
-    const values = value.kind === 'add' ? value.terms : value.factors;
-    return values.some(hasFrequency);
-  }
-  return typeof value === 'string' && /(?:^|[^A-Za-z])s(?:[^A-Za-z]|$)/.test(value);
-}
-
-function responseRecord(value) {
-  if (value === undefined || value === null) return null;
-  if (value.response && typeof value.response === 'object') return responseRecord(value.response);
-  if (value.expression && typeof value === 'object' && (value.hasFrequency !== undefined || value.dc || value.poles || value.zeros)) {
-    return value;
-  }
-  const expression = expressionOf(value);
-  if (expression === undefined || expression === null) return null;
-  if (expression?.kind === 'rational' || isExpression(expression)) return analyzeResponse(expression);
-  return { expression, hasFrequency: hasFrequency(expression), poles: [], zeros: [] };
-}
-
-function pairFor(source) {
-  if (!source) return { selected: null, exact: null, source: null };
-  const selectedRaw = firstDefined(
-    source.selectedResponse,
-    source.selectedResult,
-    source.selected,
-    source.display,
-    source.approximate,
-    source.expression !== undefined ? source : undefined,
-    isExpression(source) ? source : undefined,
-  );
-  const exactRaw = firstDefined(
-    source.exactResponse,
-    source.exactResult,
-    source.exact,
-    source.exactExpression !== undefined ? { expression: source.exactExpression } : undefined,
-    selectedRaw,
-  );
-  return {
-    selected: responseRecord(selectedRaw),
-    exact: responseRecord(exactRaw),
-    source,
-  };
-}
-
-function valueKey(value) {
-  if (value?.kind === 'rational') return `${value.variable}:${valueKey(value.numerator)}/${valueKey(value.denominator)}`;
-  if (value?.kind === 'number') return `n:${value.numerator}/${value.denominator}`;
-  if (value?.kind === 'symbol') return `s:${value.name}`;
-  if (value?.kind === 'power') return `p:${valueKey(value.base)}^${value.exponent}`;
-  if (value?.kind === 'add') return `a:${value.terms.map(valueKey).join(',')}`;
-  if (value?.kind === 'multiply') return `m:${value.factors.map(valueKey).join(',')}`;
-  return JSON.stringify(value);
-}
-
 function sameValue(left, right) {
-  if (left === right) return true;
-  if (left === undefined || right === undefined || left === null || right === null) return false;
-  try {
-    return valueKey(left) === valueKey(right);
-  } catch {
-    return false;
-  }
+  return left === right || structuralKey(left) === structuralKey(right);
 }
 
-function render(value, options) {
-  if (value === undefined || value === null) return null;
-  if (typeof value === 'string') return value;
-  if (value.kind === 'infinity') return renderExpression(value, options);
-  if (value.kind === 'rational' || isExpression(value)) return renderExpression(value, options);
-  return String(value);
-}
-
-function responseExpression(response) {
-  return expressionOf(response);
-}
-
-function equation(label, expression, approximate = false, options) {
-  const body = render(expression, options);
-  return body === null ? null : `${label} ${approximate ? '\\approx' : '='} ${body}`;
-}
-
-/**
- * The same equation rendered with provenance markers, so the GUI can map a
- * clicked sub-expression back to the devices it came from.
- *
- * This is built here, beside the string it mirrors, for the reason AGENTS.md
- * gives about `equivalenceOptions`: a row rendered anywhere else can have to
- * reproduce this function's label, approximation flag, and equivalence options,
- * and getting any of them wrong fails silently on that row alone.
- */
-function equationProvenance(label, expression, approximate = false, options) {
-  if (expression === undefined || expression === null || typeof expression === 'string') return undefined;
-  if (!(expression.kind === 'infinity' || expression.kind === 'rational' || isExpression(expression))) return undefined;
-  // Mirrors `equation()` above exactly, including its relation symbol.
-  const { tex, nodes } = renderExpressionWithProvenance(expression, options);
-  return { tex: `${label} ${approximate ? '\\approx' : '='} ${tex}`, nodes };
+/** An equation as a row shows it, and its provenance render, with which the
+ *  GUI maps a clicked sub-expression to its devices. */
+function equationOf(label, value, options, approximate = false) {
+  const { tex, nodes } = renderExpressionWithProvenance(value, options);
+  const equationProvenance = { tex: `${label} ${approximate ? '\\approx' : '='} ${tex}`, nodes };
+  return { equation: stripProvenanceMarkers(equationProvenance.tex), equationProvenance };
 }
 
 function dcValue(limit) {
-  if (!limit) return undefined;
-  if (limit.value !== undefined && limit.value !== null) return limit.value;
-  if (limit.kind === 'zero') return { kind: 'number', numerator: 0n, denominator: 1n };
-  if (limit.kind === 'pole' || limit.kind === 'infinite' || limit.kind === 'infinity') {
-    const sign = limit.sign ?? limit.coefficient?.sign ?? 1;
-    return infinity(sign);
-  }
-  return undefined;
+  return limit.value || (limit.kind === 'pole' ? infinity() : undefined);
 }
 
-function equivalenceOptions(source, presentation = {}) {
+/** The engine's identities for one quantity: they apply to its exact and its shown equation. */
+function equivalenceOptions({ equivalence, equivalences }, presentation = {}) {
+  return { ...presentation, ...(equivalence ? { equivalence } : {}), ...(equivalences ? { equivalences } : {}) };
+}
+
+/** An expression and its exact form, each with its equation. */
+function shownBeside(label, expression, exactExpression, source, presentation) {
   return {
-    ...presentation,
-    ...(source?.equivalence ? { equivalence: source.equivalence } : {}),
-    ...(source?.equivalences ? { equivalences: source.equivalences } : {}),
+    ...equationOf(label, expression, equivalenceOptions(source, presentation), !sameValue(expression, exactExpression)),
+    exactEquation: `${label} = ${renderExpression(exactExpression, equivalenceOptions(source))}`,
+    expression,
+    exactExpression,
   };
 }
 
-function dcResult(label, selected, exact, source, presentation = {}) {
-  const selectedLimit = selected?.dc || source?.dc;
-  const exactLimit = exact?.dc || selectedLimit;
-  const selectedValue = dcValue(selectedLimit);
-  const exactValue = dcValue(exactLimit);
-  if (selectedValue === undefined) {
-    return {
-      ok: false,
-      error: selectedLimit?.kind === 'unknown' ? 'DC limit is unavailable' : 'DC analysis cannot be solved',
-    };
-  }
-  const changed = !sameValue(selectedValue, exactValue);
-  const options = equivalenceOptions(source, presentation);
-  return {
-    ok: true,
-    equation: equation(label, selectedValue, changed, options),
-    exactEquation: equation(label, exactValue, false, equivalenceOptions(source)),
-    equationProvenance: equationProvenance(label, selectedValue, changed, options),
-    expression: selectedValue,
-    exactExpression: exactValue,
-  };
+function dcResult(label, source, presentation) {
+  const value = source && dcValue(source.response.dc);
+  if (!value) return { ok: false, error: source ? 'DC limit is unavailable' : 'DC analysis cannot be solved' };
+  return { ok: true, ...shownBeside(`${label}(0)`, value, dcValue(source.exact.dc), source, presentation) };
 }
 
-function rootValue(root) {
-  return firstDefined(root?.root, root?.value, root?.expression, root?.location);
-}
-
-/**
- * The provenance render of one pole or zero. It must mirror the
- * `renderRootEquation` call beside it exactly, options included — a pole row
- * rendered under different options can highlight terms the displayed row
- * does not contain.
- */
-function rootProvenance(kind, index, value, presentation = {}) {
-  if (value === undefined || value === null || typeof value === 'string') return undefined;
-  if (!(value.kind === 'infinity' || value.kind === 'rational' || isExpression(value))) return undefined;
-  return renderRootEquationWithProvenance(kind === 'poles' ? 'pole' : 'zero', index, value, presentation);
-}
-
-function rootsOf(response, kind, presentation = {}, first = 0) {
-  const roots = response?.[kind] || [];
-  const letter = kind === 'poles' ? 'p' : 'z';
+/** The rows of a list of roots from index `first`: `letter` p or z. */
+function rootsOf(roots, letter, presentation = {}, first = 0) {
   // A root group with no closed form (a cubic or higher) takes one index per root.
   let next = first;
   const listed = roots.map((root) => {
-    const value = rootValue(root);
     const index = next;
-    next += value === undefined && root.polynomial?.kind ? Math.max(1, root.order || 1) : 1;
-    if (value !== undefined) {
-      return {
-        ...root,
-        index,
-        root: value,
-        equation: renderRootEquation(kind === 'poles' ? 'pole' : 'zero', index, value, presentation),
-        equationProvenance: rootProvenance(kind, index, value, presentation),
-      };
+    if (root.root) {
+      next += 1;
+      return { ...root, index, ...equationOf(`${letter}_{${index}}`, root.root, presentation) };
     }
     // The roots of a polynomial in s: shown as the equation that they solve.
-    if (root.polynomial?.kind) {
-      const last = next - 1;
-      // The roots of the polynomial, each named: p_0, p_1, p_2 are the roots of ... = 0.
-      const names = Array.from({ length: last - index + 1 }, (_, n) => `${letter}_{${index + n}}`).join(', ');
-      const are = last > index ? '\\text{ are the roots of }' : '\\text{ is the root of }';
-      return { ...root, index, equation: `${names}${are}${renderExpression(root.polynomial, presentation)} = 0`, expression: root.polynomial };
-    }
-    return { ...root, index, ...(root.equation ? { equation: root.equation.replace(/([pz])_\{?\d+\}?/i, `$1_{${index}}`) } : {}) };
+    next += Math.max(1, root.order || 1);
+    // The roots of the polynomial, each named: p_0, p_1, p_2 are the roots of ... = 0.
+    const names = Array.from({ length: next - index }, (_, n) => `${letter}_{${index + n}}`).join(', ');
+    const are = next - index > 1 ? '\\text{ are the roots of }' : '\\text{ is the root of }';
+    return { ...root, index, equation: `${names}${are}${renderExpression(root.polynomial, presentation)} = 0`, expression: root.polynomial };
   });
   return withQuadraticPairs(listed, letter, presentation);
 }
@@ -279,181 +103,61 @@ function withQuadraticPairs(roots, letter, presentation) {
     const [low, high] = [out[i], out[i + 1]];
     if (low.root?.kind !== 'quadratic-formula' || high.root?.kind !== 'quadratic-formula') continue;
     if (low.root.sign >= 0 || high.root.sign <= 0) continue;
-    const { sign: _low, ...lowRest } = low.root;
-    const { sign: _high, ...highRest } = high.root;
-    if (structuralKey(lowRest.numerator?.linear) !== structuralKey(highRest.numerator?.linear)
-      || structuralKey(lowRest.discriminant) !== structuralKey(highRest.discriminant)
-      || structuralKey(lowRest.denominator) !== structuralKey(highRest.denominator)) continue;
-    const both = { ...low.root, sign: 0 };
-    const label = `${letter}_{${low.index},${high.index}}`;
-    const pair = {
-      equation: renderEquation(label, both, presentation),
-      equationProvenance: renderEquationWithProvenance(label, both, presentation),
-    };
-    out[i] = { ...low, pair };
+    const parts = ({ numerator, discriminant, denominator }) => [numerator?.linear, discriminant, denominator].map(structuralKey).join('|');
+    if (parts(low.root) !== parts(high.root)) continue;
+    out[i] = { ...low, pair: equationOf(`${letter}_{${low.index},${high.index}}`, { ...low.root, sign: 0 }, presentation) };
     out[i + 1] = { ...high, pairedWithPrevious: true };
     i++;
   }
   return out;
 }
 
-function frequencyResponse(selected, exact, source, presentation = {}) {
-  const has = Boolean(firstDefined(
-    selected?.hasFrequency,
-    exact?.hasFrequency,
-    hasFrequency(responseExpression(selected)) || hasFrequency(responseExpression(exact)),
-  ));
-  if (!has) return null;
-  const base = source?.frequencyResponse && typeof source.frequencyResponse === 'object' ? source.frequencyResponse : {};
-  return {
-    ...base,
-    hasFrequency: true,
-    expression: responseExpression(selected),
-    exactExpression: responseExpression(exact),
-    numerator: selected?.numerator,
-    denominator: selected?.denominator,
-    poles: rootsOf(selected || exact, 'poles', presentation),
-    zeros: rootsOf(selected || exact, 'zeros', presentation),
-  };
-}
-
-function detailsFor(combined, source) {
-  const details = [combined?.details, source?.details].filter((value) => value && typeof value === 'object');
-  const get = (...names) => firstDefined(...details.map((item) => lookup(item, names)), ...names.map((name) => lookup(source, [name])), ...names.map((name) => lookup(combined, [name])));
-  const equations = firstDefined(get('nodeEquations', 'equations'), source?.nodeEquations, combined?.nodeEquations, combined?.equations);
-  const solution = get('solution');
-  const log = get('log', 'logDetails');
-  return {
-    ...(equations !== undefined ? { equations, nodeEquations: equations } : {}),
-    ...(solution !== undefined ? { solution } : {}),
-    ...(log !== undefined ? { log } : {}),
-    ...(get('equationCount') !== undefined ? { equationCount: get('equationCount') } : {}),
-    ...(get('unknowns', 'nodeUnknowns') !== undefined ? { unknowns: get('unknowns', 'nodeUnknowns'), nodeUnknowns: get('unknowns', 'nodeUnknowns') } : {}),
-    ...(get('unknownCount') !== undefined ? { unknownCount: get('unknownCount') } : {}),
-  };
-}
-
-function childSource(combined, key, quantity) {
-  const containers = [combined?.results, combined?.responses, combined?.quantities, combined?.reports, combined];
-  const names = SOURCE_NAMES[quantity];
-  for (const container of containers) {
-    const found = lookup(container, [key, ...names]);
-    if (found !== undefined) return found;
-  }
-  return null;
-}
-
-function childMetadata(combined, source, key) {
-  const context = combined?.context || {};
-  const metadata = {
-    target: firstDefined(source?.target, key === 'input' ? context.input : context.output, combined?.target),
-    input: firstDefined(source?.input, context.input, combined?.input),
-    reference: firstDefined(source?.reference, context.reference, combined?.reference),
-  };
-  return Object.fromEntries(Object.entries(metadata).filter(([, value]) => value !== undefined && value !== null));
-}
-
-function childPairs(combined) {
-  return Object.fromEntries(QUANTITIES.filter(([key]) => childKeys(combined).includes(key)).map(([key, quantity]) => {
-    const source = childSource(combined, key, quantity);
-    return [key, pairFor(source)];
-  }));
-}
-
-function adaptChild(combined, key, quantity, presentation = {}) {
-  const [, , query, labelBase] = QUANTITIES.find(([role]) => role === key);
-  const raw = childSource(combined, key, quantity);
-  const pair = pairFor(raw);
-  const source = pair.source || {};
-  const selectedExpression = firstDefined(responseExpression(pair.selected), source.expression);
-  const exactExpression = firstDefined(responseExpression(pair.exact), source.exactExpression, selectedExpression);
-  const selected = pair.selected || responseRecord(selectedExpression);
-  const exact = pair.exact || responseRecord(exactExpression);
-  const details = detailsFor(combined, source);
-  const failed = source?.ok === false || (!selectedExpression && source?.error);
-  const reactive = Boolean(frequencyResponse(selected, exact, source));
-  const label = reactive ? `${labelBase}(s)` : labelBase;
-  const changed = !sameValue(selectedExpression, exactExpression);
-  const renderOptions = equivalenceOptions(source, presentation);
-  const result = {
-    ...source,
-    ok: failed ? false : Boolean(selectedExpression || source?.ok === true),
+/** One quantity's own report: its equation and exact equation, its DC value, and its poles and zeros. */
+function adaptChild(report, key, presentation) {
+  const [, query, symbolTex] = QUANTITIES.find(([role]) => role === key);
+  const { input, output } = report.context || {};
+  const source = report[key];
+  const shared = {
     query,
-    ...childMetadata(combined, source, key),
-    ...(selectedExpression !== undefined ? { expression: selectedExpression } : {}),
-    ...(exactExpression !== undefined ? { exactExpression } : {}),
-    ...(selectedExpression !== undefined ? { equation: equation(label, selectedExpression, changed, renderOptions) } : {}),
-    ...(exactExpression !== undefined ? { exactEquation: equation(label, exactExpression, false, equivalenceOptions(source)) } : {}),
-    ...(selectedExpression !== undefined
-      ? { equationProvenance: equationProvenance(label, selectedExpression, changed, renderOptions) }
-      : {}),
-    ...details,
-    assumptions: unique([combined?.assumptions, source?.assumptions]),
-    approximations: unique([combined?.approximations, source?.approximations]),
-    dependencies: unique([combined?.dependencies, source?.dependencies]),
-    ...(reactive ? { frequencyResponse: frequencyResponse(selected, exact, source, presentation) } : {}),
+    ...(input ? { input } : {}),
+    ...(key === 'input' ? (input ? { target: input } : {}) : output ? { target: output } : {}),
+    ...(report.details?.solution ? { solution: report.details.solution } : {}),
+    ...(report.log === undefined ? {} : { log: report.log }),
+    assumptions: report.assumptions || [],
+    ...(report.smallSignalNetlist === undefined ? {} : { smallSignalNetlist: report.smallSignalNetlist }),
+    dcValue: dcResult(symbolTex, source, presentation),
   };
-  if (reactive && key !== 'transfer') delete result.acTransfer;
-  if (!reactive) {
-    delete result.frequencyResponse;
-    delete result.acTransfer;
-  }
-  if (result.smallSignalNetlist === undefined && combined?.smallSignalNetlist !== undefined) {
-    result.smallSignalNetlist = combined.smallSignalNetlist;
-  }
-  if (key === 'transfer' && reactive && result.expression !== undefined) {
-    result.acTransfer = {
-      ok: result.ok,
-      equation: result.equation,
-      exactEquation: result.exactEquation,
-      equationProvenance: result.equationProvenance,
-      expression: result.expression,
-      exactExpression: result.exactExpression,
-    };
-  }
-  if (!result.ok) {
-    if (!result.error) result.error = source?.error || combined?.error || `${query} is unavailable`;
-    if (result.stage === undefined && combined?.stage !== undefined) result.stage = combined.stage;
-    if (result.diagnostics === undefined && combined?.diagnostics !== undefined) result.diagnostics = combined.diagnostics;
-  }
-  return result;
+  if (!source) return { ...shared, ok: false, error: report.error || `${query} is unavailable`, stage: report.stage, diagnostics: report.diagnostics };
+  const { response, exact } = source;
+  const dynamic = response.hasFrequency;
+  const shown = shownBeside(dynamic ? `${symbolTex}(s)` : symbolTex, response.expression, exact.expression, source, presentation);
+  return {
+    ...source,
+    ...shared,
+    ok: true,
+    ...shown,
+    ...(dynamic ? {
+      frequencyResponse: {
+        hasFrequency: true,
+        expression: response.expression,
+        exactExpression: exact.expression,
+        numerator: response.numerator,
+        denominator: response.denominator,
+        poles: rootsOf(response.poles, 'p', presentation),
+        zeros: rootsOf(response.zeros, 'z', presentation),
+      },
+      ...(key === 'transfer' ? { acTransfer: { ok: true, ...shown } } : {}),
+    } : {}),
+  };
 }
 
-function transferCompanions(combined, children, presentation = {}) {
-  const transfer = children.transfer;
-  const input = children.input;
-  const output = children.output;
-  let dcGain = dcResult('A_v(0)', transfer._selected, transfer._exact, transfer._source, presentation);
-  // With stages, A_v(0) is the product of their DC gains, so it reads as the stage rows do.
-  const stages = combined.stages || [];
-  if (dcGain.ok && stages.length >= 2 && stages.every((stage) => stage.gainDc)) {
-    const product = stages.map((stage) => stage.gainDc).reduce((a, b) => rationalMultiply(a, b));
-    const changed = !sameValue(product, dcGain.exactExpression);
-    const options = equivalenceOptions(transfer._source, presentation);
-    dcGain = { ...dcGain, equation: equation('A_v(0)', product, changed, options), equationProvenance: equationProvenance('A_v(0)', product, changed, options), expression: product };
-  }
-  const dcInput = dcResult('Z_{in}(0)', input._selected, input._exact, input._source, presentation);
-  const dcOutput = dcResult('Z_{out}(0)', output._selected, output._exact, output._source, presentation);
-  for (const [child, value] of [[input, dcInput], [output, dcOutput]]) {
-    child[`dc${child === input ? 'Input' : 'Output'}Impedance`] = value;
-  }
-  for (const [key, , , label] of QUANTITIES.slice(3)) {
-    const child = children[key];
-    if (child) child.dcValue = dcResult(`${label}(0)`, child._selected, child._exact, child._source, presentation);
-  }
-  transfer.dcValue = dcGain;
-  transfer.dcGain = dcGain;
-  transfer.dcInputImpedance = dcInput;
-  transfer.dcOutputImpedance = dcOutput;
-  return { dcGain, dcInputImpedance: dcInput, dcOutputImpedance: dcOutput };
-}
-
-function cleanChild(child) {
-  const result = { ...child };
-  delete result._selected;
-  delete result._exact;
-  delete result._source;
-  return result;
+/** A_v(0) as the product of the stages' DC gains, so that it reads as the stage rows do. */
+function stagedDcGain(report, dcGain, presentation) {
+  const stages = report.stages || [];
+  if (!dcGain.ok || stages.length < 2 || !stages.every((stage) => stage.gainDc)) return dcGain;
+  const product = stages.map((stage) => stage.gainDc).reduce((a, b) => rationalMultiply(a, b));
+  const options = equivalenceOptions(report.transfer, presentation);
+  return { ...dcGain, ...equationOf('A_v(0)', product, options, !sameValue(product, dcGain.exactExpression)), expression: product };
 }
 
 /** Between the roots of one Poles or Zeros row. */
@@ -599,8 +303,8 @@ function noiseRow(row, presentation = {}) {
   const wrap = (body, common = null) => (shown.length > 1 || topLevelSum(shown[0])
     ? `${prefix(common)}\\left(${body}\\right)`
     : `${row.prefix}${joiner}${body}`);
-  const body = shown.map((expression) => render(expression, presentation)).join(NOISE_SEPARATOR);
-  const exactBody = row.terms.map(({ exactExpression }) => render(exactExpression)).join(NOISE_SEPARATOR);
+  const body = shown.map((expression) => renderExpression(expression, presentation)).join(NOISE_SEPARATOR);
+  const exactBody = row.terms.map(({ exactExpression }) => renderExpression(exactExpression)).join(NOISE_SEPARATOR);
   const commonRender = factored ? renderExpressionWithProvenance(factored.common, presentation) : null;
   // One join keeps node ids unique across the shared factor and the terms.
   const joined = joinProvenanceRenders([
@@ -609,7 +313,7 @@ function noiseRow(row, presentation = {}) {
   ], PROVENANCE_SPLIT);
   const pieces = joined.tex.split(PROVENANCE_SPLIT);
   const commonTex = commonRender ? pieces.shift() : null;
-  const commonText = factored ? render(factored.common, presentation) : null;
+  const commonText = factored ? renderExpression(factored.common, presentation) : null;
   return {
     ok: true,
     query: `noise-${row.key}`,
@@ -638,7 +342,7 @@ function noiseTable(rows, presentation) {
   const kinds = NOISE_KINDS_ORDER.filter((kind) => rows.some((row) => row.kind === kind));
   const components = [...new Set(rows.flatMap((row) => row.terms.map(({ component }) => component)))];
   const cell = ({ expression }) => ({
-    tex: render(expression, presentation),
+    tex: renderExpression(expression, presentation),
     provenance: renderExpressionWithProvenance(expression, presentation),
   });
   return {
@@ -706,16 +410,16 @@ function equationEntries(reports, report, presentation = {}) {
     if (result?.ok && result.equation) entries.push({ title, group, result });
   };
   if (reports.input.frequencyResponse?.hasFrequency) add('AC input impedance', reports.input, 'impedances');
-  add('DC input impedance', reports.transfer.dcInputImpedance || reports.input.dcInputImpedance, 'impedances');
+  add('DC input impedance', reports.input.dcValue, 'impedances');
   if (reports.output.frequencyResponse?.hasFrequency) add('AC output impedance', reports.output, 'impedances');
-  add('DC output impedance', reports.transfer.dcOutputImpedance || reports.output.dcOutputImpedance, 'impedances');
+  add('DC output impedance', reports.output.dcValue, 'impedances');
   const transfers = selectedTransfers(report);
   for (const [, key, name] of transfers) {
     const child = reports[key];
     if (!child) continue;
     if (child.frequencyResponse?.hasFrequency) {
-      const label = QUANTITIES.find(([role]) => role === key)?.[3] || 'H';
-      const rows = fractionRows(label, `AC ${name}`, responseExpression(child._selected) || child.expression, /\\approx/.test(child.equation || ''), presentation);
+      const label = QUANTITIES.find(([role]) => role === key)[2];
+      const rows = fractionRows(label, `AC ${name}`, child.expression, /\\approx/.test(child.equation || ''), presentation);
       if (rows) for (const row of rows) add(row.title, row.result, 'transfers');
       else add(`AC ${name}`, child, 'transfers');
     }
@@ -808,12 +512,12 @@ function definitionEntry(presentation, report = {}) {
     // render takes them too, so its nodes are the shown line's.
     const options = equivalences ? { ...presentation, equivalences } : presentation;
     const { tex, nodes } = renderExpressionWithProvenance(selected || value, options);
-    return { line: `${name} = ${shown || render(selected || value, options)}`, provenance: { tex: `${name} = ${tex}`, nodes } };
+    return { line: `${name} = ${shown || renderExpression(selected || value, options)}`, provenance: { tex: `${name} = ${tex}`, nodes } };
   }), ...named.map(({ keys, value, name }) => {
     const definitions = new Map(presentation.definitions);
     for (const key of keys) definitions.delete(key);
     const { tex, nodes } = renderExpressionWithProvenance(value, { ...presentation, definitions });
-    return { line: `${name} = ${render(value, { ...presentation, definitions })}`, provenance: { tex: `${name} = ${tex}`, nodes } };
+    return { line: `${name} = ${renderExpression(value, { ...presentation, definitions })}`, provenance: { tex: `${name} = ${tex}`, nodes } };
   })];
   const lines = rendered.map(({ line }) => line);
   return {
@@ -1038,7 +742,7 @@ function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSu
       ? `of stage ${k}, at ${stage.coupledNames.slice(0, -1).join(', ')} and ${stage.coupledNames.at(-1)}${nodeSuffix}`
       : `at ${node}`;
     const options = stage.branches?.length > 1
-      ? { ...presentation, equivalences: new Map([[structuralKey(stage.impedance), { kind: 'parallel-resistance', proven: true, equivalent: stage.impedance, operands: stage.branches }]]) }
+      ? { ...presentation, equivalences: new Map([[structuralKey(stage.impedance), { kind: 'parallel-resistance', equivalent: stage.impedance, operands: stage.branches }]]) }
       : presentation;
     // An impedance with no branches to show (a coupled block's) and two poles or more: N(s)/D(s).
     const fraction = !(stage.branches?.length > 1) && dynamic ? fractionRows(z, `Impedance at ${node}`, stage.impedance, relation !== '=', presentation) : null;
@@ -1050,12 +754,12 @@ function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSu
       entries.push({ title: `Poles ${place}`, result: splitPoleRow(stage.splitPoles, presentation, pole) });
       pole += stage.splitPoles.length;
     } else if (stage.poles?.length) {
-      entries.push({ title: `Poles ${place}`, result: rootRow(rootsOf({ poles: stage.poles }, 'poles', presentation, pole)) });
+      entries.push({ title: `Poles ${place}`, result: rootRow(rootsOf(stage.poles, 'p', presentation, pole)) });
       pole += count(stage.poles);
     }
     if (stage.zeros?.length) {
       // A zero of the current through a Miller bridge belongs to the stage, at no node.
-      entries.push({ title: stage.bridgeZero ? `Zeros of stage ${k}${nodeSuffix}` : `Zeros ${place}`, result: rootRow(rootsOf({ zeros: stage.zeros }, 'zeros', presentation, zero)) });
+      entries.push({ title: stage.bridgeZero ? `Zeros of stage ${k}${nodeSuffix}` : `Zeros ${place}`, result: rootRow(rootsOf(stage.zeros, 'z', presentation, zero)) });
       zero += count(stage.zeros);
     }
   });
@@ -1103,7 +807,7 @@ function presentationWithDefinitions(report, plain) {
       const inside = used.some(({ value, keys }) => {
         const definitions = new Map(trialMap);
         for (const key of keys) definitions.delete(key);
-        return render(value, { definitions }).includes(candidate.placeholder);
+        return renderExpression(value, { definitions }).includes(candidate.placeholder);
       });
       if (inside) { used.push(candidate); changed = true; }
     }
@@ -1120,21 +824,13 @@ function presentationWithDefinitions(report, plain) {
   return { definitions: new Map(named.flatMap(({ keys, name }) => keys.map((key) => [key, name]))), named };
 }
 
-/** Report keys to adapt: the three always solved, and each derived transfer requested. */
-function childKeys(report) {
-  const derived = selectedTransfers(report).map(([, key]) => key).filter((key) => key !== 'transfer');
-  return ['input', 'output', 'transfer', ...derived];
-}
-
 /**
- * Convert one exact/selected v2 response set into the legacy child reports.
+ * The engine's report (`analyzeSmallSignalV2`) as the window and the
+ * commands read it: each quantity's own report, and each row to show.
  * `options.nameSubexpressions` shows large or recurring sums as named symbols
  * with a "where" block (`definitions.js`); exact equations stay whole.
  */
 export function adaptCombinedReport(report, options = {}) {
-  if (!report || typeof report !== 'object') {
-    return { query: 'combined', ok: false, complete: false, error: 'analysis report is required', reports: {} };
-  }
   const plain = buildAdapted(report);
   if (!options.nameSubexpressions || !plain.ok) return plain;
   const presentation = presentationWithDefinitions(report, plain);
@@ -1142,72 +838,37 @@ export function adaptCombinedReport(report, options = {}) {
 }
 
 function buildAdapted(report, presentation = {}) {
-  const pairs = childPairs(report);
-  const children = {};
-  for (const [key, quantity] of QUANTITIES) {
-    if (!childKeys(report).includes(key)) continue;
-    const child = adaptChild(report, key, quantity, presentation);
-    children[key] = child;
-  }
-  for (const key of Object.keys(children)) {
-    children[key]._selected = pairs[key].selected;
-    children[key]._exact = pairs[key].exact;
-    children[key]._source = pairs[key].source;
-  }
-  const companions = transferCompanions(report, children, presentation);
-  const cleaned = Object.fromEntries(Object.entries(children).map(([key, child]) => [key, cleanChild(child)]));
-  const details = detailsFor(report, report);
-  const reports = { ...cleaned };
+  // The three quantities that are always solved, and each derived transfer function requested.
+  const keys = new Set(['input', 'output', 'transfer', ...selectedTransfers(report).map(([, key]) => key)]);
+  const reports = Object.fromEntries([...keys].map((key) => [key, adaptChild(report, key, presentation)]));
+  reports.transfer.dcValue = stagedDcGain(report, reports.transfer.dcValue, presentation);
+  const loop = report.loop;
   // The loop gain, for the Bode tab: its exact coefficients and roots.
-  if (report.loop?.ok) {
-    reports.loop = { ok: true, query: 'loop-gain', exact: report.loop.exact, poles: report.loop.poles || [], zeros: report.loop.zeros || [], element: report.loop.element, at: report.loop.at, infinite: report.loop.infinite, numeric: !!report.loop.numeric,
-      ...(report.loop.numeric ? { parameters: report.loop.parameters || Object.keys(report.loop.values || {}), provenance: report.loop.provenance || {}, outputComponents: report.loop.outputComponents || [] } : {}) };
+  if (loop?.ok) {
+    reports.loop = { ok: true, query: 'loop-gain', exact: loop.exact, poles: loop.poles, zeros: loop.zeros, element: loop.element, at: loop.at, infinite: loop.infinite, numeric: !!loop.numeric,
+      ...(loop.numeric ? { parameters: loop.parameters, provenance: loop.provenance, outputComponents: loop.outputComponents } : {}) };
   }
   const entries = equationEntries(reports, report, presentation);
   const successful = Object.values(reports).filter((child) => child.ok);
-  const context = report.context || {};
-  const inputPort = firstDefined(context.input);
-  const outputPort = firstDefined(context.output);
-  const referencePort = firstDefined(context.reference);
-  const base = {
+  // The ports are distinct from the solved impedance and transfer rows.
+  const { input, output } = report.context || {};
+  return {
     ...report,
     query: 'combined',
     ok: successful.length > 0,
     complete: successful.length === Object.keys(reports).length,
     reports,
-    // Port metadata is distinct from the solved impedance and transfer rows.
-    input: inputPort,
-    output: outputPort,
-    reference: referencePort,
-    inputPort,
-    outputPort,
-    referencePort,
-    inputImpedance: reports.input,
-    outputImpedance: reports.output,
-    voltageTransfer: reports.transfer,
-    target: firstDefined(report.target, outputPort, reports.output.target, reports.transfer.target),
-    ...companions,
-    assumptions: unique([report.assumptions, ...Object.values(reports).map((child) => child.assumptions),
+    input,
+    output,
+    inputPort: input,
+    outputPort: output,
+    dcInputImpedance: reports.input.dcValue,
+    dcOutputImpedance: reports.output.dcValue,
+    dcGain: reports.transfer.dcValue,
+    assumptions: [...new Set([...(report.assumptions || []),
       // A row of separated poles is the dominant-pole approximation.
-      entries.some((entry) => entry.result?.separated) ? ['dominant-pole approximation'] : []]),
-    approximations: unique([report.approximations, ...Object.values(reports).map((child) => child.approximations)]),
-    dependencies: unique([report.dependencies, ...Object.values(reports).map((child) => child.dependencies)]),
-    ...details,
+      ...(entries.some((entry) => entry.result?.separated) ? ['dominant-pole approximation'] : [])])],
     equationEntries: entries,
-    equationOrder: entries.map(({ title }) => title),
-    ...(report.loop && !report.loop.ok ? { loopError: report.loop.error } : {}),
-    smallSignalNetlist: firstDefined(report.smallSignalNetlist, reports.transfer.smallSignalNetlist, reports.output.smallSignalNetlist, reports.input.smallSignalNetlist),
+    ...(loop && !loop.ok ? { loopError: loop.error } : {}),
   };
-  if (reports.transfer.frequencyResponse) base.frequencyResponse = reports.transfer.frequencyResponse;
-  else delete base.frequencyResponse;
-  if (reports.transfer.frequencyResponse?.hasFrequency && reports.transfer.expression) {
-    base.acTransfer = {
-      ok: reports.transfer.ok,
-      equation: reports.transfer.equation,
-      exactEquation: reports.transfer.exactEquation,
-      expression: reports.transfer.expression,
-      exactExpression: reports.transfer.exactExpression,
-    };
-  } else delete base.acTransfer;
-  return base;
 }

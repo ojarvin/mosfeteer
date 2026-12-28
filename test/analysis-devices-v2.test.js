@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
-import { componentToPrimitives, convertCircuitToPrimitives } from '../src/core/analysis/devices.js';
+import { convertCircuitToPrimitives } from '../src/core/analysis/devices.js';
 
 function attach(circuit, name, ...refs) {
   const net = circuit._createNet(name);
@@ -9,12 +9,12 @@ function attach(circuit, name, ...refs) {
   return net;
 }
 
-function contextFor(circuit, referenceNodes = { VSS: '0', VDD: '0' }) {
+function contextFor(circuit, rails = { VSS: '0', VDD: '0' }) {
   const terminalNodes = new Map();
   for (const net of circuit.nets.values()) {
     for (const terminal of net.terminals) terminalNodes.set(`${terminal.comp}.${terminal.term}`, net.id);
   }
-  return { terminalNodes, referenceNodes };
+  return { terminalNodes, referenceNodes: new Map(Object.entries(rails)) };
 }
 
 function find(primitives, id) {
@@ -116,7 +116,7 @@ test('moving-source MOS retains body effect with implicit VSS/VDD bulk', () => {
   attach(circuit, 'VOUT', 'M1.d');
   attach(circuit, 'VS', 'M1.s');
   attach(circuit, 'VIN', 'M1.g');
-  const result = componentToPrimitives(circuit, circuit.getComponent('M1'), contextFor(circuit));
+  const result = convertCircuitToPrimitives(circuit, contextFor(circuit));
   const gmb = find(result.primitives, 'M1.gmb');
   assert.equal(gmb.control.a, '0');
   assert.equal(gmb.control.b, 'N2');
@@ -153,7 +153,7 @@ test('triode override emits rds instead of saturation primitives', () => {
   attach(circuit, 'D', 'M1.d');
   attach(circuit, 'S', 'M1.s');
   attach(circuit, 'G', 'M1.g');
-  const result = componentToPrimitives(circuit, mos, contextFor(circuit));
+  const result = convertCircuitToPrimitives(circuit, contextFor(circuit));
   assert.equal(result.diagnostics.length, 0);
   assert.deepEqual(result.primitives.map((primitive) => primitive.id), ['M1.rds']);
   assert.equal(result.primitives[0].value, 'rds1');
@@ -168,7 +168,7 @@ test('structured deviceRegions override reaches triode conversion', () => {
   attach(circuit, 'G', 'M1.g');
   const result = convertCircuitToPrimitives(circuit, {
     ...contextFor(circuit),
-    deviceRegions: new Map([['M1', { region: 'triode' }]]),
+    deviceRegions: { M1: { region: 'triode' } },
   });
   assert.equal(result.ok, true, result.diagnostics.map(({ message }) => message).join('; '));
   assert.deepEqual(result.primitives.map(({ id }) => id), ['M1.rds']);
@@ -177,29 +177,15 @@ test('structured deviceRegions override reaches triode conversion', () => {
   assert.equal(mos.type, 'nmos');
 });
 
-test('structured triode flag reaches primitive conversion', () => {
-  const circuit = new Circuit();
-  const mos = circuit.addComponent('nmos', { refdes: 'M1', x: 0, y: 0 });
-  attach(circuit, 'D', 'M1.d');
-  attach(circuit, 'S', 'M1.s');
-  attach(circuit, 'G', 'M1.g');
-  const result = componentToPrimitives(circuit, mos, {
-    ...contextFor(circuit),
-    deviceRegions: new Map([['M1', { triode: true }]]),
-  });
-  assert.deepEqual(result.primitives.map(({ id }) => id), ['M1.rds']);
-  assert.equal(result.primitives[0].metadata.deviceRegion.triode, true);
-});
-
 test('legacy MOS current-source override is rejected with a migration diagnostic', () => {
   const circuit = new Circuit();
   const mos = circuit.addComponent('pmos', { refdes: 'M1', x: 0, y: 0, mirrorY: false });
   attach(circuit, 'D', 'M1.d');
   attach(circuit, 'S', 'M1.s');
   attach(circuit, 'G', 'M1.g');
-  const result = componentToPrimitives(circuit, mos, {
+  const result = convertCircuitToPrimitives(circuit, {
     ...contextFor(circuit),
-    deviceRegions: new Map([['M1', 'current-source']]),
+    deviceRegions: { M1: { region: 'current-source' } },
   });
   assert.deepEqual(result.primitives, []);
   assert.equal(result.diagnostics[0].code, 'legacy-mos-current-source');
@@ -207,6 +193,6 @@ test('legacy MOS current-source override is rejected with a migration diagnostic
   assert.match(result.diagnostics[0].migration, /Remove the override/);
   assert.equal(convertCircuitToPrimitives(circuit, {
     ...contextFor(circuit),
-    deviceRegions: new Map([['M1', 'current-source']]),
+    deviceRegions: { M1: { region: 'current-source' } },
   }).ok, false);
 });

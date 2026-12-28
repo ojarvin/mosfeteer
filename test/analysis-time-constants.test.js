@@ -28,7 +28,7 @@ function atValues(circuit, values) {
   const number = (n) => Array.from({ length: n }).reduce((sum) => ops.add(sum, ops.one), ops.zero);
   const s = ops.s();
   const pipeline = buildExactAnalysisPipeline(circuit, {
-    input: 'VIN', output: 'VOUT', ops, s, ignoreBodyEffect: true, millerApproximation: false, networkReduction: false, solve: false,
+    input: 'VIN', output: 'VOUT', ops, s, neglectBodyEffect: true, millerApproximation: false, networkReduction: false, solve: false,
     valueOf: (value) => (value?.kind ? value : number(values[value] ?? 1)),
   });
   const result = poleTimeConstants(pipeline, ops, s);
@@ -64,7 +64,7 @@ test('time constants refuse what they cannot sum: s elsewhere, a capacitor with 
 });
 
 test('the analysis lists the time constants on request, under their own heading', () => {
-  const analyze = (options) => adaptCombinedReport(analyzeSmallSignalV2(commonSource(), { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true, ...options }));
+  const analyze = (options) => adaptCombinedReport(analyzeSmallSignalV2(commonSource(), { input: 'VIN', output: 'VOUT', neglectBodyEffect: true, ...options }));
   assert.equal(analyze({}).equationEntries.some((entry) => entry.group === 'timeConstants'), false, 'off until asked for');
   const rows = analyze({ timeConstants: true }).equationEntries.filter((entry) => entry.group === 'timeConstants').map((entry) => entry.result.equation);
   assert.ok(rows.includes('\\tau_{C_{GS}} = C_{GS} \\, R_{S}'));
@@ -110,7 +110,7 @@ test('short-circuit time constants: each capacitor with the others shorted, thei
   // The identity, exactly: sum 1/(C_i R_i^s) is b_{n-1}/b_n, the sum of the
   // poles' magnitudes -- here every pole of A_v.
   const sum = 1 / 7 + 6 / 170 + 1079 / 510;
-  const model = numericSmallSignal(coupledAmplifier(), { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true });
+  const model = numericSmallSignal(coupledAmplifier(), { input: 'VIN', output: 'VOUT', neglectBodyEffect: true });
   const poles = model.at(values).quantities.transfer.poles;
   assert.equal(poles.length, 3);
   const poleSum = poles.reduce((total, pole) => total + Math.hypot(pole.re, pole.im), 0);

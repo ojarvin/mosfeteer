@@ -11,7 +11,7 @@ const PORT_BUDGET = 3000;
 test('a loop too large for its symbols is solved at the same numbers wherever it breaks: the design\'s loads stay loads', () => {
   const circuit = millerOta();
   // A budget too small for the symbols: T solved at the sketch's values.
-  const loop = (loopGain) => analyzeSmallSignalV2(circuit, { input: 'VINP', output: 'VOUT', loopGain, ignoreBodyEffect: true, maxOperations: PORT_BUDGET, loopGainOperations: 2000 }).loop;
+  const loop = (loopGain) => analyzeSmallSignalV2(circuit, { input: 'VINP', output: 'VOUT', loopGain, neglectBodyEffect: true, maxOperations: PORT_BUDGET, loopGainOperations: 2000 }).loop;
   const [element, gate] = [loop({ element: 'M5' }), loop({ at: 'M5.g' })];
   for (const result of [element, gate]) {
     assert.equal(result.ok, true, result.error);
@@ -33,7 +33,7 @@ test('a loop too large for its symbols is solved at the same numbers wherever it
   roots(gate).forEach((root, i) => assert.ok(Math.abs(root - roots(element)[i]) <= 1e-9 * Math.abs(root), `${root} vs ${roots(element)[i]}`));
   assert.ok(roots(element).every((root) => root < 0));
   // The sliders' model for the break reads the same loads.
-  const model = numericLoopGain(circuit, { input: 'VINP', output: 'VOUT', ignoreBodyEffect: true, loopGain: { at: 'M5.g' } });
+  const model = numericLoopGain(circuit, { input: 'VINP', output: 'VOUT', neglectBodyEffect: true, loopGain: { at: 'M5.g' } });
   assert.equal(model.ok, true, model.error);
   assert.ok(model.outputComponents.has('CL') && !model.outputComponents.has('RM'));
 });
@@ -41,7 +41,7 @@ test('a loop too large for its symbols is solved at the same numbers wherever it
 test('a loop open at an input port breaks there though the port is held at AC ground for the gain', () => {
   // VINN is quiet for VINP -> VOUT; for the loop it is the open input.
   // Port quantities past their budget leave the loop gain to its own.
-  const report = analyzeSmallSignalV2(millerOta(), { input: 'VINP', output: 'VOUT', acGrounds: ['VINN'], loopGain: { at: 'VOUT to VINN' }, ignoreBodyEffect: true, maxOperations: 200 });
+  const report = analyzeSmallSignalV2(millerOta(), { input: 'VINP', output: 'VOUT', acGrounds: ['VINN'], loopGain: { at: 'VOUT to VINN' }, neglectBodyEffect: true, maxOperations: 200 });
   assert.equal(report.ok, false);
   const open = report.loop;
   assert.equal(open?.ok, true, open?.error);
