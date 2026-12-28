@@ -176,7 +176,6 @@ Object.defineProperties(editor, {
   deleteMode: { get: () => deleteMode, set: (value) => { deleteMode = value; } },
   diagnosticSelection: { get: () => diagnosticSelection, set: (value) => { diagnosticSelection = value; } },
   draftReady: { get: () => draftReady, set: (value) => { draftReady = value; } },
-  draftRestored: { get: () => draftRestored, set: (value) => { draftRestored = value; } },
   draftTimer: { get: () => draftTimer, set: (value) => { draftTimer = value; } },
   drag: { get: () => drag, set: (value) => { drag = value; } },
   equationEmphasis: { get: () => equationEmphasis, set: (value) => { equationEmphasis = value; } },
@@ -408,7 +407,6 @@ let currentDocumentDir = null;
 let workspaceState = null; // { workspace, documents, recent } from the server
 let lastSavedSnapshot = '';
 let draftReady = false;
-let draftRestored = false;
 let deleteInFlight = false;
 let restoredDraftPath = null;
 let remoteConflictLogged = false;

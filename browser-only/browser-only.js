@@ -19014,7 +19014,7 @@ if (!best || score > best.score) best = { d, score };
 return best?.d || null;
 }
 function joiningLeg(circuit, net, from, to) {
-const env = circuit._routingEnv(net.id);
+const env = circuit._netEnv(net.id);
 const pairs = [];
 for (const a of from) for (const b of to) pairs.push({ a, b, d: Math.abs(a.x - b.x) + Math.abs(a.y - b.y) });
 pairs.sort((u, v) => u.d - v.d);
@@ -29475,7 +29475,7 @@ let crossNet, crossPins, netsOfPins; __bind(() => { ({ crossNet, crossPins, nets
 let collapseCollinear; __bind(() => { ({ collapseCollinear } = __require("src/core/wireedit.js")); });
 let busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect; __bind(() => { ({ busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } = __require("src/core/bus.js")); });
 let DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth; __bind(() => { ({ DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth } = __require("src/core/style.js")); });
-let cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, sameEdges, unitEdges, validateWiring, wireSegments; __bind(() => { ({ cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, sameEdges, unitEdges, validateWiring, wireSegments } = __require("src/core/wiring.js")); });
+let cloneLiteralPath, clonePath, crossNetOverlaps, hasLoop, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, sameEdges, unitEdges, validateWiring, wireSegments, withoutLoop; __bind(() => { ({ cloneLiteralPath, clonePath, crossNetOverlaps, hasLoop, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, sameEdges, unitEdges, validateWiring, wireSegments, withoutLoop } = __require("src/core/wiring.js")); });
 let arrowheadEnds, arrowheadOf, bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry; __bind(() => { ({ arrowheadEnds, arrowheadOf, bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } = __require("src/core/line-style.js")); });
 let SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey; __bind(() => { ({ SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } = __require("src/core/beats.js")); });
 let TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines; __bind(() => { ({ TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines } = __require("src/core/transfer-function.js")); });
@@ -30132,7 +30132,7 @@ let previous;
 do {
 previous = source;
 source = source
-.replace(/\\frac\{((?:[^{}]|\{[^{}]*\})*)\}\{((?:[^{}]|\{[^{}]*\})*)\}/g, '($1/$2)')
+.replace(/\\frac\{((?:[^{}]|\{[^{}]*\})*)\}\{((?:[^{}]|\{[^{}]*\})*)\}/g, (_, over, under) => (over.length > under.length ? over : under))
 .replace(/\\sqrt\{((?:[^{}]|\{[^{}]*\})*)\}/g, '√($1)')
 .replace(/\\(?:mathrm|text|operatorname|overline|bar)\{((?:[^{}]|\{[^{}]*\})*)\}/g, '$1');
 } while (source !== previous);
@@ -33452,25 +33452,12 @@ const env = { rects, pins, pinRects, gatePassages, wires, foreign: foreignPoints
 this._routingEnvCache.set(key, env);
 return env;
 }
-_routingEnv(excludeNetId = null) {
-const env = this._netEnv(excludeNetId);
-const excluded = excludeNetId instanceof Set
-? excludeNetId
-: excludeNetId == null ? new Set() : new Set([excludeNetId]);
-const wires = [];
-for (const n of this.nets.values()) {
-if (excluded.has(n.id)) continue;
-wires.push(...this._explicitBranches(n));
-}
-return { ...env, wires, foreign: foreignPoints(wires) };
-}
 rerouteNet(net, moved = null) {
 this.invalidateRoutingCache();
-const env = this._netEnv(net.id);
 const anchors = net.anchorWorlds();
 let previousPaths = net.paths();
 if (moved === 'refresh') {
-return this._layoutNetFresh(net, env, previousPaths, moved, { resync: false }) || this._rerouteFailure(net, moved);
+return this._layoutNetFresh(net, this._netEnv(net.id), previousPaths, moved, { resync: false }) || this._rerouteFailure(net, moved);
 }
 if (moved instanceof Map && moved.size > 0 && net.terminals.length > 0) {
 let delta = null;
@@ -33504,14 +33491,12 @@ y: p.y + delta.dy,
 const branches = net.branches?.map(translatePath) || null;
 const route = translatePath(net.route);
 const translatedPaths = [...(branches || []), ...(route ? [route] : [])];
-const rigidEnv = {
-...env,
-rects: [...this.components.values()]
+const rects = [...this.components.values()]
 .filter((component) => component.type !== 'solder' && !moved.has(component.refdes))
-.map((component) => component.bboxWorld()),
-};
-if (translatedPaths.some((path) => !automaticMovePathSafe(path, rigidEnv))) {
-return this._layoutStuck(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
+.map((component) => component.bboxWorld());
+const safe = (env) => translatedPaths.every((path) => automaticMovePathSafe(path, env));
+if (!safe({ rects }) && !safe({ ...this._netEnv(net.id), rects })) {
+return this._layoutStuck(net, this._netEnv(net.id), previousPaths, moved) || this._rerouteFailure(net, moved);
 }
 net.branches = branches;
 net.route = route;
@@ -33522,6 +33507,7 @@ y: p.y + delta.dy,
 return this._rerouted(net, previousPaths, moved);
 }
 }
+const env = this._netEnv(net.id);
 const pinsBefore = moved instanceof Map && moved.size > 0
 ? net.terminals.map((terminal) => this._pinBefore(terminal, moved)?.before).filter(Boolean)
 : [];
@@ -33582,6 +33568,7 @@ return this._rerouted(net, previousPaths, moved);
 }
 _rerouted(net, previousPaths, moved) {
 this._reanchorWireArrowheads(net, previousPaths, net.paths(), null, moved);
+if (moved instanceof Map && hasLoop(net.branches) && !hasLoop(previousPaths)) this._reduceNet(net);
 this._repairNetLabels(net);
 this._completeComponentEdit(net.id);
 return true;
@@ -33717,6 +33704,7 @@ separateMovedNets(ids) {
 const covers = (net) => crossNetOverlaps([net, ...[...this.nets.values()].filter((other) => other !== net)]
 .map((one) => ({ id: one.id, paths: this._explicitBranches(one) })))
 .filter(({ key, otherKey }) => [key, otherKey].some((name) => name.startsWith(`${net.id}:`))).length;
+if (!crossNetOverlaps([...this.nets.values()].map((net) => ({ id: net.id, paths: this._explicitBranches(net) }))).length) return;
 for (const id of ids) {
 const net = this.nets.get(id);
 if (!net || net.allowDiagonal || !covers(net)) continue;
@@ -34409,11 +34397,11 @@ if (involvedNets.length > 1 || (involvedNets.length === 1 &&
 okRefs.some((r) => !involved.has(`${r.comp}.${r.term}`)))) {
 net = involvedNets[0] || null;
 try {
-const source = () => net.terminals[0];
+const pinOn = (candidate) => okRefs.find((r) => involved.get(`${r.comp}.${r.term}`) === candidate);
+const sourceRef = pinOn(net);
 const routeOptions = () => ({ allowDiagonal: net.allowDiagonal });
 for (const other of involvedNets.slice(1)) {
-const target = other.terminals[0];
-const sourceRef = source();
+const target = pinOn(other);
 this.wireTo(`${sourceRef.comp}.${sourceRef.term}`, this.getComponent(target.comp).terminalWorld(target.term), [], routeOptions());
 }
 for (const r of okRefs) {
@@ -34423,7 +34411,6 @@ if (net.terminals.some((t) => { const p = this.components.get(t.comp)?.terminalW
 net.terminals.push({ ...r });
 continue;
 }
-const sourceRef = source();
 const connected = this.wireTo(`${sourceRef.comp}.${sourceRef.term}`, this.getComponent(r.comp).terminalWorld(r.term), [], routeOptions());
 if (!connected.terminals.some((entry) => entry.comp === r.comp && entry.term === r.term)) {
 connected.terminals.push({ ...r });
@@ -34870,9 +34857,9 @@ const terminals = net.terminals.map((t) => this.getComponent(t.comp)?.terminalWo
 return junctionPoints(paths, terminals, net.allowDiagonal);
 }
 _inferCrossCoupling(touched = null) {
-const nets = [...this.nets.values()];
+const nets = [...this.nets.values()].filter((net) => !net.allowDiagonal && !net.junctions.length &&
+net.terminals.length === 2 && net.terminals[0].comp !== net.terminals[1].comp);
 const candidates = [];
-const samePoint = (a, b) => a && b && a.x === b.x && a.y === b.y;
 const reflectedTransforms = (left, right) => {
 if (left.type !== right.type) return null;
 const la = left.bboxWorld();
@@ -34918,13 +34905,8 @@ if (matches) axes.push({ axis, center });
 return axes;
 };
 const candidateFor = (a, b) => {
-if (a.allowDiagonal || b.allowDiagonal) return null;
-if (a.terminals.length !== 2 || b.terminals.length !== 2) return null;
-if (a.junctions.length || b.junctions.length) return null;
 const refsA = a.terminals.map((t) => t.comp);
-const refsB = b.terminals.map((t) => t.comp);
-if (new Set(refsA).size !== 2 || new Set(refsB).size !== 2 ||
-refsA.some((ref) => !refsB.includes(ref))) return null;
+if (refsA.some((ref) => !b.terminals.some((t) => t.comp === ref))) return null;
 const left = this.components.get(refsA[0]);
 const right = this.components.get(refsA[1]);
 if (!left || !right) return null;
@@ -35047,7 +35029,7 @@ const waypoints = points.map((p) => ({ x: snap(p.x), y: snap(p.y) }));
 const mergingExisting = srcNet && targetNet && srcNet !== targetNet;
 let env = mergingExisting
 ? this._netEnv(new Set([srcNet.id, targetNet.id]))
-: this._routingEnv(srcNet?.id || null);
+: this._netEnv(srcNet?.id || null);
 let routed = allowDiagonal ? null : waypoints.length ? null : centredRoute(srcPos, P, env);
 if (!routed && targetNet && !mergingExisting && !waypoints.length && !allowDiagonal) {
 env = this._netEnv(targetNet.id);
@@ -35097,6 +35079,9 @@ atPin = true;
 const terminalCount = grown.size;
 const relay = options?.freshJoin === true && atPin && joined.length > 0 && !allowDiagonal && terminalCount >= 3 && terminalCount <= 5 &&
 this._legRouterMade(srcPos, P, waypoints, joined) && joined.every((n) => this._routerMade(n));
+if (!allowDiagonal && !waypoints.length && srcNet !== targetNet) {
+newPath = withoutLoop(newPath, srcNet ? this._explicitBranches(srcNet) : [], targetNet ? this._explicitBranches(targetNet) : []);
+}
 const topology = this._snapshotNetTopology();
 let net;
 if (srcNet && targetNet && srcNet !== targetNet) {
@@ -35121,7 +35106,7 @@ net.terminals.push({ comp: c.refdes, term: t.name });
 }
 }
 }
-const branches = this._splitBranchesPreservingStyles(net, this._explicitBranches(net), [P]);
+const branches = this._splitBranchesPreservingStyles(net, this._explicitBranches(net), [P, newPath[0], newPath.at(-1)]);
 if (newPath) branches.push(clonePath(newPath, net.allowDiagonal));
 net.branches = branches;
 net.route = branches.length ? clonePath(branches[0], net.allowDiagonal) : null;
@@ -35196,10 +35181,10 @@ return originNet;
 }
 const waypoints = points.map((p) => ({ x: snap(p.x), y: snap(p.y) }));
 const newPath = allowDiagonal
-? diagonalDraftPath(this, [P0, ...waypoints, P], this._routingEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))))
+? diagonalDraftPath(this, [P0, ...waypoints, P], this._netEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))))
 : waypoints.length
 ? clonePath([P0, ...waypoints, P])
-: smartRoute(P0, P, this._routingEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))));
+: smartRoute(P0, P, this._netEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))));
 if (!newPath) throw new Error('there is no clear route for the wire. Move a part to make room.');
 const net = originNet || targetNet || this._createNet();
 net.preserveEmpty = true;
@@ -42605,6 +42590,7 @@ if (!aimed) return true;
 }
 return false;
 }
+const TILE = 6;
 function buildGridGraph(x0, y0, x1, y1, terminals, env, canceled = () => false) {
 const W = x1 - x0 + 1;
 const H = y1 - y0 + 1;
@@ -42613,8 +42599,16 @@ const id = (x, y) => (y - y0) * W + (x - x0);
 const px = (v) => ({ x: (v % W + x0) * GRID, y: (Math.floor(v / W) + y0) * GRID });
 const adj = new Array(V);
 for (let i = 0; i < V; i++) adj[i] = [];
+const segments = { ...env, wires: (env.wires || []).flatMap((wire) => wire.slice(1).map((p, i) => [wire[i], p])) };
+const tiles = new Map();
+const tileEnv = (cx, cy) => {
+const [tx, ty] = [Math.floor((cx - x0) / TILE), Math.floor((cy - y0) / TILE)];
+const key = ty * W + tx;
+if (!tiles.has(key)) tiles.set(key, envNear(segments, { x: (x0 + tx * TILE) * GRID, y: (y0 + ty * TILE) * GRID, w: TILE * GRID, h: TILE * GRID }));
+return tiles.get(key);
+};
 const tryEdge = (ax, ay, bx, by) => {
-const w = edgeWeight({ x: ax * GRID, y: ay * GRID }, { x: bx * GRID, y: by * GRID }, env);
+const w = edgeWeight({ x: ax * GRID, y: ay * GRID }, { x: bx * GRID, y: by * GRID }, tileEnv(ax, ay));
 if (w === null) return;
 const ia = id(ax, ay);
 const ib = id(bx, by);
@@ -43042,6 +43036,7 @@ return null;
 const AROUND_PIN = 6;
 const AROUND_ROOM = 12;
 function wireAround(from, to, env) {
+env = envNear(env, rectFromPoints([from, to]), Math.max(AROUND_ROOM, AROUND_PIN) * GRID);
 let best = null;
 let bestScore = null;
 const axes = [['x', 'y'], ['y', 'x']];
@@ -43382,8 +43377,8 @@ return edges;
 const MAX_EXACT_VERTICES = 25_000;
 const MAX_EXACT_WORK = 120e6;
 const MAX_EXACT_STATE_CELLS = 2_000_000;
-function envNear(env, box) {
-const reach = 2 * STEP;
+function envNear(env, box, margin = 0) {
+const reach = margin + 2 * STEP;
 const near = (r) => r.x <= box.x + box.w + reach && r.x + r.w >= box.x - reach &&
 r.y <= box.y + box.h + reach && r.y + r.h >= box.y - reach;
 return {
@@ -43833,9 +43828,9 @@ for (const f2 of escapes(f, src)) for (const t2 of escapes(t, dst)) {
 for (const c of routeCandidates(f2 || f, t2 || t)) cands.push(wrap(c, f2, t2));
 }
 }
-const viable = cands.filter((candidate) => hardSafe(candidate, env));
-if (!viable.length) return null;
-const pool = viable;
+env = envNear(env, rectFromPoints([f, t]), (CHANNELS_OUTSIDE + 2) * STEP);
+const pool = cands.filter((candidate) => hardSafe(candidate, env));
+if (!pool.length) return null;
 let best = pool[0];
 let bestScore = scoreCandidate(best, env);
 for (let i = 1; i < pool.length; i++) {
@@ -48816,6 +48811,7 @@ __exports.normalizePath = normalizePath;
 __exports.wireSegments = wireSegments;
 __exports.gridSteps = gridSteps;
 __exports.pointOnPath = pointOnPath;
+__exports.withoutLoop = withoutLoop;
 __exports.splitBranchAt = splitBranchAt;
 __exports.normalizeBranches = normalizeBranches;
 __exports.junctionPoints = junctionPoints;
@@ -48830,6 +48826,7 @@ __exports.pathLength = pathLength;
 __exports.validateWiring = validateWiring;
 __exports.sameEdges = sameEdges;
 __exports.unitEdges = unitEdges;
+__exports.hasLoop = hasLoop;
 let snap, GRID; __bind(() => { ({ snap, GRID } = __require("src/core/grid.js")); });
 const pointKey = (p) => `${snap(p.x)},${snap(p.y)}`;
 function orthogonalizePath(path = []) {
@@ -48925,6 +48922,16 @@ const cross = (P.x - a.x) * (b.y - a.y) - (P.y - a.y) * (b.x - a.x);
 if (cross === 0 && between(P.x, a.x, b.x) && between(P.y, a.y, b.y)) return true;
 }
 return false;
+}
+function withoutLoop(path, from = [], to = []) {
+if (path.length < 2) return path;
+const on = (paths) => (p) => paths.some((wire) => pointOnPath(p, wire));
+const points = [path[0], ...path.slice(1).flatMap((p, i) => gridSteps(path[i], p).map(([, q]) => q))];
+const first = to.length ? points.findIndex(on(to)) : -1;
+const end = first > 0 && !points.slice(first).every(on(to)) ? first : points.length - 1;
+const last = from.length ? points.slice(0, end).findLastIndex(on(from)) : -1;
+const start = last > 0 && !points.slice(0, last).every(on(from)) ? last : 0;
+return start || end < points.length - 1 ? normalizePath(points.slice(start, end + 1), true) : path;
 }
 function splitBranchAt(path = [], p, allowDiagonal = false) {
 const P = { x: snap(p.x), y: snap(p.y) };
@@ -49326,15 +49333,25 @@ for (let i = 1; i < path.length; i++) {
 const a = path[i - 1];
 const b = path[i];
 if (a.x !== b.x && a.y !== b.y) return null;
-const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
-for (let k = 0; k < n; k++) {
-const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
-const q = { x: a.x + ((b.x - a.x) * (k + 1)) / n, y: a.y + ((b.y - a.y) * (k + 1)) / n };
+for (const [p, q] of gridSteps(a, b)) {
 out.add(p.x < q.x || (p.x === q.x && p.y < q.y) ? `${p.x},${p.y}|${q.x},${q.y}` : `${q.x},${q.y}|${p.x},${p.y}`);
 }
 }
 }
 return out;
+}
+function hasLoop(paths) {
+const piece = new Map();
+const find = (point) => {
+while (piece.has(point)) point = piece.get(point);
+return point;
+};
+for (const edge of unitEdges(paths) ?? []) {
+const [a, b] = edge.split('|').map(find);
+if (a === b) return true;
+piece.set(a, b);
+}
+return false;
 }
 __exports.pointKey = pointKey;
 };
@@ -49605,7 +49622,7 @@ if (!read.ok) return { ok: false, problems: [read.error] };
 const trial = trialCircuitAnswer(new Circuit(), read);
 const problems = trial.error ? [trial.error, ...trial.problems] : trial.problems;
 const picture = el('div', { class: 'ai-preview', role: 'img', 'aria-label': 'The drawing of the tested answer' });
-picture.innerHTML = svgString(trial.circuit, { background: false, themeInk: true, emptyHint: false });
+picture.innerHTML = svgString(trial.circuit, { terminals: false, junctions: false, background: false, themeInk: true, emptyHint: false });
 const close = el('button', { type: 'button', text: 'Close' });
 const dialog = el('dialog', { id: 'answer-test', class: 'confirm-dialog answer-test', 'aria-label': 'Test of an AI answer' }, [
 picture,
@@ -49711,7 +49728,7 @@ script = { commands: result.commands, notes: result.notes?.notes ?? null };
 const parts = partCount(trial.circuit) - partCount(editor.circuit);
 summary.textContent = `The script has ${result.commands.length} command${result.commands.length === 1 ? '' : 's'}. ${parts > 0 ? `It adds ${parts} part${parts === 1 ? '' : 's'}. ` : parts < 0 ? `It removes ${-parts} part${parts === -1 ? '' : 's'}. ` : ''}${script.notes !== null ? 'It changes the notes.' : ''}`.trim();
 summary.hidden = false;
-preview.innerHTML = svgString(trial.circuit, { background: false, themeInk: true, emptyHint: false });
+preview.innerHTML = svgString(trial.circuit, { terminals: false, junctions: false, background: false, themeInk: true, emptyHint: false });
 preview.hidden = false;
 };
 const read = () => {
@@ -52618,6 +52635,7 @@ __exports.DESK_ASPECT = DESK_ASPECT;
 __modules["src/web/atlas-cache.js"] = function (__require, __exports) {
 __exports.renderingKey = renderingKey;
 __exports.cacheGet = cacheGet;
+__exports.cacheWarm = cacheWarm;
 __exports.cachePut = cachePut;
 __exports.trimCache = trimCache;
 __exports.bakeTiles = bakeTiles;
@@ -52670,6 +52688,17 @@ if (!db) return null;
 const record = await transact(db, 'readonly', (store) => store.get(key));
 if (record) memory.set(key, record.value);
 return record?.value ?? null;
+}
+async function cacheWarm(keys) {
+const missing = keys.filter((key) => !memory.has(key));
+const db = missing.length ? await openDatabase() : null;
+if (!db) return;
+await transact(db, 'readonly', (store) => {
+for (const key of missing) {
+const request = store.get(key);
+request.onsuccess = () => { if (request.result && !memory.has(key)) memory.set(key, request.result.value); };
+}
+});
 }
 async function cachePut(key, value) {
 memory.set(key, value);
@@ -55223,7 +55252,7 @@ let relatednessOf; __bind(() => { ({ relatednessOf } = __require("src/core/desig
 let linkArrow, linkCurve, linkDepths, linkGraph; __bind(() => { ({ linkArrow, linkCurve, linkDepths, linkGraph } = __require("src/core/design-links.js")); });
 let ATLAS_CAPTION, ATLAS_GAP, DESK_KEY, IMAGE_LEVELS, LARGE_PX, MEDIUM_PX, SMALL_PX, beamGrowth, deskBlur, floatClear, rimSweep, layoutAtlas, layoutAtlasShaped, neighborTile, rectsIntersect, throughDepth, tileAt, tileDetail, viewFitting, viewFittingIn, viewShowing; __bind(() => { ({ ATLAS_CAPTION, ATLAS_GAP, DESK_KEY, IMAGE_LEVELS, LARGE_PX, MEDIUM_PX, SMALL_PX, beamGrowth, deskBlur, floatClear, rimSweep, layoutAtlas, layoutAtlasShaped, neighborTile, rectsIntersect, throughDepth, tileAt, tileDetail, viewFitting, viewFittingIn, viewShowing } = __require("src/web/atlas-layout.js")); });
 let DESK_ASPECT, arrangeAtlas; __bind(() => { ({ DESK_ASPECT, arrangeAtlas } = __require("src/web/atlas-arrange.js")); });
-let INDEX_CACHE, bakeTiles, cacheGet, cachePut, renderingKey, trimCache; __bind(() => { ({ INDEX_CACHE, bakeTiles, cacheGet, cachePut, renderingKey, trimCache } = __require("src/web/atlas-cache.js")); });
+let INDEX_CACHE, bakeTiles, cacheGet, cachePut, cacheWarm, renderingKey, trimCache; __bind(() => { ({ INDEX_CACHE, bakeTiles, cacheGet, cachePut, cacheWarm, renderingKey, trimCache } = __require("src/web/atlas-cache.js")); });
 let wheelIntent, lerpView, pinchOf, pinchedView; __bind(() => { ({ wheelIntent, lerpView, pinchOf, pinchedView } = __require("src/web/gestures.js")); });
 let easeInOut, easeOut, easeSpring; __bind(() => { ({ easeInOut, easeOut, easeSpring } = __require("src/web/easing.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
@@ -55481,13 +55510,13 @@ const EMPTY_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${8 * GRID}" h
 function openDesignAsSaved() {
 return loadDocument(editor.circuit.toJSON());
 }
+const drawingKeys = ({ path, revision }) => (revision ? [drawingCache(), INDEX_CACHE].map((part) => renderingKey(path, revision, part)) : []);
 async function drawingFor(documentInfo, edited) {
 if (edited) {
 const circuit = openDesignAsSaved();
 return { svg: drawingSvg(circuit), index: designIndex(circuit), revision: null };
 }
-const key = documentInfo.revision && renderingKey(documentInfo.path, documentInfo.revision, drawingCache());
-const indexKey = documentInfo.revision && renderingKey(documentInfo.path, documentInfo.revision, INDEX_CACHE);
+const [key, indexKey] = drawingKeys(documentInfo);
 const [cached, cachedIndex] = key ? await Promise.all([cacheGet(key), cacheGet(indexKey)]) : [null, null];
 if (cached && cachedIndex) return { svg: cached, index: cachedIndex, revision: documentInfo.revision };
 const data = await persistence.load(documentInfo.path);
@@ -55527,6 +55556,7 @@ state.bounds = { ...box };
 restStatus(`${sheet.components.size} symbols`);
 return true;
 }
+const LOAD_SLICE_MS = 100;
 async function loadWorkspace(generation) {
 restStatus('Reading the workspace…');
 const workspace = await persistence.workspace();
@@ -55537,8 +55567,11 @@ titleEl.textContent = folder.split(/[\\/]/).filter(Boolean).pop() || 'Workspace'
 scheduleToolbarFit();
 titleEl.title = folder;
 const documents = (workspace.documents || []).filter((doc) => doc.kind === 'circuit' && !doc.locked && !doc.missing);
+await cacheWarm(documents.flatMap(drawingKeys));
+if (!state || state.generation !== generation) return false;
 const entries = [];
 const unreadable = [];
+let paused = performance.now();
 for (const [index, doc] of documents.entries()) {
 const current = doc.path === editor.currentDocumentPath;
 try {
@@ -55551,9 +55584,10 @@ unreadable.push(doc.name);
 logLine(`Atlas: cannot draw ${doc.name}: ${err.message}`, 'error');
 }
 if (!state || state.generation !== generation) return false;
-if (index % 4 === 3) {
+if (performance.now() - paused > LOAD_SLICE_MS) {
 restStatus(`Drawing ${index + 1} of ${documents.length}…`);
 await new Promise((resolve) => setTimeout(resolve));
+paused = performance.now();
 }
 }
 const open = state.flight && entries.find((entry) => entry.current);
@@ -58420,7 +58454,7 @@ __exports.appendBeatContextItems = appendBeatContextItems;
 __exports.openPresenter = openPresenter;
 __exports.onPresenterKey = onPresenterKey;
 __exports.installBeatsUi = installBeatsUi;
-let element, setText; __bind(() => { ({ element, setText } = __require("src/web/dom.js")); });
+let element, setHidden, setText; __bind(() => { ({ element, setHidden, setText } = __require("src/web/dom.js")); });
 let DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, sameEdge, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources; __bind(() => { ({ DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, sameEdge, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources } = __require("src/core/timing-diagram.js")); });
 let addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, sameFrame, samePhase, complementKey, phaseKey, switchPhases; __bind(() => { ({ addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, sameFrame, samePhase, complementKey, phaseKey, switchPhases } = __require("src/core/beats.js")); });
 let svgString, texToLabelMarkup; __bind(() => { ({ svgString, texToLabelMarkup } = __require("src/core/render.js")); });
@@ -58779,7 +58813,7 @@ return;
 }
 editor.beatStripKey = key;
 const opening = visible && beatStripEl.hidden;
-beatStripEl.hidden = !visible;
+setHidden(beatStripEl, !visible);
 document.getElementById('btn-beats')?.setAttribute('aria-checked', String(visible));
 document.getElementById('btn-window-beats')?.setAttribute('aria-pressed', String(visible));
 if (!visible) return;
@@ -65890,7 +65924,7 @@ let nextSavedNames; __bind(() => { ({ nextSavedNames } = __require("src/core/mod
 let createDocument, loadDocument, relinkDocumentState; __bind(() => { ({ createDocument, loadDocument, relinkDocumentState } = __require("src/core/document.js")); });
 let historyText, textHash; __bind(() => { ({ historyText, textHash } = __require("src/core/save-history.js")); });
 let createPersistenceAdapter, validDocumentName; __bind(() => { ({ createPersistenceAdapter, validDocumentName } = __require("src/web/persistence.js")); });
-let createWindowSession, DRAFT_DELAY_MS, draftWaits; __bind(() => { ({ createWindowSession, DRAFT_DELAY_MS, draftWaits } = __require("src/web/window-session.js")); });
+let createWindowSession, DRAFT_DELAY_MS, draftWaits, unpackDraft; __bind(() => { ({ createWindowSession, DRAFT_DELAY_MS, draftWaits, unpackDraft } = __require("src/web/window-session.js")); });
 let chooseAction, confirmChoice, showFileDialog; __bind(() => { ({ chooseAction, confirmChoice, showFileDialog } = __require("src/web/file-dialog.js")); });
 let analysisFormStorageKey; __bind(() => { ({ analysisFormStorageKey } = __require("src/web/analysis-state.js")); });
 let opensOnAtlas; __bind(() => { ({ opensOnAtlas } = __require("src/web/startup.js")); });
@@ -65939,7 +65973,7 @@ let local = null;
 let session = null;
 try { local = window.localStorage; } catch { }
 try { session = window.sessionStorage; } catch { }
-return createWindowSession({ local, session });
+return createWindowSession({ local, session, locks: window.navigator.locks });
 })();
 let draftAskedAt = 0;
 function persistDraft() {
@@ -65978,18 +66012,17 @@ draftFailureShown = false;
 } catch (err) {
 if (draftFailureShown) return;
 draftFailureShown = true;
-logLine(`Cannot preserve local draft: ${err.message}`, 'error');
+logLine(`This browser cannot keep the unsaved changes: ${err.message}. Save the design.`, 'error');
 }
 }
-function restoreDraft() {
+function restoreDraft(text = windowSession.draft) {
 try {
-const draft = JSON.parse(windowSession.draft || 'null');
+const draft = unpackDraft(text);
 if (!draft || !draft.state) {
 editor.lastSavedSnapshot = documentText();
 return;
 }
 applyJson(JSON.stringify(draft.state), { document: true });
-editor.draftRestored = true;
 editor.currentCircuitName = draft.name || '';
 editor.currentDocumentPath = typeof draft.path === 'string' && draft.path ? draft.path : null;
 editor.currentDocumentDir = typeof draft.dir === 'string' && draft.dir ? draft.dir : null;
@@ -66008,6 +66041,7 @@ editor.lastSavedSnapshot = documentText();
 }
 }
 function displayPath(path) {
+if (persistence.browserOnly) return String(path || '').replace(/^browser:\/\//, '');
 const home = editor.workspaceState?.home;
 return home && path && (path === home || path.startsWith(home + (editor.workspaceState.sep || '/')))
 ? `~${path.slice(home.length)}`
@@ -66069,7 +66103,7 @@ const group = document.createElement('optgroup');
 group.label = name;
 for (const item of items) {
 const option = new Option(label(item), item.path);
-option.title = item.path;
+option.title = displayPath(item.path);
 group.append(option);
 }
 children.push(group);
@@ -66087,7 +66121,7 @@ render();
 }
 circuitSelectEl.value = editor.currentDocumentPath || '';
 circuitSelectEl.title = editor.currentDocumentPath
-? editor.currentDocumentPath
+? displayPath(editor.currentDocumentPath)
 : persistence.browserOnly ? 'Open a design file or a folder of designs' : `Open a design from ${editor.workspaceState.workspace}`;
 }
 async function withFileAccess(action) {
@@ -66145,7 +66179,16 @@ await refreshCircuitList();
 await documentListChanged();
 logLine(`Opened folder “${name}”.`);
 }
+async function restoreEndedWindow() {
+const text = await windowSession.adoptEnded().catch(() => null);
+if (!text) return;
+editor.syncGeneration += 1;
+restoreDraft(text);
+fitView();
+render();
+}
 async function restoreStartup() {
+await restoreEndedWindow();
 const listPromise = refreshCircuitList();
 const params = new URLSearchParams(window.location.search);
 const openPath = params.get('open');
@@ -66318,7 +66361,7 @@ data = await saveWith({ overwrite: !!target.path, ...(overwriteNewer ? { force: 
 if (err.code !== 'exists' && err.code !== 'changed') throw err;
 const replace = await confirmChoice(err.code === 'exists' ? {
 title: 'Replace existing design?',
-message: `A design named "${name}" already exists in ${displayPath(target.dir || editor.currentDocumentDir || editor.workspaceState?.workspace)}. Replacing it overwrites its contents.`,
+message: `A design named "${name}" already exists in ${displayPath(target.dir || (!persistence.browserOnly && editor.currentDocumentDir) || editor.workspaceState?.workspace)}. Replacing it overwrites its contents.`,
 confirmLabel: 'Replace',
 danger: true,
 } : {
@@ -66681,15 +66724,15 @@ if (deleteCircuitBtn) deleteCircuitBtn.disabled = !editor.currentDocumentPath ||
 if (revealDocumentBtn) revealDocumentBtn.disabled = persistence.browserOnly || !editor.currentDocumentPath;
 const renameButton = document.getElementById('btn-rename-document');
 if (renameButton) renameButton.disabled = !canRenameDocument() || editor.saveInFlight > 0;
-setAttr(circuitNameEl, 'title', editor.currentDocumentPath ? `Design name · ${editor.currentDocumentPath}` : 'Design name');
+setAttr(circuitNameEl, 'title', editor.currentDocumentPath ? `Design name · ${displayPath(editor.currentDocumentPath)}` : 'Design name');
 renderDeleteWording();
 const saveButton = document.getElementById('btn-save');
 if (saveButton) {
 const copyName = savesAsCopy();
 saveButton.disabled = !(dirty || copyName) || editor.saveInFlight > 0;
 setAttr(saveButton, 'title', copyName ? `Save as a copy named “${copyName}” (Ctrl/Cmd+S)`
-: dirty ? `Save (Ctrl/Cmd+S) · unsaved changes${editor.currentDocumentPath ? ` to ${editor.currentDocumentPath}` : ''}`
-: editor.currentDocumentPath ? `Saved · ${editor.currentDocumentPath}` : 'Save (Ctrl/Cmd+S)');
+: dirty ? `Save (Ctrl/Cmd+S) · unsaved changes${editor.currentDocumentPath ? ` to ${displayPath(editor.currentDocumentPath)}` : ''}`
+: editor.currentDocumentPath ? `Saved · ${displayPath(editor.currentDocumentPath)}` : 'Save (Ctrl/Cmd+S)');
 }
 }
 let editedRevision = null;
@@ -69346,7 +69389,6 @@ return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('-
 const raisedOrder = [];
 function syncSheets() {
 const root = document.documentElement;
-const gap = floatGap();
 const windows = [...document.querySelectorAll('.canvas-pane > .floating-window')];
 const open = windows.filter((el) => !el.hidden);
 const front = compactLayout()
@@ -69356,7 +69398,7 @@ for (const el of windows) el.toggleAttribute('data-sheet-front', el === front);
 const tabs = syncSheetTabs(front ? open : [], front);
 if (tabs) root.style.setProperty('--sheet-tabs-room', `${tabs.offsetHeight}px`);
 else root.style.removeProperty('--sheet-tabs-room');
-if (front && !compactLandscape()) root.style.setProperty('--compact-sheet', `${front.offsetHeight + (tabs?.offsetHeight || 0) + gap}px`);
+if (front && !compactLandscape()) root.style.setProperty('--compact-sheet', `${front.offsetHeight + (tabs?.offsetHeight || 0) + floatGap()}px`);
 else root.style.removeProperty('--compact-sheet');
 if (front && compactLandscape()) root.style.setProperty('--compact-side', `${front.offsetWidth}px`);
 else root.style.removeProperty('--compact-side');
@@ -73127,6 +73169,7 @@ let componentsListEl, netsListEl; __bind(() => { ({ componentsListEl, netsListEl
 let updateAlignHover; __bind(() => { ({ updateAlignHover } = __require("src/web/align-tool.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let syncNetBeams; __bind(() => { ({ syncNetBeams } = __require("src/web/net-beams.js")); });
+let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js")); });
 let isAnnotationTarget, namedGroupNets, nearestTerminal, pickAt, pickLabel, pickWire, removableVertexAt, scheduleInteractionRender, targetAt; __bind(() => { ({ isAnnotationTarget, namedGroupNets, nearestTerminal, pickAt, pickLabel, pickWire, removableVertexAt, scheduleInteractionRender, targetAt } = __require("src/web/main.js")); });
 let hoverMove = false;
 const hoverMoves = () => hoverMove;
@@ -73158,11 +73201,17 @@ row.classList.toggle('hover', next?.kind === 'component' && row.dataset.refdes =
 scheduleInteractionRender();
 }
 function bindHoverPreview(row, target) {
-row.addEventListener('mouseenter', () => setHoverTarget(target(), true));
+row.addEventListener('mouseenter', () => { if (!usingTouch()) setHoverTarget(target(), true); });
 row.addEventListener('mouseleave', () => { if (editor.hoverFromPanel) setHoverTarget(null); });
 }
 function endCanvasHover() {
 if (editor.hoverFromPanel) return;
+if (editor.hoverPinsRef || editor.hoverAnnotationId || hoverMove) {
+editor.hoverPinsRef = null;
+editor.hoverAnnotationId = null;
+hoverMove = false;
+scheduleInteractionRender();
+}
 setHoverTarget(null);
 syncNetBeams();
 }
@@ -75995,7 +76044,7 @@ let copyHoveredReference, fitHoveredReference, installReferenceWindows, toggleRe
 let enterLinkedDesign, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles; __bind(() => { ({ enterLinkedDesign, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles } = __require("src/web/hierarchy.js")); });
 let askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines; __bind(() => { ({ askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines } = __require("src/web/annotation-tools.js")); });
 let refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste; __bind(() => { ({ refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste } = __require("src/web/copy-paste.js")); });
-let endCanvasHover, hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover; __bind(() => { ({ endCanvasHover, hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover } = __require("src/web/hover-preview.js")); });
+let endCanvasHover, hoverMoves, netMarkerRefs, updateCanvasHover; __bind(() => { ({ endCanvasHover, hoverMoves, netMarkerRefs, updateCanvasHover } = __require("src/web/hover-preview.js")); });
 let syncSnapPulse, annotationReach, cutAlong, withGestureOverlay; __bind(() => { ({ syncSnapPulse, annotationReach, cutAlong, withGestureOverlay } = __require("src/web/gesture-overlay.js")); });
 let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
 Object.defineProperties(editor, {
@@ -76033,7 +76082,6 @@ deleteInFlight: { get: () => deleteInFlight, set: (value) => { deleteInFlight = 
 deleteMode: { get: () => deleteMode, set: (value) => { deleteMode = value; } },
 diagnosticSelection: { get: () => diagnosticSelection, set: (value) => { diagnosticSelection = value; } },
 draftReady: { get: () => draftReady, set: (value) => { draftReady = value; } },
-draftRestored: { get: () => draftRestored, set: (value) => { draftRestored = value; } },
 draftTimer: { get: () => draftTimer, set: (value) => { draftTimer = value; } },
 drag: { get: () => drag, set: (value) => { drag = value; } },
 equationEmphasis: { get: () => equationEmphasis, set: (value) => { equationEmphasis = value; } },
@@ -76207,7 +76255,6 @@ let currentDocumentDir = null;
 let workspaceState = null;
 let lastSavedSnapshot = '';
 let draftReady = false;
-let draftRestored = false;
 let deleteInFlight = false;
 let restoredDraftPath = null;
 let remoteConflictLogged = false;
@@ -78050,7 +78097,7 @@ if (!revisionCurrent(drawingRevision)) drawingRevision = modelRevision;
 const modelKey = drawingRevision;
 const canvasModelKey = previewTransaction ? `${modelKey}:preview:${previewRevision}` : modelKey;
 renderCanvas(canvasModelKey);
-const nextPanelStateKey = String(modelKey);
+const nextPanelStateKey = drag?.moved && panelStateKey ? panelStateKey : String(modelKey);
 const nextPanelSelectionKey = `${selected || ''}|${selLabel || ''}|${[...multi].join(',')}|${[...selLabels].join(',')}|${[...selectedNets].join(',')}`;
 if (nextPanelStateKey !== panelStateKey) {
 panelStateKey = nextPanelStateKey;
@@ -78596,7 +78643,7 @@ const bodyIssues = (doc) => evaluate(doc).issues
 .filter((issue) => issue.kind === 'wire-through-body' && touchedNetIds.has(issue.netId));
 const issueKey = (issue) => JSON.stringify([issue.netId, issue.refs || [], issue.points || []]);
 const before = new Set(bodyIssues(snapshotCircuit(beforeSnapshot)).map(issueKey));
-return bodyIssues(circuit).find((issue) => !before.has(issueKey(issue)))?.message || null;
+return bodyIssues(circuit).find((issue) => !before.has(issueKey(issue)))?.refs[0] || null;
 }
 const RESTORED_DRAGS = new Set(['blockresize', 'labelmove', 'boxresize', 'annotationsegment', 'annotationendpoint', 'annotationvertices', 'annotationbend', 'annotationtextmove', 'buscountmove']);
 function ghostInHand() {
@@ -80735,6 +80782,16 @@ markModelChanged(false);
 }
 scheduleInteractionRender();
 }
+function restingBodies(moved) {
+const near = [...circuit.components.values()]
+.filter((c) => c.type !== 'solder' && !moved.has(c.refdes))
+.map((c) => { const b = c.bboxWorld(); return { x0: b.x - GRID, y0: b.y - GRID, x1: b.x + b.w + GRID, y1: b.y + b.h + GRID }; });
+return (path) => path.every((p, i) => {
+const q = path[i - 1] || p;
+const [x0, x1, y0, y1] = [Math.min(p.x, q.x), Math.max(p.x, q.x), Math.min(p.y, q.y), Math.max(p.y, q.y)];
+return !near.some((r) => x0 <= r.x1 && x1 >= r.x0 && y0 <= r.y1 && y1 >= r.y0);
+});
+}
 function dragParts(movedWorld, movedOut) {
 if (movedOut) drag.moved = true;
 if (drag.moved) {
@@ -80814,9 +80871,14 @@ const label = circuit.labels.get(id);
 return label && !label.owner && !label.netId;
 })), delta.dx, delta.dy);
 }
+const clearOfRest = restingBodies(moved);
 for (const [id, saved] of drag.netRoutes || []) {
 const net = circuit.nets.get(id);
 if (!net) continue;
+if ((net.branches?.length || net.route?.length) && net.terminals.length && net.terminals.every((t) => moved.has(t.comp))) {
+translateNetGeometry(net, saved, delta.dx, delta.dy);
+if (net.paths().every(clearOfRest)) continue;
+}
 translateNetGeometry(net, saved, 0, 0);
 const selectedOnly = drag.selectedNetIds?.has(id) && !drag.touchedNetIds?.has(id);
 if (selectedOnly && !net.terminals.length) {
@@ -80827,7 +80889,11 @@ const netMoved = carry ? Object.assign(new Map(moved), { carry }) : moved;
 if (rerouteNet(net, netMoved) === false) ok = false;
 }
 }
-if (ok) circuit.separateMovedNets([...(drag.netRoutes || new Map()).keys()]);
+if (ok) {
+const overlapping = new Set(crossNetOverlaps([...circuit.nets.values()].map((net) => ({ id: net.id, paths: net.paths() })))
+.flatMap(({ key, otherKey }) => [key, otherKey].map((name) => name.split(':')[0])));
+circuit.separateMovedNets([...(drag.netRoutes || new Map()).keys()].filter((id) => overlapping.has(id)));
+}
 for (const [id, saved] of drag.detachedWireRoutes || []) {
 const net = circuit.nets.get(id);
 if (net) translateNetGeometry(net, saved, delta.dx, delta.dy);
@@ -81196,8 +81262,8 @@ throw new Error(`a junction of net ${id} lands on a pin`);
 circuit.syncJunctionSolders();
 const collision = newCrossNetOverlap(drag.startSnapshot, touchedNets);
 if (collision) throw new Error(`the wire overlaps net ${collision}`);
-const bodyViolation = newWireBodyViolation(drag.startSnapshot, touchedNets);
-if (bodyViolation) throw new Error(bodyViolation);
+const body = newWireBodyViolation(drag.startSnapshot, touchedNets);
+if (body) throw new Error(`the wire goes through ${body}`);
 if (snapshot() !== drag.startSnapshot) {
 markModelChanged();
 recordHistoryEntry(drag.startSnapshot, 'none');
@@ -81737,6 +81803,11 @@ canvasMouseMove(event);
 edgePan.follow(event);
 syncTouchLoupe(ev);
 },
+aimEnd() {
+edgePan.stop();
+hideLoupe();
+endCanvasHover();
+},
 move: (ev) => {
 const event = touchPress(ev);
 canvasMouseMove(event);
@@ -81882,7 +81953,7 @@ scheduleInteractionRender();
 });
 canvasEl.addEventListener('mouseleave', () => {
 cursorInCanvas = false;
-if (!hoverFromPanel) setHoverTarget(null);
+endCanvasHover();
 scheduleInteractionRender();
 });
 installRightPress();
@@ -82546,7 +82617,6 @@ return;
 }
 pendingKey = null;
 disarmTools();
-annotationStart = null;
 setLabelSelection([]);
 selectedNets.clear();
 render();
@@ -82654,7 +82724,6 @@ leaveActiveInteraction();
 clearNetLabelPaste();
 disarmTools();
 labelMode = kind;
-annotationStart = null;
 hintLine(kind === 'net'
 ? 'NET LABEL: click a physical wire; stays active until Esc'
 : kind === 'highlight'
@@ -82746,6 +82815,7 @@ deleteMode = false;
 movePending = false;
 copyPending = false;
 labelMode = null;
+annotationStart = null;
 annotationPoints = [];
 }
 function activatePlace() {
@@ -86206,6 +86276,9 @@ return `browser://${name}`;
 function browserName(path) {
 return String(path || '').replace(/^browser:\/\//, '');
 }
+function documentNameFromPath(path) {
+return documentNameFromFile({ name: browserName(path).split('/').pop().replace(/(\.json)#\d+$/i, '$1') });
+}
 function documentNameFromFile(file) {
 return String(file?.name || 'circuit.json').replace(/\.json$/i, '') || 'circuit';
 }
@@ -86663,6 +86736,18 @@ record.lastModified = file.lastModified;
 record.revision = fileRevision(file);
 setLocation(record.handle);
 }
+async function folderRecord(path) {
+if (!writable() || !path.startsWith(folderPath(''))) return null;
+await requireAccess(null, 'readwrite', true);
+const fileName = path.slice(folderPath('').length);
+let handle = null;
+try { handle = await folder.handle.getFileHandle(fileName); } catch (error) { if (error?.name !== 'NotFoundError') throw error; }
+const created = !handle;
+handle ||= await folder.handle.getFileHandle(fileName, { create: true });
+const record = { path, name: documentNameFromPath(path), handle };
+folderDocs.set(path, record);
+return { record, created };
+}
 async function previousState(record) {
 if (!record?.handle) return record?.state || null;
 try {
@@ -86687,7 +86772,13 @@ if (!record?.handle) throw Object.assign(new Error('the document has no file'), 
 await requireAccess(record, 'readwrite', true);
 try { await record.handle.getFile(); } catch (error) { throw missingFile(error, `${record.name}.json`); }
 }
-const name = validDocumentName(target.name || record?.name || documentNameFromFile({ name: browserName(target.path) })) || 'circuit';
+if (!record && target.path) {
+const found = await folderRecord(target.path);
+record = found?.record || null;
+if (found?.created) force = true;
+if (!record && !force) overwrite = false;
+}
+const name = validDocumentName(target.name || record?.name || documentNameFromPath(target.path)) || 'circuit';
 if (!record && writable() && (!target.dir || target.dir === folder.name)) {
 await requireAccess(null, 'readwrite', true);
 const fileName = `${name}.json`;
@@ -94414,7 +94505,7 @@ let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let commit, keyToWire, render, selectedComps, selectedLabels; __bind(() => { ({ commit, keyToWire, render, selectedComps, selectedLabels } = __require("src/web/main.js")); });
-let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
+let setAttr, setHidden; __bind(() => { ({ setAttr, setHidden } = __require("src/web/dom.js")); });
 function selectedTextTargets() {
 const labels = new Map();
 for (const label of selectedLabels()) {
@@ -94694,21 +94785,23 @@ mono: selectedFontState('mono'),
 }
 const sameColor = (a, b) => a === b || (!!colorToken(a) && colorToken(a) === colorToken(b));
 function syncStyleControls(root, state) {
-const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
-const lineRow = root.querySelector('[data-style-row="line"]');
-const textRow = root.querySelector('[data-style-row="text"]');
-if (lineRow) lineRow.hidden = !state.supportsLine;
-if (textRow) textRow.hidden = !state.text;
+const pressed = (button, on) => setAttr(button, 'aria-pressed', String(on));
+const offer = (button, on) => {
+setHidden(button, !on);
+if (button.disabled === on) button.disabled = !on;
+};
+setHidden(root.querySelector('[data-style-row="line"]'), !state.supportsLine);
+setHidden(root.querySelector('[data-style-row="text"]'), !state.text);
 const ends = arrowheadEnds(state.arrowhead);
 for (const button of root.querySelectorAll('[data-arrow-end]')) {
-button.hidden = button.disabled = !state.supportsArrowhead;
+offer(button, !!state.supportsArrowhead);
 pressed(button, ends[button.dataset.arrowEnd]);
 }
 for (const button of root.querySelectorAll('[data-line-style]')) pressed(button, button.dataset.lineStyle === state.lineStyle);
 for (const button of root.querySelectorAll('[data-width]')) pressed(button, button.dataset.width === state.width);
-for (const swatch of root.querySelectorAll('.swatch')) swatch.setAttribute('aria-checked', String(sameColor(swatch.dataset.value, state.color)));
+for (const swatch of root.querySelectorAll('.swatch')) setAttr(swatch, 'aria-checked', String(sameColor(swatch.dataset.value, state.color)));
 for (const button of root.querySelectorAll('[data-style-align]')) {
-if (button.dataset.styleAlign === 'parent') button.hidden = button.disabled = !state.text?.towardPart;
+if (button.dataset.styleAlign === 'parent') offer(button, !!state.text?.towardPart);
 pressed(button, button.dataset.styleAlign === state.text?.align);
 }
 for (const button of root.querySelectorAll('[data-style-font]')) pressed(button, !!state.text?.[button.dataset.styleFont]);
@@ -98269,6 +98362,7 @@ const { phase } = press;
 press = null;
 if (phase === 'drag' || phase === 'radial') host.cancel();
 else if (phase === 'pan') host.panEnd();
+else if (phase === 'aim') host.aimEnd?.();
 }
 function startPinch(from = firstTwo()) {
 abandon();
@@ -99379,12 +99473,14 @@ __exports.HOME_SCREEN_ADVICE = HOME_SCREEN_ADVICE;
 
 __modules["src/web/window-session.js"] = function (__require, __exports) {
 __exports.draftWaits = draftWaits;
+__exports.unpackDraft = unpackDraft;
 __exports.createWindowSession = createWindowSession;
 const LEGACY_DRAFT_KEY = 'mosfeteer:draft';
 const DRAFT_PREFIX = 'mosfeteer:draft:';
 const STATUS_PREFIX = 'mosfeteer:window:';
 const WINDOW_ID_KEY = 'mosfeteer:window-id';
 const WINDOW_STALE_MS = 3 * 60_000;
+const LOCK_PREFIX = STATUS_PREFIX;
 const ORPHAN_DRAFT_MS = 30 * 24 * 60 * 60_000;
 const DRAFT_DELAY_MS = 150;
 const DRAFT_TYPING_MS = 2000;
@@ -99420,7 +99516,29 @@ return value && typeof value === 'object' ? value : null;
 return null;
 }
 }
-function createWindowSession({ local, session, now = () => Date.now(), randomId = defaultRandomId } = {}) {
+function longTexts(state) {
+return [...Object.values(state?.pictures || {}), ...(state?.labels || []).map((label) => label?.image?.src), state?.history?.anchor?.text]
+.filter((text) => typeof text === 'string' && text.length > 2000);
+}
+const swapText = (text, from, to) => text.split(from).join(to);
+const longMark = (i) => `\u0001${i}\u0001`;
+function packDraft({ savedSnapshot, ...draft }) {
+if (typeof savedSnapshot !== 'string') return JSON.stringify(draft);
+const saved = longTexts(draft.state).reduce((text, long, i) => swapText(text, `"${long}"`, longMark(i)), savedSnapshot);
+return JSON.stringify({ ...draft, savedSnapshot: saved });
+}
+function withoutAnchor({ state, savedSnapshot, ...draft }) {
+const { anchor, ...history } = state?.history || {};
+if (!anchor) return null;
+const saved = typeof savedSnapshot === 'string' ? { savedSnapshot: swapText(savedSnapshot, `"anchor":${JSON.stringify(anchor)},`, '') } : {};
+return { ...draft, state: { ...state, history }, ...saved };
+}
+function unpackDraft(text) {
+const draft = parse(text);
+if (typeof draft?.savedSnapshot !== 'string') return draft;
+return { ...draft, savedSnapshot: longTexts(draft.state).reduce((saved, long, i) => swapText(saved, longMark(i), `"${long}"`), draft.savedSnapshot) };
+}
+function createWindowSession({ local, session, locks = null, now = () => Date.now(), randomId = defaultRandomId } = {}) {
 const statusOf = (id) => parse(read(local, STATUS_PREFIX + id));
 const alive = (status, at = now()) => !!status && !status.closed && at - (status.seenAt || 0) < WINDOW_STALE_MS;
 let id = read(session, WINDOW_ID_KEY);
@@ -99439,10 +99557,17 @@ if (draft === null && copyFrom) {
 draft = read(local, DRAFT_PREFIX + copyFrom);
 if (draft !== null) write(local, draftKey, draft);
 }
-if (draft === null) draft = adoptOrphanDraft();
+const ownDraft = draft !== null;
+if (!ownDraft) draft = adoptOrphanDraft();
 pruneOrphans();
-const status = { path: null, seenAt: 0, focusedAt: now(), hidden: false, closed: false };
+const status = { path: null, seenAt: 0, focusedAt: now(), hidden: false, closed: false, locked: false };
 publish();
+const lockName = (owner) => LOCK_PREFIX + owner;
+Promise.resolve(locks?.request(lockName(id), () => {
+status.locked = true;
+if (!status.closed) publish();
+return new Promise(() => {});
+})).catch(() => {});
 function adoptOrphanDraft() {
 const at = now();
 let best = null;
@@ -99455,8 +99580,9 @@ else continue;
 if (owner && alive(statusOf(owner), at)) continue;
 const text = read(local, key);
 if (text === null) continue;
-const savedAt = parse(text)?.savedAt || 0;
-if (!best || savedAt > best.savedAt) best = { key, owner, text, savedAt };
+const { savedAt = 0, clean = false } = parse(text) || {};
+const unsaved = !clean && !!owner && !!statusOf(owner)?.locked;
+if (!best || (best.unsaved === unsaved ? savedAt > best.savedAt : unsaved)) best = { key, owner, text, savedAt, unsaved };
 }
 if (!best) return null;
 if (!write(local, draftKey, best.text)) return best.text;
@@ -99508,12 +99634,36 @@ return out;
 return {
 id,
 draft,
+async adoptEnded() {
+if (!locks) return null;
+const { held } = await locks.query();
+const open = new Set(held.map((lock) => lock.name));
+if (copyFrom && statusOf(copyFrom)?.locked && !open.has(lockName(copyFrom))) {
+remove(local, DRAFT_PREFIX + copyFrom);
+remove(local, STATUS_PREFIX + copyFrom);
+}
+if (ownDraft || (draft !== null && !parse(draft)?.clean)) return null;
+let ended = false;
+for (const key of keys(local)) {
+if (!key.startsWith(DRAFT_PREFIX) || key === draftKey) continue;
+const owner = key.slice(DRAFT_PREFIX.length);
+const other = statusOf(owner);
+if (!other?.locked || !alive(other) || open.has(lockName(owner)) || parse(read(local, key))?.clean) continue;
+write(local, STATUS_PREFIX + owner, JSON.stringify({ ...other, closed: true }));
+ended = true;
+}
+return ended ? adoptOrphanDraft() : null;
+},
 readDraft: () => read(local, draftKey),
 writeDraft(state) {
-const text = JSON.stringify({ ...state, savedAt: now() });
+const draft = { ...state, savedAt: now() };
+const text = packDraft(draft);
 if (write(local, draftKey, text)) return;
+const less = state.path && withoutAnchor(draft);
+const small = less ? packDraft(less) : text;
+if (less && write(local, draftKey, small)) return;
 dropOrphanDrafts();
-if (!write(local, draftKey, text)) {
+if (!write(local, draftKey, small)) {
 throw new Error('browser storage is unavailable or full');
 }
 },

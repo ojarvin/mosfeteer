@@ -132,7 +132,7 @@ export function tryAnswer(text) {
   const trial = trialCircuitAnswer(new Circuit(), read);
   const problems = trial.error ? [trial.error, ...trial.problems] : trial.problems;
   const picture = el('div', { class: 'ai-preview', role: 'img', 'aria-label': 'The drawing of the tested answer' });
-  picture.innerHTML = svgString(trial.circuit, { background: false, themeInk: true, emptyHint: false });
+  picture.innerHTML = svgString(trial.circuit, { terminals: false, junctions: false, background: false, themeInk: true, emptyHint: false });
   const close = el('button', { type: 'button', text: 'Close' });
   const dialog = el('dialog', { id: 'answer-test', class: 'confirm-dialog answer-test', 'aria-label': 'Test of an AI answer' }, [
     picture,
@@ -252,7 +252,7 @@ export function openAiDialog({ task = lastTask } = {}) {
     const parts = partCount(trial.circuit) - partCount(editor.circuit);
     summary.textContent = `The script has ${result.commands.length} command${result.commands.length === 1 ? '' : 's'}. ${parts > 0 ? `It adds ${parts} part${parts === 1 ? '' : 's'}. ` : parts < 0 ? `It removes ${-parts} part${parts === -1 ? '' : 's'}. ` : ''}${script.notes !== null ? 'It changes the notes.' : ''}`.trim();
     summary.hidden = false;
-    preview.innerHTML = svgString(trial.circuit, { background: false, themeInk: true, emptyHint: false });
+    preview.innerHTML = svgString(trial.circuit, { terminals: false, junctions: false, background: false, themeInk: true, emptyHint: false });
     preview.hidden = false;
   };
 

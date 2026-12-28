@@ -137,7 +137,6 @@ export function restoreDraft(text = windowSession.draft) {
       return;
     }
     applyJson(JSON.stringify(draft.state), { document: true });
-    editor.draftRestored = true;
     editor.currentCircuitName = draft.name || '';
     editor.currentDocumentPath = typeof draft.path === 'string' && draft.path ? draft.path : null;
     editor.currentDocumentDir = typeof draft.dir === 'string' && draft.dir ? draft.dir : null;
