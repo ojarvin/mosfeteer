@@ -20,7 +20,7 @@ import { logLine, noteActionPrevented } from './status-bar-ui.js';
 import { selectedStyleSource, pasteStyle } from './style-controls.js';
 import { beginNetLabelPaste } from './annotation-tools.js';
 import { editor } from './editor-state.js';
-import { reloadedCircuit, applyJson, commit, markModelChanged, recordHistoryEntry, render, selectedComps, selectedLabel, selectedLabels, setLabelSelection, setSelection, setSymmetry, snapshot, spliceIfOnWire, syncSymmetryOperation, transformMixedSelection, validateSelectedWires } from './main.js';
+import { reloadedCircuit, applyJson, commit, markModelChanged, recordHistoryEntry, render, selectedComps, selectedLabel, selectedLabels, setLabelSelection, setSelection, snappedWorld, setSymmetry, snapshot, spliceIfOnWire, syncSymmetryOperation, transformMixedSelection, validateSelectedWires } from './main.js';
 import { joinBranchEnds, junctionPoints } from '../core/wiring.js';
 import { samePoint } from '../core/geometry.js';
 import { captureNetGeometry, captureRouteGeometry, translateNetGeometry } from './net-geometry.js';
@@ -70,7 +70,7 @@ export function refreshCopyGhostBase(transform = {}) {
     // The base snapshot now already contains the ghost at the current cursor.
     // Reset the translation origin so the next mousemove applies only its
     // incremental delta instead of translating from the old copy start.
-    editor.drag.startWorld = { x: snap(editor.cursor.x), y: snap(editor.cursor.y) };
+    editor.drag.startWorld = snappedWorld(editor.cursor);
     editor.drag.ghost.startWorld = { ...editor.drag.startWorld };
   }
 }
@@ -318,7 +318,7 @@ export function startCopyGhost(startWorld, startClient, anchorShift = null) {
   if (editor.clipboard.netLabel) return beginNetLabelPaste(editor.clipboard.netLabel.text);
   const beforeSnapshot = snapshot();
   const existingNetIds = new Set(editor.circuit.nets.keys());
-  const start = { x: snap(startWorld.x), y: snap(startWorld.y) };
+  const start = snappedWorld(startWorld);
   editor.cursor = start;
   if (!pasteClipboard({ recordHistory: false, connect: false })) return false;
   const ghost = copyGhostSelection();
@@ -358,7 +358,7 @@ export function moveCopyGhost(w) {
   // Aim the axis from the new cursor and, the first time it has a direction,
   // arm the mirror when the primary is still sitting at its base.
   if (editor.symmetry && !editor.symmetry.settled) {
-    editor.cursor = { x: snap(w.x), y: snap(w.y) };
+    editor.cursor = snappedWorld(w);
     if (editor.symmetry.waitingForMotion) {
       const armed = editor.symmetry.armedCursor || editor.symmetry.pin;
       if (editor.cursor.x !== armed.x || editor.cursor.y !== armed.y) editor.symmetry.waitingForMotion = false;
@@ -378,7 +378,7 @@ export function moveCopyGhost(w) {
       editor.symmetry?.operation === 'mirrorY' ? -dy : dy);
   }
   restoreCopyGhostSelection(ghost);
-  editor.cursor = { x: snap(w.x), y: snap(w.y) };
+  editor.cursor = snappedWorld(w);
   markModelChanged();
 }
 
@@ -615,7 +615,6 @@ async function pasteImage(file) {
     box = editor.circuit.addAnnotation('box', { x, y, end: { x: x + w, y: y + h }, image: { src: image.src, aspect: image.aspect } });
   });
   if (!box) return;
-  setSelection([]);
   setLabelSelection([box.id]);
   logLine(`Pasted a picture (${Math.round(image.src.length / 1024)} kB). Drag a corner to change its size. The proportions stay the same.`);
   render();
@@ -624,12 +623,11 @@ async function pasteImage(file) {
 /** Put pasted table text (`pastedTable`) on the drawing as a table of one's
  *  own, its top-left corner at the cursor, selected. */
 function pasteTable(table) {
-  const at = { x: snap(editor.cursor.x), y: snap(editor.cursor.y) };
+  const at = snappedWorld(editor.cursor);
   let label = null;
   commit(() => { label = addTable(editor.circuit, { text: formatNotesTable(table), at }); });
   if (!label) return;
   keepTableCorner(label, at);
-  setSelection([]);
   setLabelSelection([label.id]);
   logLine(`Pasted table ${label.figure.id}. To show it in the notes, write ![[${label.figure.id}]].`);
   render();

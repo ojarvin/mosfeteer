@@ -1737,7 +1737,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
         } else {
           // Net geometry is transformed above; assign the corresponding anchor
           // directly so moveTo cannot reject the valid transformed path.
-          l.anchor = { x: snap(p.x), y: snap(p.y) };
+          l.anchor = snappedWorld(p);
           if (!delta && geometryNetIds.has(l.netId)) Object.assign(l, transformNetLabelPlacement(l, operation));
           if (!delta && operation.startsWith('rotate')) turnedStubLabels.push(l);
         }
@@ -2577,7 +2577,7 @@ export function draftRoutePath(draft, to = cursor) {
   if (!draft?.source) return undefined;
   const from = wireOrigin(draft.source);
   if (!from) return undefined;
-  const endpoints = [from, ...(draft.points || []), to].map((p) => ({ x: snap(p.x), y: snap(p.y) }));
+  const endpoints = [from, ...(draft.points || []), to].map((p) => (snappedWorld(p)));
   const allowDiagonal = draft.routeStyle === 'diagonal';
   const sourceNetId = draft.source.netId ||
     (draft.source.refdes ? circuit.netOfTerminal(`${draft.source.refdes}.${draft.source.term}`)?.id : null);
@@ -3861,7 +3861,7 @@ function projectOnNet(net, w, branch = 0) {
     const proj = a.x === b.x
       ? { x: a.x, y: Math.max(Math.min(a.y, b.y), Math.min(Math.max(a.y, b.y), snapped.y)) }
       : { x: Math.max(Math.min(a.x, b.x), Math.min(Math.max(a.x, b.x), snapped.x)), y: a.y };
-    const sp = { x: snap(proj.x), y: snap(proj.y) };
+    const sp = snappedWorld(proj);
     const d = Math.hypot(sp.x - snapped.x, sp.y - snapped.y);
     if (d < bestD) {
       bestD = d;
@@ -4530,7 +4530,7 @@ function pressInMoveMode(ev, startWorld, startClient) {
 /** A press on a label: select it and start its drag, or edit it on a double-click. */
 function pressOnLabel(labelHit, ev, startWorld, startClient) {
   const a = labelHit.anchorWorld();
-  cursor = { x: snap(a.x), y: snap(a.y) };
+  cursor = snappedWorld(a);
   // Second click of a double-click: open the inline editor. It's deferred with
   // setTimeout so focus is set AFTER the mousedown->mouseup completes — opening
   // and focusing an <input> in the middle of the click sequence lets the
@@ -6151,7 +6151,7 @@ function placeShapeAtRelease(ev, w, movedWorld) {
     hintLine('BOX: click objects to add them · Enter boxes them · click paper for a free box');
     render();
   } else if (drag.moved) {
-    if (!annotationStart) annotationStart = { x: snap(drag.startWorld.x), y: snap(drag.startWorld.y) };
+    if (!annotationStart) annotationStart = snappedWorld(drag.startWorld);
     placeShapeAnnotation(movedWorld, labelMode === 'box' ? snappedWorld(movedWorld) : draftPointAt(w, ev.shiftKey));
   } else {
     placeShapeAnnotation(w, labelMode === 'box' ? null : draftPointAt(w, ev.shiftKey));
@@ -6958,7 +6958,7 @@ function onWireKey(key) {
       wire.points.pop();
       const last = wire.points[wire.points.length - 1] || wire.source;
       if (last && Number.isFinite(last.x) && Number.isFinite(last.y)) {
-        cursor = { x: snap(last.x), y: snap(last.y) };
+        cursor = snappedWorld(last);
       }
       hintLine('removed last wire vertex');
     }
@@ -7324,8 +7324,7 @@ function onNormalKey(key, shiftKey = false) {
     const lab = pickLabel(cursor);
     if (lab) {
       const a = lab.anchorWorld();
-      cursor = { x: snap(a.x), y: snap(a.y) };
-      setSelection([]);
+      cursor = snappedWorld(a);
       setLabelSelection([lab.id]);
       render();
       return;
@@ -7689,7 +7688,7 @@ function wrapSelectionInBox() {
 function finishDraft() {
   if (wire?.source) {
     const last = wire.points.at(-1);
-    if (last) cursor = { x: snap(last.x), y: snap(last.y) };
+    if (last) cursor = snappedWorld(last);
     commitWireAtCursor();
   } else if (labelMode === 'line' || labelMode === 'arrow') commitPathAnnotation(false);
   else if (labelMode === 'box') wrapSelectionInBox();

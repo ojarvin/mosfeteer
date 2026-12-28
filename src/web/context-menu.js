@@ -831,7 +831,6 @@ export function selectContextTarget(target) {
     editor.selectedNets = new Set();
   } else if (target.kind === 'label') {
     if (editor.selLabels.has(target.value.id)) return;
-    setSelection([]);
     setLabelSelection([target.value.id]);
   } else if (target.kind === 'wire' && editor.selectedWires?.has(`${target.value.net.id}:${target.value.branch}:${target.value.segment}`)) {
     // A segment of a wire selection keeps it: its menu acts on all of them
@@ -840,7 +839,6 @@ export function selectContextTarget(target) {
   } else if (target.kind === 'net' || target.kind === 'wire') {
     const net = contextNet(target);
     if (!net || editor.selectedNets.has(net.id)) return;
-    setSelection([]);
     setLabelSelection([]);
     editor.selectedNets = new Set(namedGroupNets(net).map((member) => member.id));
   }
