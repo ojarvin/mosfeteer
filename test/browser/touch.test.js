@@ -628,7 +628,7 @@ describe('touch', { skip: browserSkip() }, () => {
     await tap(wire);
     await h.passTime(1000);
     await slowTap(await menuItem('Select whole net'));
-    assert.deepEqual(await ed('[e.selectedNets.size, e.selectedWires.size, e.selectedWire]'), [1, 0, null]);
+    assert.deepEqual(await ed('[e.selectedNets.size, e.selectedWires.size]'), [1, 0]);
     assert.equal(await menuOpen(), false);
     const rd = await center('RD');
     await openMenuOf(rd);

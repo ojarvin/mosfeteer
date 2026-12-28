@@ -328,7 +328,6 @@ export function syncInteractionUI() {
     canvasModeClass = state.canvasClass;
     canvasEl.classList.add(canvasModeClass);
   }
-  canvasEl.classList.toggle('wire-mode', !!editor.wire || state.canvasClass === 'wire-mode');
   syncRailFlyout(state);
   syncToolCursor(state);
   return state;
@@ -343,7 +342,6 @@ function setRouteMode(next, announce = true) {
     // options that the next commit will use, rather than merely changing the
     // status text or a preview.
     editor.wire.routeStyle = wanted;
-    editor.wire.allowDiagonal = wanted === 'diagonal';
   }
   syncWireButtonRouteMode(announce);
   if (announce) logLine(`Route mode: ${wanted}.${hasWireDraft() ? ' The current wire changed too.' : ''}`);

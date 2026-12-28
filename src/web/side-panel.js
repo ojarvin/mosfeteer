@@ -6,7 +6,7 @@
 
 import { selectingMore } from './touch-bar.js';
 import { compactLayout, onCompactLayoutChange } from './compact-layout.js';
-import { INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup } from '../core/model.js';
+import { INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, applyMarkup } from '../core/model.js';
 import { isTexSource, switchPhase } from '../core/beats.js';
 import { resolveColor } from '../core/style.js';
 import { texToLabelMarkup } from '../core/render.js';

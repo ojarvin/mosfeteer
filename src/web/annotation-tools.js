@@ -26,14 +26,14 @@ import { inMarkupBar } from './markup-bar.js';
 import { onVisibleSpan, visibleSpan } from './screen-keyboard.js';
 import { inputHint, usingTouch } from './touch-bar.js';
 import { editor } from './editor-state.js';
-import { enterNetLabelMode, activateSelect, commit, markModelChanged, nearestTerminal, pickAt, pickLabel, pickWire, render, selectedLabels, setLabelSelection, setSelection, snappedWorld, snapshot } from './main.js';
+import { enterNetLabelMode, activateSelect, commit, markModelChanged, nearestTerminal, pickAt, pickLabel, pickWire, render, selectedLabels, setLabelSelection, snappedWorld, snapshot } from './main.js';
 
 /** Return the drawable wire candidates under a label-placement click.  A
  * snapped crossing can belong to several physical nets; keep those identities
  * separate so the selected/highlighted-net rule below can resolve it without
  * relying on render order. */
 function netLabelCandidatesAt(world) {
-  const point = { x: snap(world.x), y: snap(world.y) };
+  const point = snappedWorld(world);
   const candidates = new Map();
   const onSegment = (a, b) => pointOnPath(point, [a, b]);
   for (const net of editor.circuit.nets.values()) {
@@ -88,12 +88,11 @@ let pendingAnnotationText = null;
  *  first, or a label to type into. */
 export function placeAnnotationAt(world) {
   let label;
-  const point = { x: snap(world.x), y: snap(world.y) };
+  const point = snappedWorld(world);
   const text = pendingAnnotationText;
   pendingAnnotationText = null;
   const math = !!text && text.length >= 2 && text.startsWith('$') && text.endsWith('$');
   commit(() => { label = editor.circuit.addLabel({ text: text || 'label', x: point.x, y: point.y, align: 'center', ...(math ? { math } : {}) }); });
-  setSelection([]);
   setLabelSelection([label.id]);
   logLine(`placed annotation${text ? ` "${text}"` : ''} @ (${point.x},${point.y})`);
   render();
@@ -209,10 +208,9 @@ export function askNetLabelNames() {
  * between the two dollar delimiters. The persisted object remains a normal
  * LabelInstance, with only `math:true` changing its renderer. */
 export function placeEquationAt(world) {
-  const point = { x: snap(world.x), y: snap(world.y) };
+  const point = snappedWorld(world);
   let label;
   commit(() => { label = editor.circuit.addLabel({ text: '$$', x: point.x, y: point.y, align: 'center', math: true }); });
-  setSelection([]);
   setLabelSelection([label.id]);
   logLine(`placed equation @ (${point.x},${point.y})`);
   render();
@@ -223,13 +221,12 @@ export function placeEquationAt(world) {
  *  notes' grid picks its size, then it is empty, and open to write in. One
  *  click places one table, as the menu's plots do. */
 export function placeTableAt(world) {
-  const point = { x: snap(world.x), y: snap(world.y) };
+  const point = snappedWorld(world);
   openTableSizesAt(worldToClient(point.x, point.y), (columns, rows) => {
     let label;
     commit(() => { label = addTable(editor.circuit, { text: notesTable(columns, rows), at: point }); });
     keepTableCorner(label, point);
     activateSelect();
-    setSelection([]);
     setLabelSelection([label.id]);
     logLine(`Added table ${label.figure.id}.`);
     render();
@@ -255,41 +252,31 @@ function draftAnnotationPoints(includeCursor) {
   return points;
 }
 
-export function commitLineAnnotation(includeCursor = true) {
+/** Enter ends the drafted line or arrow. The line tool stays armed until Esc;
+ *  an arrow then asks for its text. */
+export function commitPathAnnotation(includeCursor = true) {
   const points = draftAnnotationPoints(includeCursor);
-  if (points.length < 2) return false;
+  if (points.length < 2) return;
+  const kind = editor.labelMode;
   let annotation;
-  commit(() => { annotation = editor.circuit.addAnnotation('line', { points }); });
-  if (!annotation) return false; // rejected (too short); keep drafting
-  setSelection([]);
+  commit(() => { annotation = editor.circuit.addAnnotation(kind, kind === 'arrow' ? { points, text: 'label' } : { points }); });
+  if (!annotation) return; // rejected (too short); keep drafting
   setLabelSelection([annotation.id]);
-  logLine(`Added a line with ${points.length} points.`);
   editor.annotationPoints = [];
-  editor.lastLineClick = null;
-  // Like each tool, the line tool stays armed until Esc.
-  render();
-  return true;
-}
-
-export function commitArrowAnnotation(includeCursor = true) {
-  const points = draftAnnotationPoints(includeCursor);
-  if (points.length < 2) return false;
-  let annotation;
-  commit(() => { annotation = editor.circuit.addAnnotation('arrow', { points, text: 'label' }); });
-  if (!annotation) return false; // rejected (too short); keep drafting
-  setSelection([]);
-  setLabelSelection([annotation.id]);
+  if (kind === 'line') {
+    logLine(`Added a line with ${points.length} points.`);
+    editor.lastLineClick = null;
+    render();
+    return;
+  }
   logLine(`placed arrow with ${points.length} points`);
-  editor.annotationPoints = [];
   editor.annotationStart = null;
   render();
-  const annotationLabel = [...editor.circuit.labels.values()].find((label) => label.parent === annotation.id);
-  inlineEditLabel(annotationLabel, { removeOnEmpty: true });
-  return true;
+  inlineEditLabel([...editor.circuit.labels.values()].find((label) => label.parent === annotation.id), { removeOnEmpty: true });
 }
 
 export function placeShapeAnnotation(world, endOverride = null) {
-  const point = { x: snap(world.x), y: snap(world.y) };
+  const point = snappedWorld(world);
   let annotation;
   let annotationLabel;
   if (editor.labelMode === 'arrow') {
@@ -331,7 +318,6 @@ export function placeShapeAnnotation(world, endOverride = null) {
     render();
     return false;
   }
-  setSelection([]);
   // The box tool picks what to box by selection: a box placed leaves none,
   // so the next one starts afresh.
   setLabelSelection(editor.labelMode === 'box' ? [] : [annotation.id]);
@@ -488,7 +474,6 @@ async function pasteNetLabelAt(world, name) {
   let label = null;
   commit(() => { label = editor.circuit.addNetLabel(net.id, { text: name, anchor: point }); });
   if (!label) return false;
-  setSelection([]);
   setLabelSelection([label.id]);
   editor.selectedNets = new Set([net.id]);
   logLine(kind === 'rename' ? `renamed net to "${name}" and placed its label`
@@ -553,7 +538,6 @@ export function placeNetLabelAt(world, placement = null) {
     logLine(`Cannot add the net label: ${err.message}`, 'error');
     return false;
   }
-  setSelection([]);
   setLabelSelection([label.id]);
   editor.selectedNets = new Set([net.id]);
   logLine(`${provisional ? 'placed a net label to name' : `placed net label "${net.name}"`} on ${net.id} @ (${point.x},${point.y})`);
@@ -578,7 +562,6 @@ export function joinSelectedLines() {
   let joined = null;
   commit(() => { joined = joinLineAnnotations(editor.circuit, lines.map((line) => line.id)); });
   if (!joined) return;
-  setSelection([]);
   setLabelSelection([joined.id]);
   logLine(`joined ${lines.length} lines into one with ${joined.points.length} points`);
   render();

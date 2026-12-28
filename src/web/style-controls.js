@@ -64,12 +64,6 @@ function setSelectedLabelAlign(align) {
   render();
 }
 
-function selectedWireTargetKeys() {
-  const keys = new Set(editor.selectedWires);
-  if (editor.selectedWire) keys.add(`${editor.selectedWire.netId}:${editor.selectedWire.branch}:${editor.selectedWire.segment}`);
-  return [...keys];
-}
-
 const selectedNets = () => [...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean);
 
 /** What a style goes on: the selected parts, labels, and nets (`objects`),
@@ -77,7 +71,7 @@ const selectedNets = () => [...editor.selectedNets].map((id) => editor.circuit.n
 function styleTargets() {
   return {
     objects: [...selectedComps(), ...selectedLabels(), ...selectedNets()],
-    wireTargets: selectedWireTargetKeys().map((id) => {
+    wireTargets: [...editor.selectedWires].map((id) => {
       const wire = keyToWire(id);
       return wire ? { net: editor.circuit.nets.get(wire.netId), key: `${wire.branch}:${wire.segment}` } : null;
     }).filter((item) => item?.net),
@@ -168,7 +162,7 @@ export function selectedStyleSource() {
   const comps = selectedComps();
   const labels = selectedLabels();
   const nets = selectedNets();
-  const wireKeys = selectedWireTargetKeys();
+  const wireKeys = [...editor.selectedWires];
   const total = comps.length + labels.length + nets.length + wireKeys.length;
   if (total !== 1) return null;
   if (comps.length === 1) return { kind: 'object', style: { ...(comps[0].style || {}) } };

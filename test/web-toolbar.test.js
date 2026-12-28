@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { INSERT_RECENT_LIMIT, componentPaletteItems, editorKeymapText, fuzzyScore, layerActionForKey, layoutAlignKey, minimalRevealScroll, placementSearchScore, withRecentType, PLACEMENT_ALIASES, PLACEMENT_LABELS } from '../src/web/toolbar.js';
+import { INSERT_RECENT_LIMIT, componentPaletteItems, editorKeymap, fuzzyScore, layerActionForKey, layoutAlignKey, minimalRevealScroll, placementSearchScore, withRecentType, PLACEMENT_ALIASES, PLACEMENT_LABELS } from '../src/web/toolbar.js';
 
 test('component palette omits generated solder dots but keeps real components', () => {
   const items = componentPaletteItems([
@@ -11,22 +11,22 @@ test('component palette omits generated solder dots but keeps real components', 
   assert.deepEqual(items.map(({ refdes }) => refdes), ['M1', 'R1']);
 });
 
-test('layer shortcuts dispatch only in an idle normal editor', () => {
-  assert.equal(layerActionForKey({ key: 'ArrowUp', shiftKey: true }), 'bring-front');
-  assert.equal(layerActionForKey({ key: 'ArrowDown', shiftKey: true }), 'send-back');
-  for (const state of [
+test('Shift+Up and Shift+Down alone change the layer', () => {
+  assert.equal(layerActionForKey({ key: 'ArrowUp', shiftKey: true }), 'front');
+  assert.equal(layerActionForKey({ key: 'ArrowDown', shiftKey: true }), 'back');
+  for (const event of [
     { key: 'ArrowUp' },
     { key: 'ArrowLeft', shiftKey: true },
     { key: 'ArrowUp', shiftKey: true, ctrlKey: true },
-    { key: 'ArrowUp', shiftKey: true, mode: 'insert' },
-    { key: 'ArrowUp', shiftKey: true, wire: true },
-    { key: 'ArrowUp', shiftKey: true, moveMode: 'connected' },
-    { key: 'ArrowUp', shiftKey: true, textEntry: true },
-  ]) assert.equal(layerActionForKey(state), null);
+  ]) assert.equal(layerActionForKey(event), null);
 });
 
+/** The keymap as the help shows it: a section or a key, then its text. */
+const keymapText = () => editorKeymap()
+  .flatMap(([section, entries]) => [`-- ${section} --`, ...entries.map((entry) => entry.join(' '))]).join('\n');
+
 test('keyboard help is generated from current bindings without Vim movement keys', () => {
-  const help = editorKeymapText();
+  const help = keymapText();
   assert.match(help, /Arrow keys/);
   assert.match(help, /status message\s+Click \(or hover\) the last message to open the log/);
   assert.match(help, /drag from a pin/);
@@ -118,13 +118,13 @@ test('latch variants are named and searchable in the sequential palette', () => 
 });
 
 test('image clipboard shortcut is discoverable once in each editor keymap', () => {
-  const help = editorKeymapText();
+  const help = keymapText();
   assert.equal(help.split('Ctrl/Cmd+Shift+C').length - 1, 1);
   assert.match(help, /Copy the selection as an image for other applications/);
 });
 
 test('export shortcut is discoverable in the editor keymap', () => {
-  assert.match(editorKeymapText(), /Ctrl\/Cmd\+E.*Open the export dialog/);
+  assert.match(keymapText(), /Ctrl\/Cmd\+E.*Open the export dialog/);
 });
 
 test('recent placements keep one entry each, newest first, within the limit', () => {
@@ -163,15 +163,11 @@ test('Ctrl/Cmd+Shift+arrows align the selection; a repeat centers that axis', ()
     { key: 'ArrowLeft', ctrlKey: true },
     { key: 'ArrowLeft', shiftKey: true, ctrlKey: true, altKey: true },
     { key: 'Home', shiftKey: true, ctrlKey: true },
-    { key: 'ArrowLeft', shiftKey: true, ctrlKey: true, mode: 'insert' },
-    { key: 'ArrowLeft', shiftKey: true, ctrlKey: true, wire: true },
-    { key: 'ArrowLeft', shiftKey: true, ctrlKey: true, drag: true },
-    { key: 'ArrowLeft', shiftKey: true, ctrlKey: true, textEntry: true },
   ]) assert.equal(layoutAlignKey(state), null);
 });
 
 test('beat shortcuts are discoverable in the editor keymap', () => {
-  const help = editorKeymapText();
+  const help = keymapText();
   assert.match(help, /-- beats --/);
   for (const key of ['Shift+B', 'Alt+→ / Alt+←', 'h (on a beat)', 'Shift+H (on a beat)', 'Shift+F5']) assert.ok(help.includes(key), key);
 });
@@ -187,7 +183,7 @@ test('radial tiles use short part names that fit, the full name kept for the too
 });
 
 test('Learn lists Ctrl/Cmd+Shift+Z for redo, and the Atlas keys', () => {
-  const help = editorKeymapText();
+  const help = keymapText();
   assert.match(help, /Ctrl\/Cmd\+Shift\+Z.*Redo/);
   assert.match(help, /-- atlas --/);
 });

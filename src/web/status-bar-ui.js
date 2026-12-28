@@ -214,7 +214,7 @@ function renderKeyHints(show) {
     selection: {
       parts: selectedComps().map((c) => c.type),
       labels: selectedLabels().length,
-      nets: editor.selectedNets.size + editor.selectedWires.size + (editor.selectedWire ? 1 : 0),
+      nets: editor.selectedNets.size + editor.selectedWires.size,
     },
     empty: !editor.circuit.components.size && !editor.circuit.labels.size,
     ...keyHintContext(),
