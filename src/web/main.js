@@ -242,8 +242,6 @@ let selected = null; // primary refdes
 let multi = new Set(); // all selected component refdes (always includes selected)
 let selLabel = null; // primary id of the selected label object (exclusive with component selection)
 let selLabels = new Set(); // all selected label ids (always includes selLabel if any)
-// Picked vertices of the one selected line or arrow: { labelId, indices }.
-let selectedVertices = null;
 let selectedNets = new Set(); // ids of highlighted nets
 let selectedNetSolders = new Set(); // solder components selected through net selection
 let selectedWires = new Set(); // each selected wire segment, as "netId:branch:segment" keys
@@ -927,7 +925,7 @@ export function nearestTerminal(w, { anyDistance = false } = {}) {
  * lying on two different paths is intentionally ambiguous: do not choose a
  * net merely because it happened to render first. */
 function exactWireTargetAt(w, excludeNetId = null, sourceEndpoint = null) {
-  const point = { x: snap(w.x), y: snap(w.y) };
+  const point = snappedWorld(w);
   const tol = wireReach();
   const candidates = [];
   const onSegment = (a, b) => pointOnPath(point, [a, b]);
@@ -981,7 +979,7 @@ export function setSelection(refs, primary = refs[0], preserveMixed = false) {
   clearDiagnosticFocus();
   if (!preserveMixed) clearSelection();
   multi = new Set(refs);
-  selectedVertices = null;
+  editor.selectedVertices = null;
   selected = refs.length ? (refs.includes(primary) ? primary : refs[0]) : null;
   if (selected && !circuit.components.has(selected)) selected = null;
 }
@@ -1004,7 +1002,7 @@ export function setLabelSelection(ids, primary = ids[0], preserveMixed = false) 
   const selectableIds = ids.filter((id) => circuit.labels.get(id)?.selectable !== false);
   if (!preserveMixed) clearSelection();
   selLabels = new Set(selectableIds);
-  selectedVertices = null;
+  editor.selectedVertices = null;
   selLabel = selectableIds.length
     ? (selectableIds.includes(primary) ? primary : selectableIds[0])
     : null;
@@ -1013,10 +1011,10 @@ export function setLabelSelection(ids, primary = ids[0], preserveMixed = false) 
 /** The picked vertices, when their lines and arrows are the whole
  *  selection: [{ label, indices }] with indices in path order, or null. */
 function vertexSelection() {
-  if (!selectedVertices || multi.size || selectedNets.size || selectedWires.size) return null;
-  if ([...selLabels].some((id) => !selectedVertices.has(id))) return null;
+  if (!editor.selectedVertices || multi.size || selectedNets.size || selectedWires.size) return null;
+  if ([...selLabels].some((id) => !editor.selectedVertices.has(id))) return null;
   const picks = [];
-  for (const [id, set] of selectedVertices) {
+  for (const [id, set] of editor.selectedVertices) {
     const label = circuit.labels.get(id);
     if (!label?.points || !selLabels.has(id)) continue;
     const indices = [...set].filter((i) => i < label.points.length).sort((a, b) => a - b);
@@ -1030,9 +1028,8 @@ const vertexCount = (picks) => picks.reduce((sum, { indices }) => sum + indices.
 /** Select the lines `picks` (Map of label id to indices) name, with those
  *  vertices picked. */
 function setVertexSelection(picks) {
-  setSelection([]);
   setLabelSelection([...picks.keys()]);
-  selectedVertices = picks.size ? new Map([...picks].map(([id, indices]) => [id, new Set(indices)])) : null;
+  editor.selectedVertices = picks.size ? new Map([...picks].map(([id, indices]) => [id, new Set(indices)])) : null;
 }
 
 /** Pick vertex `index` of `label` alone, or toggle it into the picks, which
@@ -1072,6 +1069,21 @@ function toggleWireKey(key) {
   if (selectedWires.has(key)) selectedWires.delete(key);
   else selectedWires.add(key);
 }
+
+/** The segments that `keys` name, by net id: [{ branch, segment }]. */
+function segmentsByNet(keys) {
+  const byNet = new Map();
+  for (const key of keys) {
+    const { netId, branch, segment } = keyToWire(key);
+    if (!byNet.has(netId)) byNet.set(netId, []);
+    byNet.get(netId).push({ branch, segment });
+  }
+  return byNet;
+}
+
+/** The wire segments that a press on segment `key` moves: with `extend`, or
+ *  for a selected one, all the selected segments. */
+const pressedWireKeys = (key, extend) => new Set(extend || selectedWires.has(key) ? [...selectedWires, key] : [key]);
 
 /** The segment a "netId:branch:segment" key names, as drawn now: { a, b }
  *  (its ends) with the key's parts, or null when it no longer exists. */
@@ -1126,11 +1138,11 @@ function diagonalSegmentDragAt(hit, startWorld, startClient, ev, { modal = false
   if (!isDiagonalWireKey(key)) return false;
   const startSnapshot = snapshot();
   beginPreviewTransaction(startSnapshot);
-  cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
+  cursor = snappedWorld(startWorld);
   drag = {
     mode: 'diagonalseg', modal, key, netId: hit.net.id, branch: hit.branch, seg: hit.seg,
-    startWorld, startClient, startSnapshot, shift: ev.shiftKey, moved: false, delta: { dx: 0, dy: 0 },
-    tried: { dx: 0, dy: 0 }, doubleWireClick, rubber: null,
+    startWorld, startClient, startSnapshot, shift: ev.shiftKey, delta: { dx: 0, dy: 0 },
+    tried: { dx: 0, dy: 0 }, doubleWireClick,
   };
   return true;
 }
@@ -1141,7 +1153,7 @@ function updateDiagonalSegmentDrag(world) {
   const dy = snap(world.y) - snap(drag.startWorld.y);
   if (dx === drag.tried?.dx && dy === drag.tried?.dy) return;
   drag.tried = { dx, dy };
-  cursor = { x: snap(world.x), y: snap(world.y) };
+  cursor = snappedWorld(world);
   const previous = circuit;
   circuit = reloadedCircuit(drag.startSnapshot);
   if (circuit.moveDiagonalSegment(drag.netId, drag.branch, drag.seg, { dx, dy })) {
@@ -1155,28 +1167,37 @@ function updateDiagonalSegmentDrag(world) {
 }
 
 function finishDiagonalSegmentDrag() {
-  const { key, doubleWireClick } = drag;
   if (!drag.moved || (!drag.delta.dx && !drag.delta.dy)) {
     cancelPreviewTransaction();
-    drag = null;
     setSelection([]);
-    if (doubleWireClick) selectedNets = new Set([keyToWire(key).netId]);
-    else selectedWires = new Set([key]);
-    render();
+    if (drag.doubleWireClick) selectedNets = new Set([keyToWire(drag.key).netId]);
+    else selectedWires = new Set([drag.key]);
     return;
   }
   const collision = newCrossNetOverlap(drag.startSnapshot, new Set([drag.netId]));
   if (collision) {
     cancelPreviewTransaction();
     logLine(`Canceled the wire drag, because the wire overlaps net ${collision}.`, 'error');
-  } else if (snapshot() !== drag.startSnapshot) {
-    recordHistoryEntry(drag.startSnapshot, 'none');
-    commitPreviewTransaction();
-  } else {
+  } else settlePreview('none');
+}
+
+/** The document as it was when the drag began. */
+function restoreDragStart() {
+  if (cancelPreviewTransaction()) return;
+  circuit = reloadedCircuit(drag.startSnapshot);
+  markModelChanged();
+}
+
+/** End the drag, with a preview or in the open circuit: one undo entry, or
+ *  nothing with no change. */
+function settlePreview(feedback) {
+  if (!drag.moved || snapshot() === drag.startSnapshot) {
     cancelPreviewTransaction();
+    return;
   }
-  drag = null;
-  render();
+  markModelChanged();
+  recordHistoryEntry(drag.startSnapshot, feedback);
+  commitPreviewTransaction();
 }
 
 export function selectedLabels() {
@@ -1257,7 +1278,7 @@ function labelBeforeWire(label, w) {
 }
 
 export function annotationTextAt(world) {
-  const p = { x: snap(world.x), y: snap(world.y) };
+  const p = snappedWorld(world);
   for (const label of labels()) {
     if (!['arrow', 'box'].includes(label.kind)) continue;
     const w = Math.max(GRID, label.colWidth() * GRID) / 2;
@@ -1268,7 +1289,7 @@ export function annotationTextAt(world) {
 }
 
 export function annotationGeometryAt(world) {
-  const p = { x: snap(world.x), y: snap(world.y) };
+  const p = snappedWorld(world);
   const near = (a, b) => distanceToSegment(p, a, b) <= GRID / 2;
   for (const label of labels()) {
     if (['arrow', 'line'].includes(label.kind) && label.points?.length) {
@@ -1298,7 +1319,7 @@ export function annotationGeometryAt(world) {
 }
 
 export function annotationEndpointAt(world) {
-  const p = { x: snap(world.x), y: snap(world.y) };
+  const p = snappedWorld(world);
   for (const label of labels()) {
     if (['arrow', 'line'].includes(label.kind)) {
       // A bent one's middle point is its bend (annotationBendAt), not a vertex.
@@ -1325,7 +1346,7 @@ function annotationBendAt(world) {
 }
 
 function annotationSegmentAt(world) {
-  const p = { x: snap(world.x), y: snap(world.y) };
+  const p = snappedWorld(world);
   const near = (a, b) => distanceToSegment(p, a, b) <= GRID / 2;
   for (const label of labels()) {
     // A bent one moves whole (annotationGeometryAt); it has no straight legs.
@@ -1538,15 +1559,6 @@ function applySingletonWorldTransform(comp, operation, pivot = null) {
   }
 }
 
-function applySingletonWorldMirror(comp, axis, pivot = null) {
-  applySingletonWorldTransform(comp, axis === 'x' ? 'mirrorX' : 'mirrorY', pivot);
-}
-
-/**
- * Rotate a selection about the copy point or selected component origin.
- * Copy ghosts and mixed selections share transformMixedSelection so their
- * mirrored halves follow the same world-space operation.
- */
 /** A modal move ghost, or a live mouse drag that has started moving: both
  * accept r / Shift+r / Ctrl+r about the cursor without dropping the drag. */
 function moveGhostActive() {
@@ -1567,7 +1579,7 @@ function recordMoveGhostMutation() {
  */
 function rebaseMoveGhost() {
   if (!moveGhostActive()) return;
-  const point = { x: snap(cursor.x), y: snap(cursor.y) };
+  const point = snappedWorld(cursor);
   drag.startWorld = point;
   drag.startCursor = { ...point };
   drag.origins = new Map([...drag.origins.keys()].map((refdes) => {
@@ -1637,7 +1649,8 @@ function rotateSelectionAbout(deg) {
  * mirrored halves follow the same world-space operation.
  */
 function mirrorSelectionAbout(axis) {
-  transformSelectionAbout(axis === 'x' ? 'mirrorX' : 'mirrorY', (c, pivot) => applySingletonWorldMirror(c, axis, pivot));
+  const operation = axis === 'x' ? 'mirrorX' : 'mirrorY';
+  transformSelectionAbout(operation, (c, pivot) => applySingletonWorldTransform(c, operation, pivot));
 }
 
 /** Rotate or mirror the selection: a copy ghost, several parts, or a mixed
@@ -1647,7 +1660,7 @@ function mirrorSelectionAbout(axis) {
 function transformSelectionAbout(operation, transformPart) {
   const inCopyGhost = drag?.mode === 'copyghost';
   const inMoveGhost = moveGhostActive();
-  const pivot = inCopyGhost || inMoveGhost ? { x: snap(cursor.x), y: snap(cursor.y) } : null;
+  const pivot = inCopyGhost || inMoveGhost ? snappedWorld(cursor) : null;
   if (inCopyGhost || multi.size > 1 || selectedWires.size || selectedNets.size || selectedLabels().some((l) => !l.owner) || carriesOwnWires()) {
     const changed = transformMixedSelection(
       operation,
@@ -1690,12 +1703,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
   // A component-set move ghost owns complete attached nets.
   const movingComponentSet = moveGhostActive() && selectedComps().length > 1;
   const keys = movingComponentSet ? new Set() : selectedWires;
-  const byNet = new Map();
-  for (const key of keys) {
-    const w = keyToWire(key);
-    if (!byNet.has(w.netId)) byNet.set(w.netId, []);
-    byNet.get(w.netId).push(w);
-  }
+  const byNet = segmentsByNet(keys);
   for (const [id, selectedParts] of byNet) {
     const net = circuit.nets.get(id);
     if (!net) continue;
@@ -1917,7 +1925,7 @@ export function deleteSelection() {
       return false;
     }
     commit(() => { for (const { label, indices } of vertices) label.removeVertices(indices); });
-    selectedVertices = null;
+    editor.selectedVertices = null;
     const count = vertexCount(vertices);
     logLine(`removed ${count} ${count === 1 ? 'vertex' : 'vertices'}`);
     render();
@@ -1935,13 +1943,7 @@ export function deleteSelection() {
     for (const id of netIds) if (circuit.nets.has(id)) circuit.removeNet(id);
     // Group cuts by net so each segment is applied against the same original
     // branch snapshot — indices never shift under one another.
-    const byNet = new Map();
-    for (const key of selectedWires) {
-      const w = keyToWire(key);
-      if (!byNet.has(w.netId)) byNet.set(w.netId, []);
-      byNet.get(w.netId).push({ branch: w.branch, segment: w.segment });
-    }
-    for (const [netId, segs] of byNet) {
+    for (const [netId, segs] of segmentsByNet(selectedWires)) {
       if (circuit.nets.get(netId)) circuit.deleteWireSegments(netId, segs);
     }
     for (const lab of labels) circuit.removeLabel(lab.id);
@@ -2013,7 +2015,6 @@ export function cycleLabelSelection(dir, fromId = selectedLabel()?.id) {
   if (!labels.length) return;
   const idx = labels.findIndex((label) => label.id === fromId);
   const next = labels[((idx < 0 ? (dir > 0 ? -1 : 0) : idx) + dir + labels.length) % labels.length];
-  setSelection([]);
   setLabelSelection([next.id]);
   const a = next.anchorWorld();
   cursor = { x: a.x, y: a.y };
@@ -2352,7 +2353,6 @@ export function placePending() {
   if (!pendingPlace) return;
   if (pendingPlace.kind === 'label') {
     const label = circuit.addLabel({ text: 'label', x: cursor.x, y: cursor.y, align: 'center' });
-    setSelection([]);
     setLabelSelection([label.id]);
     logLine(`Added a label.`);
     rememberInsertType('label');
@@ -3116,9 +3116,6 @@ export function renderCanvas(modelKey) {
     placementGuide,
     wireSegments: segmentEnds([...selectedWires]),
     previewWireSegments: segmentEnds(previewSelection?.wires || []),
-    fixedDrag: drag && drag.mode === 'fixedwire'
-      ? { x: cursor.x, y: cursor.y, junction: drag.junction >= 0 }
-      : undefined,
     selLabel,
     selLabels: [...selLabels],
     nets,
@@ -3226,7 +3223,12 @@ const DRAG_THRESH = 6; // px before a press becomes a drag
 let drag = null;
 let inlineInput = null; // the active inline-edit <input>, if any
 
-let lastLabelClick = null; // { id, x, y, at } of the previous label click (for double-click fallback)
+// A second click soon after the first, near it and on the same object, is a
+// double-click also in a driver that does not count its clicks (ev.detail).
+const clickAt = (id, { x, y }) => ({ id, x, y, at: Date.now() });
+const clickedAgain = (previous, id, { x, y }) => previous?.id === id && Date.now() - previous.at < 500
+  && Math.abs(x - previous.x) <= GRID && Math.abs(y - previous.y) <= GRID;
+let lastLabelClick = null; // clickAt of the previous label click
 /** The edit that the second press of a double-click on a label opens after
  *  the click (a token). The dblclick that follows opens the edit itself and
  *  cancels this one: else a late timer opens a second edit after the first
@@ -3242,8 +3244,7 @@ function deferLabelEdit(label, world) {
     editLabelOpened(label, world);
   }, 0);
 }
-let lastWireClick = null; // { key, x, y, at } of the previous wire click (for double-click fallback)
-let lastSchematicComponentClick = null; // { refdes, x, y, at } for canvas double-click fallback
+let lastSchematicComponentClick = null; // clickAt of the previous click on a part
 
 /** A press becomes a drag after the pointer has moved BOTH more than the pixel
  *  threshold (a few px of click jitter is never a drag) AND more than half a
@@ -3292,10 +3293,6 @@ function newWireBodyViolation(beforeSnapshot, touchedNetIds) {
   return bodyIssues(circuit).find((issue) => !before.has(issueKey(issue)))?.refs[0] || null;
 }
 
-/** Drags that change the open circuit itself, with no preview copy: a cancel
- *  reads their start again. */
-const RESTORED_DRAGS = new Set(['blockresize', 'labelmove', 'boxresize', 'annotationsegment', 'annotationendpoint', 'annotationvertices', 'annotationbend', 'annotationtextmove', 'buscountmove']);
-
 /** The copy or the move that follows the pointer until a click puts it down,
  *  also when a pan or a zoom box is over it; or null. */
 function ghostInHand() {
@@ -3323,8 +3320,7 @@ function putBackDrag() {
   if (drag && drag.mode !== 'radial') cancelDrag();
 }
 
-/** Abort an in-progress mouse drag. A canceled wire run is restored to its
- *  pre-drag polyline so nothing is left half-edited. */
+/** Abort an in-progress mouse drag, so that nothing is left half-edited. */
 function cancelDrag() {
   // A pan or a zoom box over a ghost in hand: both go.
   if (drag?.mode === 'pan' && paintedPan) endPaintedPan();
@@ -3346,8 +3342,7 @@ function cancelDrag() {
     return;
   }
   if (drag?.startSnapshot && !previewTransaction && RESTORED_DRAGS.has(drag.mode)) {
-    circuit = reloadedCircuit(drag.startSnapshot);
-    markModelChanged();
+    restoreDragStart();
     drag = null;
     render();
     return;
@@ -3370,26 +3365,9 @@ function cancelDrag() {
     render();
     return;
   }
-  if (drag?.modal) {
-    if (drag.startSnapshot) applyJson(drag.startSnapshot);
-    drag = null;
-    movePending = false;
-    copyPending = false;
-    render();
-    return;
-  }
-  if (drag && drag.mode === 'wireseg') {
+  // The press on a wire drags it in the open circuit, with no preview.
+  if (drag?.mode === 'wireseg') {
     restoreManagedNetSnapshots(drag.netSnapshots);
-    circuit.syncJunctionSolders();
-    markModelChanged();
-  }
-  if (drag && drag.mode === 'floatingwire') {
-    for (const f of drag.fragments || []) {
-      if (f.net.branches?.[f.branch]) {
-        f.net.branches[f.branch] = f.orig.map((p) => ({ ...p }));
-        if (f.branch === 0) f.net.route = f.net.branches[0].map((p) => ({ ...p }));
-      } else if (f.branch === 0) f.net.route = f.orig.map((p) => ({ ...p }));
-    }
     circuit.syncJunctionSolders();
     markModelChanged();
   }
@@ -3471,19 +3449,15 @@ function boxSelectionContents(x0, y0, x1, y1) {
 }
 
 export function beginMarqueeSelection(startWorld, startClient, ev) {
-  cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
+  cursor = snappedWorld(startWorld);
   const boxMode = marqueeModeOf(ev);
   if (boxMode === 'replace') setSelection([]);
   drag = {
     mode: 'marquee',
     startClient,
     startWorld,
-    startSelection: new Set(multi),
-    startLabelSelection: new Set(selLabels),
     shift: ev.shiftKey,
     boxMode,
-    moved: false,
-    rubber: null,
   };
   render();
 }
@@ -3525,7 +3499,7 @@ function wireHitsAt(w) {
     wireHitIndex = buildWireHitIndex(circuit.nets.values());
     wireHitIndexRevision = modelRevision;
   }
-  return queryWireHitIndex(wireHitIndex, w, { x: snap(w.x), y: snap(w.y) }, wireReach());
+  return queryWireHitIndex(wireHitIndex, w, snappedWorld(w), wireReach());
 }
 
 // ----- click-to-cycle through stacked objects ----------------------------------
@@ -3563,7 +3537,7 @@ function* targetsAt(w) {
     yielded.push(label);
     yield { kind: 'label', label };
   }
-  const p = { x: snap(w.x), y: snap(w.y) };
+  const p = snappedWorld(w);
   for (const c of sortedComps()) {
     const t = c.worldTerminals().find((term) => term.x === p.x && term.y === p.y);
     if (t) yield { kind: 'pin', refdes: c.refdes, term: t.name };
@@ -3697,11 +3671,11 @@ function floatingWireDragAt(hit, startWorld, startClient, ev, moveKeys) {
     return false;
   }
   drag = {
-    mode: 'floatingwire', fragments, startWorld, startClient, moved: false,
-    committed: false, startSnapshot, shift: ev.shiftKey, extend: isSelectionModifier(ev),
+    mode: 'floatingwire', fragments, startWorld, startClient,
+    startSnapshot, shift: ev.shiftKey, extend: isSelectionModifier(ev),
     key: hitKeyOf(hit),
   };
-  cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
+  cursor = snappedWorld(startWorld);
   render();
   return true;
 }
@@ -3930,7 +3904,7 @@ function wireOrigin(src) {
  *  segment index it falls on, route the net's drawn polyline. */
 function projectOnNet(net, w, branch = 0) {
   const route = net.paths()[branch] || [];
-  const snapped = { x: snap(w.x), y: snap(w.y) };
+  const snapped = snappedWorld(w);
   let P = snapped;
   let k = -1;
   let bestD = Infinity;
@@ -3963,11 +3937,7 @@ function doWireClick(x, y, terminalHit) {
     } else if (hit.refdes === wire.source.refdes && hit.term === wire.source.term) {
       logLine('The wire starts at this terminal. Click a different terminal.');
     } else {
-      try {
-        connectWireToTerminal(hit);
-      } catch (err) {
-        logLine(String(err.message || err));
-      }
+      connectDraftTo(hit);
     }
   } else if (wire.source) {
     // A free wire end finishes the draft like a terminal: the wire joins it.
@@ -4076,9 +4046,9 @@ function startWireAt(w) {
     cursor = { x: P.x, y: P.y };
     hintLine(`WIRE: from net ${wireHit.net.id} · click points, then a target · Enter ends here`);
   } else {
-    wire.source = { x: snap(w.x), y: snap(w.y) };
+    wire.source = snappedWorld(w);
     wire.points = [];
-    cursor = { x: snap(w.x), y: snap(w.y) };
+    cursor = snappedWorld(w);
     hintLine('WIRE: from a free point · click points, then a target · Enter ends here');
   }
 }
@@ -4092,7 +4062,7 @@ export function commitWireAtCursor() {
   }
   const hit = nearestTerminal(cursor);
   if (hit) {
-    try { connectWireToTerminal(hit); } catch (err) { logLine(String(err.message || err)); }
+    connectDraftTo(hit);
     render();
     return;
   }
@@ -4155,6 +4125,11 @@ export function connectWireToTerminal(dst, before = null) {
   wire = newWireDraft();
   selectedNets = new Set();
   return true;
+}
+
+/** connectWireToTerminal, with a refusal in the log. */
+function connectDraftTo(terminal) {
+  try { connectWireToTerminal(terminal); } catch (err) { logLine(String(err.message || err)); }
 }
 
 /** Join the draft wire into an existing net at the cursor's point on that net's
@@ -4292,7 +4267,7 @@ function beginWireSegDrag(runs, net, wireHit, { startWorld, startClient, ev, key
   if (!primary) return false;
   const dragRuns = runs.filter((r) => r.orient === primary.orient);
   const netSnapshots = captureRunNetGeometry(dragRuns);
-  cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
+  cursor = snappedWorld(startWorld);
   drag = {
     mode: 'wireseg',
     net,
@@ -4310,9 +4285,6 @@ function beginWireSegDrag(runs, net, wireHit, { startWorld, startClient, ev, key
     shift: ev.shiftKey,
     extend: isSelectionModifier(ev),
     key,
-    moved: false,
-    committed: false,
-    rubber: null,
     startSnapshot,
     netSnapshots,
     ...extra,
@@ -4328,9 +4300,7 @@ function managedWireDragAt(wireHit, startWorld, startClient, ev, modal = false) 
   const startSnapshot = snapshot();
   const sourceNetId = wireHit.net.id;
   const key = `${sourceNetId}:${wireHit.branch}:${wireHit.seg}`;
-  const moveKeys = ev.shiftKey || selectedWires.has(key)
-    ? new Set([...selectedWires, key])
-    : new Set([key]);
+  const moveKeys = pressedWireKeys(key, ev.shiftKey);
   for (const selectedKey of [...moveKeys]) if (isDiagonalWireKey(selectedKey)) moveKeys.delete(selectedKey);
   beginPreviewTransaction(startSnapshot);
   const net = circuit.nets.get(sourceNetId);
@@ -4380,7 +4350,6 @@ let gestureWire = false; // the current wire draft belongs to a pin drag
 
 function beginPinWire(moveDrag, w) {
   cancelPreviewTransaction();
-  setSelection([]);
   setLabelSelection([]);
   wire = newWireDraft();
   gestureWire = true;
@@ -4431,7 +4400,7 @@ function beginBranchWire(segDrag, w) {
  * without a drag toggles it in the selection. An owned label copies its part. */
 function armLabelCopyGrab(label, startWorld, startClient, ev) {
   if (!(ev.ctrlKey || ev.metaKey) || ev.shiftKey) return false;
-  cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
+  cursor = snappedWorld(startWorld);
   const owner = label.owner ? circuit.components.get(label.owner) : null;
   drag = owner
     ? { mode: 'copygrab', hit: { refdes: owner.refdes }, startWorld, startClient }
@@ -4497,44 +4466,32 @@ export function endGestureWire() {
   terminalSnap = false;
 }
 
-function finishPinWire(w, ev, { fromEnd = false } = {}) {
-  if (!wire?.source) {
-    endGestureWire();
-    render();
-    return;
-  }
-  const source = wire.source;
+/** Join the dragged wire to what is at `w`. False when the drop is in space. */
+function landPinWire(w, fromEnd) {
+  const source = wire?.source;
+  if (!source) return true;
   const target = nearestTerminal(w);
   if (target && !(target.refdes === source.refdes && target.term === source.term)) {
     cursor = { x: target.x, y: target.y };
-    try { connectWireToTerminal(target); } catch (err) { logLine(String(err.message || err)); }
-    endGestureWire();
-    render();
-    return;
+    connectDraftTo(target);
+    return true;
   }
-  if (joinOpenWireEnd(snappedWorld(w))) {
-    endGestureWire();
-    render();
-    return;
-  }
+  if (joinOpenWireEnd(snappedWorld(w))) return true;
   const wireHit = pickWire(w);
+  cursor = snappedWorld(w);
   if (wireHit) {
-    cursor = snappedWorld(w);
     joinWireToNet(wireHit);
-    endGestureWire();
-    render();
-    return;
+    return true;
   }
   const origin = wireOrigin(source);
-  cursor = snappedWorld(w);
-  if (origin && origin.x === cursor.x && origin.y === cursor.y) {
-    endGestureWire();
-    render();
-    return;
-  }
+  if (origin && origin.x === cursor.x && origin.y === cursor.y) return true;
   // A free end dragged into space: the wire ends there.
-  if (fromEnd) {
-    commitWireAtCursor();
+  if (fromEnd) commitWireAtCursor();
+  return fromEnd;
+}
+
+function finishPinWire(w, ev, fromEnd) {
+  if (landPinWire(w, !!fromEnd)) {
     endGestureWire();
     render();
     return;
@@ -4549,7 +4506,7 @@ function pressInMoveMode(ev, startWorld, startClient) {
     annotationGeometryAt(startWorld);
   const componentRef = [...multi].find((refdes) => {
     const box = circuit.components.get(refdes)?.bboxWorld();
-    const source = { x: snap(startWorld.x), y: snap(startWorld.y) };
+    const source = snappedWorld(startWorld);
     return box && source.x >= box.x && source.x <= box.x + box.w &&
       source.y >= box.y && source.y <= box.y + box.h;
   }) || null;
@@ -4569,7 +4526,6 @@ function pressInMoveMode(ev, startWorld, startClient) {
     selectedLabelIds: selLabels,
   });
   if (refdes) {
-    cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
     armModalMove({ refdes }, startWorld, startClient);
     return;
   }
@@ -4583,30 +4539,12 @@ function pressInMoveMode(ev, startWorld, startClient) {
     }
     const previewHit = { ...moveWireHit, net: previewHitNet };
     const key = hitKeyOf(moveWireHit);
-    const selected = ev.shiftKey || selectedWires.has(key)
-      ? new Set([...selectedWires, key])
-      : new Set([key]);
-    const byNet = new Map();
-    for (const selectedKey of selected) {
-      const wire = keyToWire(selectedKey);
-      if (!byNet.has(wire.netId)) byNet.set(wire.netId, []);
-      byNet.get(wire.netId).push({ branch: wire.branch, segment: wire.segment });
-    }
-    const detachedIds = new Set();
-    for (const [id, segments] of byNet) {
+    const detachedKeys = new Set();
+    for (const [id, segments] of segmentsByNet(pressedWireKeys(key, ev.shiftKey))) {
       const net = circuit.nets.get(id);
       if (!net) continue;
-      const result = splitDetachedWireNet(net, segments, new Set());
-      for (const detachedId of result.selectedNetIds) detachedIds.add(detachedId);
-    }
-    const detachedKeys = new Set();
-    for (const id of detachedIds) {
-      const net = circuit.nets.get(id);
-      for (const [branch, path] of (net?.paths() || []).entries()) {
-        for (let segment = 1; segment < path.length; segment++) {
-          detachedKeys.add(`${id}:${branch}:${segment}`);
-        }
-      }
+      const { selectedNetIds } = splitDetachedWireNet(net, segments, new Set());
+      for (const detachedId of selectedNetIds) for (const k of netWireKeys(detachedId)) detachedKeys.add(k);
     }
     if (detachedKeys.size && floatingWireDragAt(previewHit, startWorld, startClient, ev, detachedKeys)) {
       drag.startSnapshot = before;
@@ -4631,18 +4569,12 @@ function pressInMoveMode(ev, startWorld, startClient) {
   }
   const moveHit = pickAt(startWorld);
   if (moveHit?.refdes && circuit.components.has(moveHit.refdes)) {
-    cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
     armModalMove(moveHit, startWorld, startClient);
     return;
   }
-  const labelHit = pickLabel(startWorld) || annotationTextAt(startWorld);
-  if (labelHit) {
-    armModalLabelMove(labelHit, startWorld, startClient);
-    return;
-  }
-  const annotationHit = annotationGeometryAt(startWorld) || annotationEndpointAt(startWorld)?.label;
-  if (annotationHit) {
-    armModalLabelMove(annotationHit, startWorld, startClient);
+  const label = moveLabelHit || annotationEndpointAt(startWorld)?.label;
+  if (label) {
+    armModalLabelMove(label, startWorld, startClient);
     return;
   }
   hintLine(`${moveMode === 'detached' ? 'detached move' : 'move'}: click a component, label, or wire`);
@@ -4656,27 +4588,9 @@ function pressOnLabel(labelHit, ev, startWorld, startClient) {
   // setTimeout so focus is set AFTER the mousedown->mouseup completes — opening
   // and focusing an <input> in the middle of the click sequence lets the
   // following mouseup (and its document blur) immediately close the editor.
-  if (ev.detail >= 2) {
-    lastLabelClick = null;
-    setSelection([]);
-    setLabelSelection([labelHit.id]);
-    render();
-    deferLabelEdit(labelHit, startWorld);
-    return;
-  }
-  // Manual double-click detection (timing + position) as a fallback for
-  // environments that don't set ev.detail (some headless drivers).
-  const prev = lastLabelClick;
-  lastLabelClick = { id: labelHit.id, x: startWorld.x, y: startWorld.y, at: Date.now() };
-  if (
-    prev &&
-    prev.id === labelHit.id &&
-    Date.now() - prev.at < 500 &&
-    Math.abs(startWorld.x - prev.x) <= GRID &&
-    Math.abs(startWorld.y - prev.y) <= GRID
-  ) {
-    lastLabelClick = null;
-    setSelection([]);
+  const doubleClick = ev.detail >= 2 || clickedAgain(lastLabelClick, labelHit.id, startWorld);
+  lastLabelClick = doubleClick ? null : clickAt(labelHit.id, startWorld);
+  if (doubleClick) {
     setLabelSelection([labelHit.id]);
     render();
     deferLabelEdit(labelHit, startWorld);
@@ -4690,7 +4604,6 @@ function pressOnLabel(labelHit, ev, startWorld, startClient) {
   }
   const selectedMember = selLabels.has(labelHit.id);
   if (!selectedMember) {
-    setSelection([]);
     setLabelSelection([labelHit.id]);
   }
   // A selected label is a confirmation of the whole mixed set, just like a
@@ -4699,22 +4612,48 @@ function pressOnLabel(labelHit, ev, startWorld, startClient) {
     beginObjectMove([...multi], [...selLabels], startWorld, startClient);
     return;
   }
-  const startAnchors = new Map();
-  for (const id of selLabels) {
-    const l = circuit.labels.get(id);
-    if (l) startAnchors.set(id, { x: l.anchorWorld().x, y: l.anchorWorld().y });
+  drag = { mode: 'labelmove', labelId: labelHit.id, startClient, startWorld, startAnchors: labelAnchors(selLabels) };
+  render();
+}
+
+/** Where the labels of `ids` stand, by id. */
+function labelAnchors(ids) {
+  return new Map([...ids].map((id) => circuit.labels.get(id)).filter(Boolean).map((label) => {
+    const { x, y } = label.anchorWorld();
+    return [label.id, { x, y }];
+  }));
+}
+
+/** The number of a line's vertex in an end's name (`vertex:2`), or -1. */
+const vertexIndexOf = (endpoint) => (endpoint?.startsWith('vertex:') ? Number(endpoint.slice(7)) : -1);
+
+/** A press on a part of a line, arrow, box, or circle (targetsAt): select it
+ *  and start the drag of that part, or open it on a double-click. */
+function pressOnAnnotation({ kind, label, endpoint, segment }, vertexIndex, ev, startWorld, startClient) {
+  if (armLabelCopyGrab(label, startWorld, startClient, ev)) return;
+  if (isSelectionModifier(ev)) {
+    applyEditorSelection({ kind: 'label', id: label.id }, true);
+    render();
+    return;
   }
-  drag = {
-    mode: 'labelmove',
-    labelId: labelHit.id,
-    startClient,
-    startWorld,
-    startAnchors,
-    moved: false,
-    committed: false,
-    rubber: null,
-    duplicate: false,
-  };
+  setLabelSelection([label.id]);
+  // A caption opens its text on a double-click, a plot its settings, a
+  // picture its options, and a parts table the sizing window.
+  if (ev.detail >= 2 && (kind === 'annotation-text' || (kind === 'annotation' && (label.plot || label.image || label.table)))) {
+    render();
+    setTimeout(() => editLabelOpened(label, startWorld), 0);
+    return;
+  }
+  const start = { label, startClient, startWorld, startSnapshot: snapshot() };
+  if (kind === 'annotation-point') {
+    // The vertex is picked on its own, so a click then Delete removes it.
+    if (vertexIndex >= 0) pickVertex(label, vertexIndex);
+    drag = { ...start, mode: 'annotationendpoint', endpoint };
+    return;
+  }
+  if (kind === 'annotation-text') drag = { ...start, mode: 'annotationtextmove', startText: { ...label.textAnchor } };
+  else if (kind === 'annotation-segment') drag = { ...start, mode: 'annotationsegment', segment, startPoints: copyPoints(label.points) };
+  else drag = { mode: 'labelmove', labelId: label.id, startClient, startWorld, startAnchors: labelAnchors([label.id]) };
   render();
 }
 
@@ -4722,10 +4661,8 @@ function pressOnLabel(labelHit, ev, startWorld, startClient) {
 function pressOnWire(wireHit, ev, startWorld, startClient) {
   const net = wireHit.net;
   if (net.terminals.length === 0) {
-    const floatingKey = hitKeyOf(wireHit);
-    const floatingKeys = isSelectionModifier(ev) || selectedWires.has(floatingKey)
-      ? new Set([...selectedWires, floatingKey]) : new Set([floatingKey]);
-    if (floatingWireDragAt(wireHit, startWorld, startClient, ev, floatingKeys)) return;
+    const keys = pressedWireKeys(hitKeyOf(wireHit), isSelectionModifier(ev));
+    if (floatingWireDragAt(wireHit, startWorld, startClient, ev, keys)) return;
   }
   // The run is found from the drawn polyline (a specific branch for joined
   // nets). They go into a local array so a plain click never mutates the
@@ -4733,23 +4670,12 @@ function pressOnWire(wireHit, ev, startWorld, startClient) {
   const key = hitKeyOf(wireHit);
   // Double-click a wire selects its NET. Defer that selection until mouseup
   // so a second click can still become a real drag when the pointer moves.
-  // Headless CDP never fires a native `dblclick`, so the time between clicks is the fallback.
-  const now = Date.now();
-  const prevWireClick = lastWireClick;
-  lastWireClick = { key, x: startWorld.x, y: startWorld.y, at: now };
-  const doubleWireClick = ev.detail >= 2 ||
-    (prevWireClick &&
-      prevWireClick.key === key &&
-      now - prevWireClick.at < 500 &&
-      Math.abs(startWorld.x - prevWireClick.x) <= GRID &&
-      Math.abs(startWorld.y - prevWireClick.y) <= GRID);
+  const doubleWireClick = ev.detail >= 2;
   // Shift+click (or clicking a segment already in the selection) drags each
   // selected segment's run together; a plain click on an unselected segment
   // drags only that run (the selection resets on mouseup).
   if (!isSelectionModifier(ev) && diagonalSegmentDragAt(wireHit, startWorld, startClient, ev, { doubleWireClick })) return;
-  const moveKeys = isSelectionModifier(ev) || selectedWires.has(key)
-    ? new Set([...selectedWires, key])
-    : new Set([key]);
+  const moveKeys = pressedWireKeys(key, isSelectionModifier(ev));
   for (const selectedKey of [...moveKeys]) if (isDiagonalWireKey(selectedKey)) moveKeys.delete(selectedKey);
   if (!moveKeys.size) {
     // Shift-clicking a diagonal toggles it in the selection without a drag.
@@ -4799,7 +4725,6 @@ function canvasMouseDown(ev) {
       startClient,
       startWorld,
       startView: { ...view },
-      rubber: null,
       resume: drag,
     };
     beginPaintedPan();
@@ -4824,12 +4749,12 @@ function canvasMouseDown(ev) {
     // Anywhere else (or when a wire is pending) a right press is a tap or a
     // zoom box: like the radial targets, the context menu waits for a release
     // that did not drag. A ghost has only the zoom box, and stays in hand.
-    drag = { mode: 'zoom', startClient, startWorld, moved: false, rubber: null, contextOnRelease: !ghost, resume: ghost };
+    drag = { mode: 'zoom', startClient, startWorld, contextOnRelease: !ghost, resume: ghost };
     return;
   }
   if (labelMode === 'sketch' && b === 0) {
     ev.preventDefault();
-    drag = { mode: 'sketch', startClient, startWorld, rubber: null };
+    drag = { mode: 'sketch', startClient, startWorld };
     sketchDown(rawStartWorld, { shiftKey: ev.shiftKey });
     return;
   }
@@ -4845,8 +4770,7 @@ function canvasMouseDown(ev) {
     const component = circuit.components.get(refdes);
     if (component?.type === 'block' || component?.type === 'chopper') {
       const origin = component.bboxWorld();
-      setSelection([refdes]);
-      setLabelSelection([]);
+      setSelection([]);
       drag = {
         mode: 'blockresize', refdes, handle: handle.dataset.resizeHandle,
         startWorld, startClient, origin, startSnapshot: snapshot(), moved: false,
@@ -4865,7 +4789,6 @@ function canvasMouseDown(ev) {
         ? [...selLabels].map((id) => circuit.labels.get(id)).filter((other) => other && other !== label && other.kind === 'box')
         : [];
       if (!together.length) {
-        setSelection([]);
         setLabelSelection([label.id]);
       }
       drag = {
@@ -4906,10 +4829,6 @@ function canvasMouseDown(ev) {
       mode: 'deletemarquee',
       startClient,
       startWorld,
-      startSelection: new Set(multi),
-      startLabelSelection: new Set(selLabels),
-      moved: false,
-      rubber: null,
       // Shift-drag is a knife: it deletes everything the stroke cuts (see knifeTargets).
       knife: ev.shiftKey ? [{ x: startWorld.x, y: startWorld.y }] : null,
     };
@@ -4917,7 +4836,7 @@ function canvasMouseDown(ev) {
   }
   if (drag?.mode === 'copyghost') {
     drag.shift = ev.shiftKey;
-    const point = constrainedWorld(drag.startWorld, startWorld, ev.shiftKey);
+    const point = constrainAxis(drag.startWorld, startWorld, ev.shiftKey);
     cursor = snappedWorld(point);
     moveCopyGhost(point);
     commitCopyGhost();
@@ -4929,7 +4848,7 @@ function canvasMouseDown(ev) {
   if (drag?.modal && (movePending || copyPending)) {
     drag.commitPoint = { world: { ...startWorld }, client: { ...startClient } };
     drag.shift = ev.shiftKey;
-    const point = constrainedWorld(drag.startWorld, startWorld, ev.shiftKey);
+    const point = constrainAxis(drag.startWorld, startWorld, ev.shiftKey);
     drag.commitPoint.world = { ...point };
     cursor = snappedWorld(point);
     commitModalMove();
@@ -4964,7 +4883,7 @@ function canvasMouseDown(ev) {
   if (inlineInput && ['net', 'annotation', 'equation', 'table', 'line', 'arrow', 'box'].includes(labelMode)) return;
   if (labelMode === 'line') {
     cursor = draftPointAt(startWorld, ev.shiftKey);
-    drag = { mode: 'annotationlineplace', startClient, startWorld, moved: false, previewEnd: { ...cursor }, rubber: null };
+    drag = { mode: 'annotationlineplace', startClient, startWorld, previewEnd: { ...cursor } };
     return;
   }
   if (labelMode === 'arrow' || labelMode === 'box') {
@@ -4976,14 +4895,12 @@ function canvasMouseDown(ev) {
       mode: 'annotationplace',
       startClient,
       startWorld,
-      moved: false,
       previewEnd: annotationStart ? { ...cursor } : null,
-      rubber: null,
     };
     return;
   }
   if (labelMode) {
-    drag = { mode: 'labelplace', startClient, startWorld, moved: false, rubber: null };
+    drag = { mode: 'labelplace', startClient, startWorld };
     return;
   }
 
@@ -4994,7 +4911,7 @@ function canvasMouseDown(ev) {
     // pins have room; each point's time tells where the stroke slowed down.
     const stroke = new StrokeWiring(circuit, { radius: Math.max(1.75 * GRID, STROKE_REACH_PX * worldPerPixel()) });
     stroke.add({ ...rawStartWorld, t: ev.timeStamp });
-    drag = { mode: 'wirestroke', startClient, startWorld, rubber: null, terminalHit: nearestTerminal(startWorld), stroke, moved: false };
+    drag = { mode: 'wirestroke', startClient, startWorld, terminalHit: nearestTerminal(startWorld), stroke };
     return;
   }
   if (wire) {
@@ -5008,16 +4925,16 @@ function canvasMouseDown(ev) {
     // point. Without a draft, leave it to normal picking so wire clicks still
     // select and drag editable segments.
     if (wire.source && !terminalHit && wireHit) {
-      drag = { mode: 'wirepick', startClient, startWorld, rubber: null };
+      drag = { mode: 'wirepick', startClient, startWorld };
       return;
     }
     // Defer a managed interior-wire click until mouseup. A stationary click
     // starts a draft on that wire; a real drag falls through to segment editing.
     if (!wire.source && !terminalHit && wireHit) {
-      drag = { mode: 'wirepick', startClient, startWorld, rubber: null, wireHit };
+      drag = { mode: 'wirepick', startClient, startWorld, wireHit };
       return;
     }
-    drag = { mode: 'wirepick', startClient, startWorld, rubber: null, terminalHit };
+    drag = { mode: 'wirepick', startClient, startWorld, terminalHit };
     return;
   }
 
@@ -5037,103 +4954,33 @@ function canvasMouseDown(ev) {
   // A selected arrow's or line's bend handle bends it.
   const bendHit = !isSelectionModifier(ev) && mode === 'normal' ? annotationBendAt(startWorld) : null;
   if (bendHit) {
-    drag = { mode: 'annotationbend', label: bendHit, startPoints: bendHit.points.map((point) => ({ ...point })), startBent: bendHit.bent, startClient, startWorld, startSnapshot: snapshot(), moved: false };
+    drag = { mode: 'annotationbend', label: bendHit, startPoints: copyPoints(bendHit.points), startBent: bendHit.bent, startClient, startWorld, startSnapshot: snapshot() };
     return;
   }
   // What the press lands on, in the one order (targetsAt).
   const top = targetAt(startWorld);
-  const endpointHit = top?.kind === 'annotation-point' ? top : null;
-  const annotationSegment = top?.kind === 'annotation-segment' ? top : null;
-  const pickedLine = endpointHit?.label || annotationSegment?.label;
-  const vertexIndex = endpointHit?.endpoint.startsWith('vertex:') ? Number(endpointHit.endpoint.slice(7)) : -1;
+  const vertexIndex = vertexIndexOf(top?.endpoint);
   // Shift or Ctrl/Cmd on a vertex of the line already selected, or of any
   // line when vertices are picked, picks that vertex too (or lets it go),
   // for a group drag or Delete.
   const picked = vertexSelection();
-  if (vertexIndex >= 0 && isSelectionModifier(ev) && (picked || (selLabels.size === 1 && selLabels.has(endpointHit.label.id) && !multi.size))) {
-    pickVertex(endpointHit.label, vertexIndex, true);
+  if (vertexIndex >= 0 && isSelectionModifier(ev) && (picked || (selLabels.size === 1 && selLabels.has(top.label.id) && !multi.size))) {
+    pickVertex(top.label, vertexIndex, true);
     render();
     return;
   }
   // A press on one of several picked vertices drags them all.
   if (vertexIndex >= 0 && !isSelectionModifier(ev) && picked && vertexCount(picked) > 1
-    && picked.some(({ label, indices }) => label === endpointHit.label && indices.includes(vertexIndex))) {
+    && picked.some(({ label, indices }) => label === top.label && indices.includes(vertexIndex))) {
     drag = {
       mode: 'annotationvertices',
-      picks: picked.map(({ label, indices }) => ({ label, indices, startPoints: label.points.map((point) => ({ ...point })) })),
-      startClient, startWorld, startSnapshot: snapshot(), moved: false,
+      picks: picked.map(({ label, indices }) => ({ label, indices, startPoints: copyPoints(label.points) })),
+      startClient, startWorld, startSnapshot: snapshot(),
     };
     return;
   }
-  if (pickedLine && armLabelCopyGrab(pickedLine, startWorld, startClient, ev)) return;
-  if (pickedLine && isSelectionModifier(ev)) {
-    applyEditorSelection({ kind: 'label', id: pickedLine.id }, true);
-    render();
-    return;
-  }
-  if (endpointHit) {
-    setSelection([]);
-    setLabelSelection([endpointHit.label.id]);
-    // The vertex is picked on its own, so a click then Delete removes it.
-    if (vertexIndex >= 0) pickVertex(endpointHit.label, vertexIndex);
-    drag = { mode: 'annotationendpoint', label: endpointHit.label, endpoint: endpointHit.endpoint, startClient, startWorld, startSnapshot: snapshot(), moved: false };
-    return;
-  }
-  const annotationText = top?.kind === 'annotation-text' ? top.label : null;
-  if (annotationText) {
-    if (armLabelCopyGrab(annotationText, startWorld, startClient, ev)) return;
-    if (!isSelectionModifier(ev)) {
-      setSelection([]);
-      setLabelSelection([annotationText.id]);
-    }
-    if (isSelectionModifier(ev)) {
-      applyEditorSelection({ kind: 'label', id: annotationText.id }, true);
-      render();
-      return;
-    }
-    if (ev.detail >= 2) {
-      setTimeout(() => editLabelOpened(annotationText, startWorld), 0);
-      return;
-    }
-    drag = { mode: 'annotationtextmove', label: annotationText, startClient, startWorld, startText: { ...annotationText.textAnchor }, startSnapshot: snapshot(), moved: false };
-    render();
-    return;
-  }
-  if (annotationSegment) {
-    setSelection([]);
-    setLabelSelection([annotationSegment.label.id]);
-    drag = {
-      mode: 'annotationsegment',
-      label: annotationSegment.label,
-      segment: annotationSegment.segment,
-      startClient,
-      startWorld,
-      startPoints: annotationSegment.label.points.map((point) => ({ ...point })),
-      startSnapshot: snapshot(),
-      moved: false,
-    };
-    render();
-    return;
-  }
-  const annotationGeometry = top?.kind === 'annotation' ? top.label : null;
-  if (annotationGeometry) {
-    if (armLabelCopyGrab(annotationGeometry, startWorld, startClient, ev)) return;
-    if (isSelectionModifier(ev)) {
-      applyEditorSelection({ kind: 'label', id: annotationGeometry.id }, true);
-      render();
-      return;
-    }
-    setSelection([]);
-    setLabelSelection([annotationGeometry.id]);
-    // A plot opens its settings on a double-click, a picture its options,
-    // a parts table the sizing window.
-    if (ev.detail >= 2 && (annotationGeometry.plot || annotationGeometry.image || annotationGeometry.table)) {
-      render();
-      setTimeout(() => editLabelOpened(annotationGeometry, startWorld), 0);
-      return;
-    }
-    drag = { mode: 'labelmove', labelId: annotationGeometry.id, startClient, startWorld, startAnchors: new Map([[annotationGeometry.id, { x: annotationGeometry.anchor.x, y: annotationGeometry.anchor.y }]]), moved: false, committed: false, duplicate: false };
-    render();
+  if (isAnnotationTarget(top)) {
+    pressOnAnnotation(top, vertexIndex, ev, startWorld, startClient);
     return;
   }
   // Insert mode with a ghost selected: a left-click places the ghost at the
@@ -5155,7 +5002,6 @@ function canvasMouseDown(ev) {
   const preferred = stackedClick && stacked.indexOf(pressKey) > 0 ? pressKey : null;
   if (preferred?.startsWith('component:')) {
     lastLabelClick = null;
-    lastWireClick = null;
     lastSchematicComponentClick = null;
     beginComponentDrag({ refdes: preferred.slice('component:'.length) }, startWorld, startClient, ev);
     return;
@@ -5176,7 +5022,6 @@ function canvasMouseDown(ev) {
 
   // Clicking anywhere that isn't a label resets any pending double-click state.
   lastLabelClick = null;
-  lastWireClick = null;
 
   // Wires draw behind part bodies, but a wire inside or along a body is
   // picked before the body.
@@ -5184,16 +5029,10 @@ function canvasMouseDown(ev) {
   const termHit = hit && hit.term ? hit : null;
   const componentHit = hit?.refdes ? circuit.components.get(hit.refdes) : null;
   if (componentHit && !termHit) {
-    const now = Date.now();
-    const previous = lastSchematicComponentClick;
-    const doubleClick = ev.detail >= 2 || (previous && previous.refdes === componentHit.refdes &&
-      now - previous.at < 500 && Math.abs(startWorld.x - previous.x) <= GRID &&
-      Math.abs(startWorld.y - previous.y) <= GRID);
-    lastSchematicComponentClick = { refdes: componentHit.refdes, x: startWorld.x, y: startWorld.y, at: now };
+    const doubleClick = ev.detail >= 2 || clickedAgain(lastSchematicComponentClick, componentHit.refdes, startWorld);
+    lastSchematicComponentClick = doubleClick ? null : clickAt(componentHit.refdes, startWorld);
     if (doubleClick) {
-      lastSchematicComponentClick = null;
-      setSelection(supplyBarGroup(componentHit.refdes), componentHit.refdes);
-      setLabelSelection([]);
+      setSelection([]);
       render();
       // The canvas SVG is regenerated during the click sequence, so defer the
       // editor until mouseup has finished. This fallback also covers drivers
@@ -5259,8 +5098,6 @@ export function beginObjectMove(refs, labelIds, startWorld, startClient, options
   drag = {
     mode: 'move', modal: !!options.modal, startClient, startWorld,
     startCursor: { ...cursor }, origins, labelOrigins,
-    netRoutes: null, detachedWireRoutes: null, touchedNetIds: null, selectedNetIds: null,
-    moved: false, committed: false, rubber: null,
     duplicate: !!options.duplicate, detached: !!options.detached,
     startSnapshot,
   };
@@ -5271,7 +5108,7 @@ export function beginObjectMove(refs, labelIds, startWorld, startClient, options
 /** Select the component (or shift-toggle the multi-selection) and arm a move
  *  drag. Shared by exact-terminal hits and bbox fallback picks. */
 function beginComponentDrag(hit, startWorld, startClient, ev, options = {}) {
-  cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
+  cursor = snappedWorld(startWorld);
   if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !options.detached) {
     drag = { mode: 'copygrab', hit, startWorld, startClient };
     return;
@@ -5355,12 +5192,7 @@ function splitDetachedWireNet(net, selected, movedRefs) {
  * Selected wire islands split into independent nets; all other wire geometry
  * remains in place as floating geometry. */
 function detachMoveComponents(drag) {
-  const selectedByNet = new Map();
-  for (const key of selectedWires) {
-    const wire = keyToWire(key);
-    if (!selectedByNet.has(wire.netId)) selectedByNet.set(wire.netId, []);
-    selectedByNet.get(wire.netId).push({ branch: wire.branch, segment: wire.segment });
-  }
+  const selectedByNet = segmentsByNet(selectedWires);
   const movedComponents = new Set(drag.origins.keys());
   const movedRefs = new Set();
   for (const refdes of movedComponents) {
@@ -5407,24 +5239,7 @@ function armModalLabelMove(label, startWorld, startClient) {
   const ids = selLabels.has(label.id) ? [...selLabels] : [label.id];
   setSelection([], undefined, true);
   setLabelSelection(ids, label.id, true);
-  const startAnchors = new Map();
-  for (const id of ids) {
-    const item = circuit.labels.get(id);
-    if (item) startAnchors.set(id, { x: item.anchorWorld().x, y: item.anchorWorld().y });
-  }
-  drag = {
-    mode: 'labelmove',
-    modal: true,
-    labelId: label.id,
-    startClient,
-    startWorld,
-    startAnchors,
-    moved: false,
-    committed: false,
-    rubber: null,
-    duplicate: false,
-    startSnapshot,
-  };
+  drag = { mode: 'labelmove', modal: true, labelId: label.id, startClient, startWorld, startAnchors: labelAnchors(ids), startSnapshot };
   movePending = true;
   render();
 }
@@ -5435,7 +5250,6 @@ function armModalLabelMove(label, startWorld, startClient) {
 function armSelectionMove(startWorld, startClient) {
   const refdes = [...multi].find((ref) => circuit.components.get(ref)?.type !== 'solder');
   if (refdes) {
-    cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
     armModalMove({ refdes }, startWorld, startClient);
     return true;
   }
@@ -5447,7 +5261,8 @@ function armSelectionMove(startWorld, startClient) {
   return false;
 }
 
-export function armModalMove(hit, startWorld, startClient) {
+function armModalMove(hit, startWorld, startClient) {
+  cursor = snappedWorld(startWorld);
   // Preserve a preselected component set when the source click lands on one
   // of its members. A mixed component/label selection remains mixed.
   const refs = multi.has(hit.refdes) ? [...multi] : [hit.refdes];
@@ -5511,65 +5326,35 @@ function finishMoveMutation(moveDrag) {
 }
 
 function commitModalMove() {
-  if (!drag?.modal) return false;
+  if (!drag?.modal) return;
   if (drag.mode === 'labelmove') {
-    if (drag.moved && previewTransaction && snapshot() !== drag.startSnapshot) {
-      recordHistoryEntry(drag.startSnapshot);
-      commitPreviewTransaction();
-    } else if (previewTransaction) {
-      cancelPreviewTransaction();
-    }
+    settlePreview('now');
     drag = null;
     movePending = false;
     render();
-    return true;
+    return;
   }
   const point = drag.commitPoint || (() => {
-    const world = constrainedWorld(drag.startWorld, cursor, drag.shift);
+    const world = constrainAxis(drag.startWorld, cursor, drag.shift);
     return { world, client: worldToClient(world.x, world.y) };
   })();
-  if (drag.mode === 'diagonalseg') {
-    canvasMouseMove({ clientX: point.client.x, clientY: point.client.y, shiftKey: drag.shift });
+  const pointer = { clientX: point.client.x, clientY: point.client.y, shiftKey: drag.shift };
+  if (drag.mode !== 'move') {
     drag.modal = false;
-    drag.moved = true;
-    finishDiagonalSegmentDrag();
+    canvasMouseUp({ ...pointer, button: 0 });
     movePending = false;
-    return true;
-  }
-  if (drag.mode === 'wireseg' || drag.mode === 'fixedwire' || drag.mode === 'floatingwire') {
-    drag.modal = false;
-    canvasMouseUp({
-      clientX: point.client.x,
-      clientY: point.client.y,
-      button: 0,
-      shiftKey: drag.shift,
-    });
-    movePending = false;
-    return true;
+    return;
   }
   // A modal source click can be followed by a destination click or Enter
   // without an intermediate mousemove event. Run the same preview mutation as
   // a real drag before committing, using the cursor when Enter supplied no
   // mousedown commit point.
-  canvasMouseMove({
-    clientX: point.client.x,
-    clientY: point.client.y,
-    shiftKey: drag.shift,
-  });
-  if (drag.moved) {
-    finishMoveMutation(drag);
-    if (previewTransaction) {
-      if (snapshot() !== drag.startSnapshot) recordHistoryEntry(drag.startSnapshot, 'none');
-      commitPreviewTransaction();
-    }
-  } else {
-    cancelPreviewTransaction();
-  }
+  canvasMouseMove(pointer);
+  finishMoveMutation(drag);
+  settlePreview('none');
   drag = null;
   movePending = false;
-  copyPending = false;
   render();
-  return true;
 }
 
 export function beginCopySource(startWorld, startClient) {
@@ -5610,7 +5395,7 @@ export function beginCopySource(startWorld, startClient) {
  * leaving the rest of the annotation: { label, index } or null. */
 export function removableVertexAt(world) {
   const hit = annotationEndpointAt(world);
-  const index = hit?.endpoint.startsWith('vertex:') ? Number(hit.endpoint.slice(7)) : -1;
+  const index = vertexIndexOf(hit?.endpoint);
   return index >= 0 && hit.label.canRemoveVertex(index) ? { label: hit.label, index } : null;
 }
 
@@ -5671,17 +5456,13 @@ function updateCursorFromEvent(ev) {
   return { w, cursorChanged };
 }
 
-function constrainedWorld(start, current, shiftKey) {
-  return constrainAxis(start, current, shiftKey);
-}
-
 export function snappedWorld(point) {
   return { x: snap(point.x), y: snap(point.y) };
 }
 
 function placementWorld(current, shiftKey) {
   return pendingPlace?.startWorld
-    ? constrainedWorld(pendingPlace.startWorld, current, shiftKey)
+    ? constrainAxis(pendingPlace.startWorld, current, shiftKey)
     : current;
 }
 
@@ -5760,20 +5541,62 @@ function dragBoxResize(ev, w, movedOut) {
   scheduleInteractionRender();
 }
 
+const copyPoints = (points) => points.map((point) => ({ ...point }));
+
+/** The drags that edit a label or a bus count in the open circuit, by mode.
+ *  Each frame applies the pointer to the start of the drag: `world` with the
+ *  axis lock of Shift, `w` without it, and (`dx`, `dy`) in whole cells. A
+ *  frame returns where the cursor goes, or nothing to leave it. */
+const EDIT_DRAGS = {
+  buscountmove({ count, startOffset, startWorld }, { world }) {
+    circuit.moveBusCountLabel(count.netId, count.key, {
+      x: startOffset.x + world.x - startWorld.x,
+      y: startOffset.y + world.y - startWorld.y,
+    });
+  },
+  annotationtextmove({ label, startText }, { dx, dy }) {
+    label.textAnchor = { x: startText.x + dx, y: startText.y + dy };
+    return label.textAnchor;
+  },
+  annotationsegment({ label, startPoints, segment }, { dx, dy }) {
+    label.points = copyPoints(startPoints);
+    label.moveSegment(segment, dx, dy);
+  },
+  annotationbend({ label, startPoints, startBent }, { world }) {
+    label.points = copyPoints(startPoints);
+    label.bent = startBent;
+    label.bendTo(world.x, world.y);
+    return snappedWorld(world);
+  },
+  annotationvertices({ picks }, { world, dx, dy }) {
+    for (const { label, indices, startPoints } of picks) {
+      label.points = copyPoints(startPoints);
+      label.moveVertices(indices, dx, dy);
+    }
+    return snappedWorld(world);
+  },
+  annotationendpoint({ label, endpoint }, { world, w, shiftKey }) {
+    // Shift squares an end leg against its neighbor; an inner vertex has two
+    // legs, so it keeps the move's axis lock instead.
+    const index = vertexIndexOf(endpoint);
+    const points = label.points || [];
+    const neighbor = index < 0 || points.length < 2 ? null
+      : index === 0 ? points[1] : index === points.length - 1 ? points[index - 1] : null;
+    const point = shiftKey && neighbor ? constrainAxis(neighbor, snappedWorld(w)) : snappedWorld(world);
+    moveAnnotationEndpoint(label, endpoint, point);
+    return point;
+  },
+};
+
+/** Drags that change the open circuit itself, with no preview copy: a cancel
+ *  reads their start again. */
+const RESTORED_DRAGS = new Set(['blockresize', 'labelmove', 'boxresize', ...Object.keys(EDIT_DRAGS)]);
+
 /** One frame of a wire run drag. */
 function dragWireRuns(movedWorld, movedOut) {
   if (movedOut) drag.moved = true;
   if (drag.moved) {
     cursor = snappedWorld(movedWorld);
-    if (!drag.committed) {
-      drag.committed = true;
-      // The drag owns each run's polyline: attach copies to their nets so the
-      // live edit renders; branch/route arrays are already live in the model.
-      for (const r of drag.runs) {
-        if (r.net.branches && r.net.branches[r.branch]) r.net.branches[r.branch] = r.pts;
-        else r.net.route = r.pts;
-      }
-    }
     const axis = drag.orient === 'h' ? movedWorld.y : movedWorld.x;
     const delta = axis - drag.startAxis;
     // Runs sit on grid lines and moveWireRun snaps its target, so a delta
@@ -5826,20 +5649,7 @@ function dragFloatingWire(movedWorld, movedOut) {
 function dragLabels(movedWorld, movedOut) {
   if (movedOut) drag.moved = true;
   if (drag.moved) {
-    if (!drag.committed) {
-      if (drag.duplicate) {
-        copySelection();
-        const anchor = clipboard?.anchor;
-        if (anchor) {
-          cursor = { ...anchor };
-          pasteClipboard();
-        }
-        drag.startAnchors = new Map(selectedLabels().map((l) => [l.id, { x: l.anchorWorld().x, y: l.anchorWorld().y }]));
-        drag.labelId = selLabel;
-        hintLine('duplicated selection — dragging the copy');
-      } else drag.startSnapshot ||= snapshot(); // the drop records it, and Escape goes back to it
-      drag.committed = true;
-    }
+    drag.startSnapshot ||= snapshot(); // the drop records it, and Escape goes back to it
     const delta = snappedDragDelta(drag.startWorld, movedWorld);
     moveLabelOriginsOnce(drag.startAnchors, delta.dx, delta.dy);
     const primary = circuit.labels.get(drag.labelId);
@@ -6052,7 +5862,7 @@ export function canvasMouseMove(ev) {
   }
 
   const movedOut = dragMoved(drag.startWorld, drag.startClient, w, ev);
-  const movedWorld = constrainedWorld(drag.startWorld, w, ev.shiftKey);
+  const movedWorld = constrainAxis(drag.startWorld, w, ev.shiftKey);
   if (drag.modal) drag.shift = ev.shiftKey;
   if (drag.mode === 'radialpending') {
     const dx = ev.clientX - drag.startClient.x;
@@ -6060,7 +5870,7 @@ export function canvasMouseMove(ev) {
     // A drag before the hold is a zoom box, whatever it started on.
     if (Math.hypot(dx, dy) > 10) {
       window.clearTimeout(drag.holdTimer);
-      drag = { mode: 'zoom', startClient: drag.startClient, startWorld: drag.startWorld, moved: true, rubber: null };
+      drag = { mode: 'zoom', startClient: drag.startClient, startWorld: drag.startWorld, moved: true };
       canvasMouseMove(ev);
     }
     return;
@@ -6109,7 +5919,7 @@ export function canvasMouseMove(ev) {
     return;
   }
   if (drag.mode === 'diagonalseg') {
-    if (movedOut || drag.modal) drag.moved = drag.moved || movedOut;
+    if (movedOut) drag.moved = true;
     if (drag.moved) updateDiagonalSegmentDrag(movedWorld);
     scheduleInteractionRender();
     return;
@@ -6141,87 +5951,17 @@ export function canvasMouseMove(ev) {
     }
     return;
   }
-  if (drag.mode === 'buscountmove') {
+  if (EDIT_DRAGS[drag.mode]) {
     if (movedOut) drag.moved = true;
-    if (drag.moved) {
-      const { netId, key } = drag.count;
-      circuit.moveBusCountLabel(netId, key, {
-        x: drag.startOffset.x + movedWorld.x - drag.startWorld.x,
-        y: drag.startOffset.y + movedWorld.y - drag.startWorld.y,
-      });
-      markModelChanged(false);
-      scheduleInteractionRender();
-    }
-    return;
-  }
-  if (drag.mode === 'annotationtextmove') {
-    if (movedOut) drag.moved = true;
-    if (drag.moved) {
-      const dx = snap(movedWorld.x) - snap(drag.startWorld.x);
-      const dy = snap(movedWorld.y) - snap(drag.startWorld.y);
-      drag.label.textAnchor = { x: drag.startText.x + dx, y: drag.startText.y + dy };
-      cursor = { ...drag.label.textAnchor };
-      markModelChanged(false);
-      scheduleInteractionRender();
-    }
-    return;
-  }
-  if (drag.mode === 'annotationsegment') {
-    if (movedOut) drag.moved = true;
-    if (drag.moved) {
-      const dx = snap(movedWorld.x) - snap(drag.startWorld.x);
-      const dy = snap(movedWorld.y) - snap(drag.startWorld.y);
-      drag.label.points = drag.startPoints.map((point) => ({ ...point }));
-      drag.label.moveSegment(drag.segment, dx, dy);
-      cursor = { ...cursor };
-      markModelChanged(false);
-      scheduleInteractionRender();
-    }
-    return;
-  }
-  if (drag.mode === 'annotationbend') {
-    if (movedOut) drag.moved = true;
-    if (drag.moved) {
-      drag.label.points = drag.startPoints.map((point) => ({ ...point }));
-      drag.label.bent = drag.startBent;
-      drag.label.bendTo(movedWorld.x, movedWorld.y);
-      cursor = snappedWorld(movedWorld);
-      markModelChanged(false);
-      scheduleInteractionRender();
-    }
-    return;
-  }
-  if (drag.mode === 'annotationvertices') {
-    if (movedOut) drag.moved = true;
-    if (drag.moved) {
-      const dx = snap(movedWorld.x) - snap(drag.startWorld.x);
-      const dy = snap(movedWorld.y) - snap(drag.startWorld.y);
-      for (const { label, indices, startPoints } of drag.picks) {
-        label.points = startPoints.map((point) => ({ ...point }));
-        label.moveVertices(indices, dx, dy);
-      }
-      cursor = snappedWorld(movedWorld);
-      markModelChanged(false);
-      scheduleInteractionRender();
-    }
-    return;
-  }
-  if (drag.mode === 'annotationendpoint') {
-    if (movedOut) drag.moved = true;
-    if (drag.moved) {
-      // Shift squares an end leg against its neighbor; an inner vertex has two
-      // legs, so it keeps the move's axis lock instead.
-      const index = Number(drag.endpoint.slice(7));
-      const points = drag.label.points || [];
-      const neighbor = drag.endpoint.startsWith('vertex:') && points.length > 1
-        ? index === 0 ? points[1] : index === points.length - 1 ? points[index - 1] : null
-        : null;
-      const point = ev.shiftKey && neighbor ? constrainAxis(neighbor, snappedWorld(w)) : snappedWorld(movedWorld);
-      moveAnnotationEndpoint(drag.label, drag.endpoint, point);
-      cursor = point;
-      markModelChanged(false);
-      scheduleInteractionRender();
-    }
+    if (!drag.moved) return;
+    const at = EDIT_DRAGS[drag.mode](drag, {
+      w, world: movedWorld, shiftKey: ev.shiftKey,
+      dx: snap(movedWorld.x) - snap(drag.startWorld.x),
+      dy: snap(movedWorld.y) - snap(drag.startWorld.y),
+    });
+    if (at) cursor = { ...at };
+    markModelChanged(false);
+    scheduleInteractionRender();
     return;
   }
   if (drag.mode === 'copyghost') {
@@ -6294,13 +6034,8 @@ export function canvasMouseUp(ev) {
   render();
 }
 
-/** Commit a wire run drag, or select on a click. Returns true when the
- *  release is complete: the drag then stays as this function left it. */
+/** Commit a wire run drag, or select on a click. */
 function dropWireRuns() {
-  if (drag.modal) {
-    render();
-    return true;
-  }
   const anyMoved = drag.runs.some((r) => JSON.stringify(r.pts) !== JSON.stringify(r.orig));
   if (!drag.moved || !anyMoved) {
     cancelPreviewTransaction();
@@ -6316,14 +6051,9 @@ function dropWireRuns() {
     if (drag.doubleWireClick) {
       setSelection([]);
       selectedNets = new Set([drag.net.id]);
-      cursor = { x: snap(drag.startWorld.x), y: snap(drag.startWorld.y) };
-      drag = null;
-      render();
-      return true;
+      cursor = snappedWorld(drag.startWorld);
     }
-    drag = null; // a click never leaves a drag armed (a bare mousemove then drags the run again)
-    render();
-    return true;
+    return;
   }
   try {
     // The drag edited local run arrays live. Persist each run back to its
@@ -6401,36 +6131,16 @@ function dropWireRuns() {
     if (collision) throw new Error(`the wire overlaps net ${collision}`);
     const body = newWireBodyViolation(drag.startSnapshot, touchedNets);
     if (body) throw new Error(`the wire goes through ${body}`);
-    if (snapshot() !== drag.startSnapshot) {
-      markModelChanged(); // committed wire drag changed net geometry
-      recordHistoryEntry(drag.startSnapshot, 'none');
-      commitPreviewTransaction();
-    } else {
-      cancelPreviewTransaction();
-    }
+    settlePreview('none');
   } catch (err) {
-    // Plain wire drags edit the live document (no preview clone), so
-    // discarding a preview alone can keep the rejected geometry.
-    if (previewTransaction) cancelPreviewTransaction();
-    else {
-      circuit = reloadedCircuit(drag.startSnapshot);
-      markModelChanged();
-    }
+    restoreDragStart();
     logLine(`wire drag canceled: ${err.message}`, 'error');
-    drag = null;
-    render();
-    return true;
   }
-  return false;
 }
 
 /** Commit the drag of wire with no pins, its ends joined where they land, or
- *  select on a click. Returns true when the release is complete. */
+ *  select on a click. */
 function dropFloatingWire() {
-  if (drag.modal) {
-    render();
-    return true;
-  }
   if (!drag.moved) {
     cancelPreviewTransaction();
     if (drag.extend) {
@@ -6479,15 +6189,8 @@ function dropFloatingWire() {
       }
     }
     circuit.syncJunctionSolders();
-    if (snapshot() !== drag.startSnapshot) {
-      markModelChanged();
-      recordHistoryEntry(drag.startSnapshot, 'none');
-      commitPreviewTransaction();
-    } else {
-      cancelPreviewTransaction();
-    }
+    settlePreview('none');
   }
-  return false;
 }
 
 /** A release of the arrow or box tool: place a point, or pick what to box. */
@@ -6520,7 +6223,7 @@ function finishCanvasMouseUp(ev) {
   const releaseWorld = clientToWorld(ev.clientX, ev.clientY);
   const movedOut = dragMoved(drag.startWorld, drag.startClient, releaseWorld, ev);
   const w = wire && terminalSnap ? terminalSnapWorld(releaseWorld) : releaseWorld;
-  const movedWorld = constrainedWorld(drag.startWorld, w, ev.shiftKey);
+  const movedWorld = constrainAxis(drag.startWorld, w, ev.shiftKey);
   if (drag.mode === 'blockresize') {
     if (drag.invalid) circuit = reloadedCircuit(drag.startSnapshot);
     if (snapshot() !== drag.startSnapshot) {
@@ -6544,7 +6247,7 @@ function finishCanvasMouseUp(ev) {
       render();
       return;
     }
-    finishPinWire(releaseWorld, ev, { fromEnd });
+    finishPinWire(releaseWorld, ev, fromEnd);
     return;
   }
   if (drag.mode === 'wirestroke') {
@@ -6598,19 +6301,18 @@ function finishCanvasMouseUp(ev) {
     return;
   }
 
-  if (drag.mode === 'diagonalseg') {
-    if (drag.modal) {
-      render();
-      return;
-    }
-    finishDiagonalSegmentDrag();
+  // The click that picks a modal drag up does not end it. Its next click does
+  // (commitModalMove), and so does the end of a real drag of parts or labels.
+  if (drag.modal && !(drag.moved && ['move', 'labelmove'].includes(drag.mode))) {
+    render();
     return;
   }
+  drag.modal = false;
   // Repaints replace the SVG beneath the pointer when a wire is being
   // dragged, so the final mousemove can be missed. Apply the release point
   // again before validating; otherwise a legal drop beyond an obstacle
   // can be rejected using the last intermediate overlap instead.
-  if (drag.mode === 'wireseg' && !drag.modal && movedOut) canvasMouseMove(ev);
+  if (['wireseg', 'diagonalseg'].includes(drag.mode) && movedOut) canvasMouseMove(ev);
   if (drag.mode === 'zoom') {
     if (drag.moved) zoomToWorldRect(worldRect(drag.startWorld, w));
     else if (drag.contextOnRelease) {
@@ -6619,39 +6321,22 @@ function finishCanvasMouseUp(ev) {
       return;
     }
   } else if (drag.mode === 'wireseg') {
-    if (dropWireRuns()) return;
+    dropWireRuns();
+  } else if (drag.mode === 'diagonalseg') {
+    finishDiagonalSegmentDrag();
   } else if (drag.mode === 'floatingwire') {
-    if (dropFloatingWire()) return;
+    dropFloatingWire();
   } else if (drag.mode === 'netlabelpaste') {
     placeNetLabelAt(w);
-  } else if (drag.mode === 'labelmove') {
-    if (drag.modal) {
-      if (!drag.moved) {
-        render();
-        return;
-      }
-      drag.modal = false;
-    }
-    if (drag.moved && drag.startSnapshot && snapshot() !== drag.startSnapshot) {
-      recordHistoryEntry(drag.startSnapshot);
-      if (previewTransaction) commitPreviewTransaction();
-    } else if (previewTransaction) {
-      cancelPreviewTransaction();
-    }
+  } else if (RESTORED_DRAGS.has(drag.mode)) {
+    settlePreview('now');
   } else if (drag.mode === 'annotationlineplace') {
     if (!movedOut) {
       const point = draftPointAt(w, ev.shiftKey);
       if (!annotationPoints.length || point.x !== annotationPoints.at(-1).x || point.y !== annotationPoints.at(-1).y) annotationPoints.push(point);
-      const now = Date.now();
-      const previous = editor.lastLineClick;
-      const doubleClick = ev.detail >= 2 || (previous && now - previous.at < 500 &&
-        Math.abs(point.x - previous.x) <= GRID && Math.abs(point.y - previous.y) <= GRID);
-      editor.lastLineClick = { x: point.x, y: point.y, at: now };
+      const doubleClick = ev.detail >= 2 || clickedAgain(editor.lastLineClick, 'line', point);
+      editor.lastLineClick = clickAt('line', point);
       if (doubleClick) commitLineAnnotation(false);
-    }
-  } else if (drag.mode === 'annotationtextmove' || drag.mode === 'buscountmove') {
-    if (drag.moved && snapshot() !== drag.startSnapshot) {
-      recordHistoryEntry(drag.startSnapshot);
     }
   } else if (drag.mode === 'deletemarquee' && drag.knife && drag.moved) {
     cutAlong([...drag.knife, { x: releaseWorld.x, y: releaseWorld.y }]);
@@ -6665,15 +6350,8 @@ function finishCanvasMouseUp(ev) {
       if (hasSelection()) deleteSelection();
       else deleteAtPoint(w);
     }
-  } else if (drag.mode === 'annotationsegment' || drag.mode === 'annotationendpoint' || drag.mode === 'annotationvertices' || drag.mode === 'annotationbend' || drag.mode === 'boxresize') {
-    if (drag.moved && snapshot() !== drag.startSnapshot) {
-      recordHistoryEntry(drag.startSnapshot);
-    }
   } else if (drag.mode === 'wirepick') {
-    if (!movedOut) {
-      const clicked = { x: snap(w.x), y: snap(w.y) };
-      doWireClick(clicked.x, clicked.y, drag.terminalHit);
-    }
+    if (!movedOut) doWireClick(snap(w.x), snap(w.y), drag.terminalHit);
   } else if (drag.mode === 'annotationplace') {
     placeShapeAtRelease(ev, w, movedWorld);
   } else if (drag.mode === 'labelplace') {
@@ -6685,25 +6363,8 @@ function finishCanvasMouseUp(ev) {
       else if (labelMode === 'table') placeTableAt(w);
     }
   } else if (drag.mode === 'move') {
-    if (drag.modal) {
-      // The source click stays armed, but a real drag commits on mouseup.
-      // Click+click commits through commitModalMove; both paths share the same
-      // preview and finalization.
-      if (!drag.moved) {
-        render();
-        return;
-      }
-      drag.modal = false;
-    }
-    if (drag.moved) {
-      finishMoveMutation(drag);
-      if (previewTransaction) {
-        if (snapshot() !== drag.startSnapshot) recordHistoryEntry(drag.startSnapshot);
-        commitPreviewTransaction();
-      }
-    } else {
-      cancelPreviewTransaction();
-    }
+    finishMoveMutation(drag);
+    settlePreview('now');
   }
   drag = drag?.resume || null;
   render();
@@ -6808,13 +6469,11 @@ canvasEl.addEventListener('keydown', (ev) => {
     cursor = { x: component.transform.x, y: component.transform.y };
     announce(`Selected component ${refdes}, ${component.type}`);
   } else if (labelId && circuit.labels.has(labelId)) {
-    setSelection([]);
     setLabelSelection([labelId]);
     const label = circuit.labels.get(labelId);
     cursor = label.anchorWorld();
     announce(`Selected ${label.owner ? 'instance label' : label.netId ? 'net label' : 'annotation'} ${label.text}`);
   } else if (netId && circuit.nets.has(netId)) {
-    setSelection([]);
     setLabelSelection([]);
     selectedNets = new Set([netId]);
     const net = circuit.nets.get(netId);
@@ -6947,7 +6606,6 @@ function openSelectionMenu() {
 /** Forget the last clicks: two slow taps are not a double-click. */
 function forgetClicks() {
   lastLabelClick = null;
-  lastWireClick = null;
   lastSchematicComponentClick = null;
 }
 
@@ -7110,7 +6768,7 @@ const touchInput = touchSurface(canvasEl, {
   },
   panStart(ev) {
     const startClient = { x: ev.clientX, y: ev.clientY };
-    drag = { mode: 'pan', pointerId: ev.pointerId, startClient, startWorld: clientToWorld(ev.clientX, ev.clientY), startView: { ...view }, rubber: null, resume: drag?.mode === 'pan' ? drag.resume : drag };
+    drag = { mode: 'pan', pointerId: ev.pointerId, startClient, startWorld: clientToWorld(ev.clientX, ev.clientY), startView: { ...view }, resume: drag?.mode === 'pan' ? drag.resume : drag };
     beginPaintedPan();
   },
   pan(ev) {
@@ -7390,11 +7048,7 @@ function onWireKey(key) {
     } else if (comp.refdes === wire.source.refdes && key === wire.source.term) {
       logLine('The wire starts at this terminal. Type a different terminal.');
     } else {
-      try {
-        connectWireToTerminal({ refdes: comp.refdes, term: key });
-      } catch (err) {
-        logLine(String(err.message || err));
-      }
+      connectDraftTo({ refdes: comp.refdes, term: key });
     }
   }
   render();
@@ -7593,7 +7247,7 @@ function onNormalKey(key, shiftKey = false) {
   if (EDIT_KEYS.has(key)) putBackGhost();
   if (key === 'Enter' && drag?.mode === 'copyghost') {
     if (shiftKey) {
-      const point = constrainedWorld(drag.startWorld, cursor, true);
+      const point = constrainAxis(drag.startWorld, cursor, true);
       drag.shift = true;
       moveCopyGhost(point);
       cursor = snappedWorld(point);
@@ -7976,7 +7630,7 @@ function onNormalKey(key, shiftKey = false) {
   // Escape first lets go of beats picked in the strip; the beat on screen stays.
   // Escape first lets go of picked vertices, keeping their line selected.
   if (key === 'Escape' && vertexSelection()) {
-    selectedVertices = null;
+    editor.selectedVertices = null;
     render();
     return;
   }
@@ -8234,7 +7888,6 @@ function wrapSelectionInBox() {
   if (!box) return false;
   const caption = [...circuit.labels.values()].find((label) => label.parent === box.id);
   labelMode = null;
-  setSelection([]);
   setLabelSelection([box.id]);
   logLine(`Added a ${box.shape || 'box'} around the selection.`);
   render();

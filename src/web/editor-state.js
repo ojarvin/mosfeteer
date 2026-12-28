@@ -46,6 +46,8 @@ export const editor = {
   layoutPreviewRects: [],
   pendingFeedbackSnapshot: null, // what the "landed" flash compares with (commit-feedback.js)
 
+  selectedVertices: null, // picked vertices of the selected lines and arrows: label id to a Set of indices
+
   // What the pointer is over (hover-preview.js).
   hoverTarget: null, // { kind:'net', ids } | { kind:'component', refdes }
   hoverFromPanel: false,
