@@ -37,7 +37,7 @@ import { switchedCapTable } from '../core/analysis/annotation-tables.js';
 import { registerAnnotations } from './annotate-menu.js';
 import { bodeGraphFooter, bodeGraphPair, showBodeGraphs } from './bode-actions.js';
 import { analyzeInThread, deriving, readDrawing, readingCurrent, stopDerive } from './analysis-busy.js';
-import { differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } from './trace-hold.js';
+import { freeTraceColor, heldTraces } from './trace-hold.js';
 import { numberText, siText } from '../core/number-text.js';
 import { inputText } from './touch-bar.js';
 import { compareNames } from '../core/compare-names.js';
@@ -181,10 +181,11 @@ function shownSymbols() {
   return [...names].sort(compareNames);
 }
 
+/** The number of each capacitance in a result. */
+const valuesFor = (value) => Object.fromEntries(resultSymbols(value, value?.variable || 'z').map((name) => [name, capacitance(name)]));
+
 /** A result at the capacitances' numbers. */
-function numbered(value) {
-  return withCoefficients(value, Object.fromEntries(resultSymbols(value, value?.variable || 'z').map((name) => [name, capacitance(name)])));
-}
+const numbered = (value) => withCoefficients(value, valuesFor(value));
 
 /** Marked one time a frame when a slider moves: one undo step a finished
  *  adjustment (changed), as the Bode graph's Values. The values join the
@@ -280,7 +281,7 @@ function addTrace(result) {
     Object.assign(existing, { value: result.value, gains: result.gains, on: true }, stepping);
     return;
   }
-  const color = freeTraceColor(new Set(traces.map((trace) => trace.color)), traces.length);
+  const color = freeTraceColor(traces);
   traces.push({ id: `sc-${traces.length}-${result.equation}`, label: result.label, equation: result.equation, color, value: result.value, gains: result.gains, on: true, ...stepping });
   // The design keeps its held copies, and they come back with it.
   restoreHolds();
@@ -552,40 +553,18 @@ function annotateNoise() {
 
 // ----- the graph -------------------------------------------------------------------------
 
-/** A live trace's name beside its held copies: its Values now for the
- *  names theirs give. */
-function liveLabel(trace) {
-  return liveName(trace.label, traces.filter((t) => t.held?.of === trace.equation).flatMap((t) => differingNames(t.held.values, capacitance)), capacitance, { tex: symbolText });
-}
-
-/** A held trace's name: the Values it was held at that differ from now
- *  (plain numbers: the capacitances are relative, as their sliders are). */
-function heldLabel(trace) {
-  return heldName(trace.held.base, differing(trace.held.values, capacitance, { tex: symbolText }));
-}
-
 // Held traces are saved with the design (trace-hold.js): a record each, by
-// the equation it was held from. It becomes a trace as that one comes back;
-// the traces drawn, each held one named by the values it was held at.
-const { holds, holdsChanged, label: traceLabel, shown: shownTraces, restore: restoreHolds } = heldTraces('switched-cap', {
-  traces: () => traces, heldLabel, liveLabel, heldFrom, isOf: (record, trace) => record.of === trace.equation,
+// the equation it was held from. It becomes a trace as that one comes back.
+// Their names give plain numbers: the capacitances are relative, as their sliders are.
+const { holds, holdsChanged, label: traceLabel, hold: holdTrace, shown: shownTraces, restore: restoreHolds } = heldTraces('switched-cap', {
+  traces: () => traces,
+  numbers: () => capacitance,
+  tex: () => symbolText,
+  keep: (trace) => ({ values: valuesFor(trace.value) }),
+  remake: (record, live) => ({ value: withCoefficients(live.value, record.values), gains: [] }),
+  keyOf: (trace) => trace.equation,
+  redraw: () => renderPlots(),
 });
-
-/** Hold a trace: a copy at the values now, in a color of its own. */
-function holdTrace(trace) {
-  const values = Object.fromEntries(resultSymbols(trace.value, trace.variable || 'z').map((name) => [name, capacitance(name)]));
-  const color = freeTraceColor(new Set(traces.map((t) => t.color)), traces.length);
-  const record = { key: holdKey(), of: trace.equation, base: trace.label, color, values };
-  holdsChanged([...holds(), record]);
-  traces.push(heldFrom(record, trace));
-  renderPlots();
-}
-
-/** A held trace from its record and the live trace it was held from. */
-function heldFrom(record, live) {
-  return { ...live, id: `${live.id}\n${record.key}`, value: withCoefficients(live.value, record.values), gains: [], color: record.color, on: record.on !== false, held: { values: record.values, base: record.base, key: record.key, of: record.of } };
-}
-
 
 /** The graph's plot: the shown traces at the numbers, magnitude or phase. */
 function graphPlot(quantity = 'magnitude') {
@@ -638,7 +617,7 @@ function annotateGraph({ phase = graphChoice.phase } = {}) {
  *  plot): its curves by name, or why not. */
 function scPlotUpdate(plot) {
   if (!latest) return { error: 'derive the circuit first (Shift+S)' };
-  const matched = plot.kind === 'response' ? matchPlotTraces(plot, traces.map((trace) => ({ ...trace, label: trace.held ? heldLabel(trace) : liveLabel(trace) }))) : null;
+  const matched = plot.kind === 'response' ? matchPlotTraces(plot, traces.map((trace) => ({ ...trace, label: traceLabel(trace) }))) : null;
   if (!matched) return { error: 'its traces are no longer on the graph' };
   const of = (quantity) => responsePlot(matched.map((trace) => ({ ...trace, value: numbered(trace.value), variable: trace.variable || 'z' })), 'z', { quantity });
   const next = plot.traces.some((trace) => trace.phaseOf !== undefined) ? magnitudeOverPhase(of('magnitude'), of('phase')) : of(plot.quantity === 'phase' ? 'phase' : 'magnitude');

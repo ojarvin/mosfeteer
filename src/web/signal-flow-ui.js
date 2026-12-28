@@ -96,10 +96,22 @@ let traces = [];
 // Held traces and spectra are saved with the design (trace-hold.js): a
 // held spectrum is its record, { key, kind: 'spectrum', points, values,
 // amplitude, color, on }; a held trace is made from its record as the trace
-// it was held from comes back. The traces drawn, each held one named by
-// the numbers it was held at.
-const { holds, holdsChanged: saveHeld, label: traceLabel, shown: shownTraces, restore: restoreHolds } = heldTraces('signal-flow', {
-  traces: () => traces, heldLabel, liveLabel, heldFrom, isOf: (record, trace) => [trace.id, trace.derivedId].includes(record.of), skip: (record) => record.kind === 'spectrum',
+// it was held from comes back. Over a spectrum it keeps the offset it had
+// there and the gains measured, as the live curve is drawn.
+const { holds, holdsChanged: saveHeld, label: traceLabel, hold: holdTrace, shown: shownTraces, restore: restoreHolds } = heldTraces('signal-flow', {
+  traces: () => traces,
+  numbers: numbersNow,
+  keep: (trace) => {
+    const now = numbersNow();
+    const values = Object.fromEntries(resultSymbols(trace.value, trace.variable).map((name) => [name, now(name)]));
+    return spectrumShown() ? { values, offset: dbfsOffsetOf(trace) } : { values };
+  },
+  asDrawn: (trace) => ({ ...trace, value: measuredValue(trace) ?? trace.value, addedNoise: ditherNoise(trace) }),
+  remake: (record, live) => ({ value: withCoefficients(live.value, record.values) }),
+  isOf: (record, trace) => [trace.id, trace.derivedId].includes(record.of),
+  skip: (record) => record.kind === 'spectrum',
+  colored: () => [...traces, ...heldSpectraList()],
+  redraw: () => renderGraph(),
 });
 const heldSpectraList = () => holds().filter((record) => record.kind === 'spectrum');
 /** The held records changed (a hold, a removal, a box ticked): saved. */
@@ -122,7 +134,14 @@ function defaultCoefficients() {
   }
   return symbolDefaults.values;
 }
-const resolved = () => resolveCoefficients({ ...defaultCoefficients(), ...coefficients() }, links());
+function resolved() {
+  return resolveCoefficients({ ...defaultCoefficients(), ...coefficients() }, links());
+}
+/** A symbol's number now, by its name. */
+function numbersNow() {
+  const numbers = resolved();
+  return (name) => numbers[name] ?? 1;
+}
 // Coefficients written as fractions m/n (rounded, or typed so): their text.
 const fractions = () => (editor.circuit.analysisValues.fractions ||= {});
 /** A coefficient as written: its fraction, else its number. */
@@ -1033,12 +1052,12 @@ const graphPlot = (list, view = graphView(), detail = null) => {
   const shown = view === 'magnitude' && spectrumShown();
   // Held spectra behind the live one, when it is shown.
   const background = shown
-    ? [...heldSpectraList().filter((held) => held.on !== false).map((held) => ({ label: heldLabel(held), color: held.color, points: held.points, hold: held.key })),
+    ? [...heldSpectraList().filter((held) => held.on !== false).map((held) => ({ label: heldSpectrumLabel(held), color: held.color, points: held.points, hold: held.key })),
       ...(liveSpectrumOn ? [{ label: liveSpectrumLabel(), color: MUTED_TRACE_COLOR, points: spectrum.points }] : [])]
     : [];
   // A held trace is numbers already, and keeps the offset it was held at.
   const numbered = list.map((trace) => (trace.held
-    ? { ...trace, label: heldLabel(trace) }
+    ? { ...trace, label: traceLabel(trace) }
     : { ...trace, value: numeric(measuredValue(trace) ?? trace.value, trace.variable), addedNoise: ditherNoise(trace) }));
   if (view === 'step') return stepPlot(numbered);
   const dbfs = shown ? { offset: (trace) => (trace.held && Number.isFinite(trace.held.offset) ? trace.held.offset : dbfsOffsetOf(trace)) } : null;
@@ -1047,65 +1066,24 @@ const graphPlot = (list, view = graphView(), detail = null) => {
 
 // ----- held traces ----------------------------------------------------------------------
 
-/** A held trace's or spectrum's label: its own, then the numbers it was
- *  held at that differ from the sliders' now (`a_r = 0.01`), or "held"
- *  when none does. */
-function heldLabel(held) {
-  const numbers = resolved();
-  const differ = differing(held.held?.values || held.values, (name) => numbers[name] ?? 1);
-  const amplitude = held.amplitude !== undefined && spectrum && held.amplitude !== spectrum.amplitude ? [`${heldNumber(held.amplitude)}\\ \\text{dBFS}`] : [];
-  return heldName(held.held?.base ?? '\\text{simulated output}', [...differ, ...amplitude]);
-}
-
-/** A live trace's name beside its held copies: its numbers now for the
- *  names theirs give. */
-function liveLabel(trace) {
-  const numbers = resolved();
-  const current = (name) => numbers[name] ?? 1;
-  return liveName(trace.label, traces.filter((t) => t.held?.of === trace.id).flatMap((t) => differingNames(t.held.values, current)), current);
+/** A held spectrum's label, as a held trace's: with the numbers, the
+ *  amplitude it was simulated at when that differs. */
+function heldSpectrumLabel(held) {
+  const amplitude = spectrum && held.amplitude !== spectrum.amplitude ? [`${heldNumber(held.amplitude)}\\ \\text{dBFS}`] : [];
+  return heldName('\\text{simulated output}', [...differing(held.values, numbersNow()), ...amplitude]);
 }
 
 /** The live spectrum's name beside the held ones, as a live trace's. */
 function liveSpectrumLabel() {
-  const numbers = resolved();
-  const current = (name) => numbers[name] ?? 1;
+  const current = numbersNow();
   return liveName('\\text{simulated output}', heldSpectraList().filter((held) => held.on !== false).flatMap((held) => differingNames(held.values, current)), current);
 }
-
-const nextTraceColor = () => freeTraceColor(new Set([...traces, ...heldSpectraList()].map((item) => item.color)), traces.length + heldSpectraList().length);
-
-/** Hold a trace: a copy at the numbers now, in a color of its own, that
- *  the sliders leave as it is. */
-function holdTrace(trace) {
-  const numbers = resolved();
-  const values = Object.fromEntries(resultSymbols(trace.value, trace.variable).map((name) => [name, numbers[name] ?? 1]));
-  const offset = spectrumShown() ? dbfsOffsetOf(trace) : undefined;
-  const record = { key: holdKey(), of: trace.id, base: trace.label, color: nextTraceColor(), values, ...(offset !== undefined ? { offset } : {}) };
-  holdsChanged([...holds(), record]);
-  // Over a spectrum, at the gains it measured, as the live curve is drawn.
-  traces.push({ ...heldFrom(record, trace, measuredValue(trace) ?? trace.value), addedNoise: ditherNoise(trace) });
-  renderGraph();
-}
-
-/** A held trace from its record and the live trace it was held from, at
- *  the numbers held. */
-function heldFrom(record, live, value = live.value) {
-  return {
-    ...live,
-    id: `${live.id}\n${record.key}`,
-    value: withCoefficients(value, record.values),
-    color: record.color,
-    on: record.on !== false,
-    held: { values: record.values, base: record.base, key: record.key, of: live.id, ...(Number.isFinite(record.offset) ? { offset: record.offset } : {}) },
-  };
-}
-
 
 /** Hold the simulated spectrum: a copy at the numbers now, drawn behind
  *  the live one. */
 function holdSpectrum() {
   if (!spectrumShown()) return;
-  holdsChanged([...holds(), { key: holdKey(), kind: 'spectrum', points: spectrum.points, values: diagramValues(), amplitude: spectrum.amplitude, color: nextTraceColor() }]);
+  holdsChanged([...holds(), { key: holdKey(), kind: 'spectrum', points: spectrum.points, values: diagramValues(), amplitude: spectrum.amplitude, color: freeTraceColor([...traces, ...heldSpectraList()]) }]);
   renderGraph();
 }
 
@@ -1275,12 +1253,12 @@ const hasQuantizer = () => [...editor.circuit.components.values()].some((c) => c
 function redrawGraphPlot() {
   for (const math of plots.querySelectorAll('.signal-flow-legend-math[data-hold]')) {
     const held = traces.find((t) => t.held?.key === math.dataset.hold) || heldSpectraList().find((h) => h.key === math.dataset.hold);
-    if (held) math.innerHTML = texToMathML(heldLabel(held));
+    if (held) math.innerHTML = texToMathML(held.held ? traceLabel(held) : heldSpectrumLabel(held));
   }
   // A live one names its numbers now beside its held copies.
   for (const math of plots.querySelectorAll('.signal-flow-legend-math[data-live]')) {
     const live = math.dataset.live === 'spectrum' ? null : traces.find((t) => t.id === math.dataset.live);
-    if (live || math.dataset.live === 'spectrum') math.innerHTML = texToMathML(live ? liveLabel(live) : liveSpectrumLabel());
+    if (live || math.dataset.live === 'spectrum') math.innerHTML = texToMathML(live ? traceLabel(live) : liveSpectrumLabel());
   }
   const host = plots.querySelector('.signal-flow-graph');
   const graph = plotViews.graph;
@@ -1341,7 +1319,7 @@ function traceId(entry, output) {
 function addTrace(entry, variable, output) {
   const id = entry.traceId;
   if (traces.some((trace) => trace.id === id)) return;
-  const color = freeTraceColor(new Set(traces.map((trace) => trace.color)), traces.length);
+  const color = freeTraceColor(traces);
   // A trace is named by its ratio (OUT/IN); the equation can be annotated on its own.
   traces.push({ id, derivedId: `${output.key}\n${entry.input}\n${entry.equation}`, label: entry.label, equation: entry.equation, color, value: entry.value, variable, on: true, noise: !!entry.quantizer, ...(entry.continuous ? { continuous: true } : {}), input: entry.input, output: output.key, ...(output.decimation > 1 ? { decimation: output.decimation } : {}) });
   // The design keeps its held copies, and they come back with it.
@@ -1477,15 +1455,11 @@ function renderGraph() {
     const hold = holdButton(holdSpectrum, 'Hold the simulated output');
     legend.append(el('div', { class: 'signal-flow-legend-row signal-flow-legend-spectrum' }, [check, el('span', { class: 'signal-flow-swatch', style: `background:${MUTED_TRACE_COLOR}` }), math, el('span', { class: 'signal-flow-legend-actions' }, [hold])]));
     for (const held of heldSpectraList()) {
-      const check = el('input', { type: 'checkbox', 'aria-label': 'Show this spectrum' });
-      check.checked = held.on !== false;
-      check.addEventListener('change', () => { holdsChanged(holds().map((record) => (record.key === held.key ? { ...record, on: check.checked } : record))); renderGraph(); });
-      const math = el('span', { class: 'signal-flow-legend-math' });
-      math.innerHTML = texToMathML(heldLabel(held));
-      math.dataset.hold = held.key;
-      math.style.color = held.color;
-      const remove = el('button', { type: 'button', class: 'signal-flow-legend-remove', 'aria-label': 'Remove this spectrum', title: 'Remove', text: '×', onclick: () => { holdsChanged(holds().filter((record) => record.key !== held.key)); renderGraph(); } });
-      legend.append(el('div', { class: 'signal-flow-legend-row signal-flow-legend-held-spectrum' }, [check, el('span', { class: 'signal-flow-swatch', style: `background:${held.color}` }), math, el('span', { class: 'signal-flow-legend-actions' }, [remove])]));
+      const row = traceLegendRow({ held, on: held.on !== false, color: held.color }, {
+        label: heldSpectrumLabel(held), holds, holdsChanged, onShow: renderGraph, onRemove: renderGraph, what: 'spectrum',
+      });
+      row.classList.add('signal-flow-legend-held-spectrum');
+      legend.append(row);
     }
   }
   host.append(legend);
