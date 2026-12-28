@@ -134,6 +134,12 @@ export function createWindowSession({ local, session, locks = null, now = () => 
     write(session, WINDOW_ID_KEY, id);
   }
   const draftKey = DRAFT_PREFIX + id;
+  /** The other windows that have a record under `prefix`. */
+  const owners = (prefix) => keys(local).filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)).filter((owner) => owner !== id);
+  const forget = (owner) => {
+    remove(local, DRAFT_PREFIX + owner);
+    remove(local, STATUS_PREFIX + owner);
+  };
 
   let draft = read(local, draftKey);
   if (draft === null && copyFrom) {
@@ -161,13 +167,9 @@ export function createWindowSession({ local, session, locks = null, now = () => 
   function adoptOrphanDraft() {
     const at = now();
     let best = null;
-    for (const key of keys(local)) {
-      if (key === draftKey) continue;
-      let owner;
-      if (key === LEGACY_DRAFT_KEY) owner = null;
-      else if (key.startsWith(DRAFT_PREFIX)) owner = key.slice(DRAFT_PREFIX.length);
-      else continue;
+    for (const owner of [...owners(DRAFT_PREFIX), null]) {
       if (owner && alive(statusOf(owner), at)) continue;
+      const key = owner ? DRAFT_PREFIX + owner : LEGACY_DRAFT_KEY;
       const text = read(local, key);
       if (text === null) continue;
       const { savedAt = 0, clean = false } = parse(text) || {};
@@ -184,30 +186,18 @@ export function createWindowSession({ local, session, locks = null, now = () => 
   /** Forget closed windows' records, their clean drafts, and drafts nobody has touched in a long time. */
   function pruneOrphans() {
     const at = now();
-    for (const key of keys(local)) {
-      if (key.startsWith(STATUS_PREFIX)) {
-        const owner = key.slice(STATUS_PREFIX.length);
-        if (owner === id || alive(statusOf(owner), at)) continue;
-        if (read(local, DRAFT_PREFIX + owner) === null) remove(local, key);
-      } else if (key.startsWith(DRAFT_PREFIX) && key !== draftKey) {
-        const owner = key.slice(DRAFT_PREFIX.length);
-        if (alive(statusOf(owner), at)) continue;
-        const draft = parse(read(local, key));
-        if (!draft || draft.clean || at - (draft.savedAt || 0) > ORPHAN_DRAFT_MS) {
-          remove(local, key);
-          remove(local, STATUS_PREFIX + owner);
-        }
-      }
+    for (const owner of new Set([...owners(STATUS_PREFIX), ...owners(DRAFT_PREFIX)])) {
+      if (alive(statusOf(owner), at)) continue;
+      const draft = parse(read(local, DRAFT_PREFIX + owner));
+      if (!draft || draft.clean || at - (draft.savedAt || 0) > ORPHAN_DRAFT_MS) forget(owner);
     }
   }
 
   /** Drop each draft whose window is gone, to make room for this one's. */
   function dropOrphanDrafts() {
     const at = now();
-    for (const key of keys(local)) {
-      if (key === LEGACY_DRAFT_KEY) remove(local, key);
-      else if (key.startsWith(DRAFT_PREFIX) && key !== draftKey && !alive(statusOf(key.slice(DRAFT_PREFIX.length)), at)) remove(local, key);
-    }
+    remove(local, LEGACY_DRAFT_KEY);
+    for (const owner of owners(DRAFT_PREFIX)) if (!alive(statusOf(owner), at)) remove(local, DRAFT_PREFIX + owner);
   }
 
   function publish() {
@@ -218,15 +208,7 @@ export function createWindowSession({ local, session, locks = null, now = () => 
   /** The other open windows' status records. */
   function others() {
     const at = now();
-    const out = [];
-    for (const key of keys(local)) {
-      if (!key.startsWith(STATUS_PREFIX)) continue;
-      const owner = key.slice(STATUS_PREFIX.length);
-      if (owner === id) continue;
-      const other = statusOf(owner);
-      if (alive(other, at)) out.push(other);
-    }
-    return out;
+    return owners(STATUS_PREFIX).map(statusOf).filter((other) => alive(other, at));
   }
 
   return {
@@ -245,16 +227,13 @@ export function createWindowSession({ local, session, locks = null, now = () => 
       if (copyFrom && statusOf(copyFrom)?.locked && !open.has(lockName(copyFrom))) {
         // No duplicated tab, but this same one, which the browser ended and
         // opened again: the draft copied here is the only one.
-        remove(local, DRAFT_PREFIX + copyFrom);
-        remove(local, STATUS_PREFIX + copyFrom);
+        forget(copyFrom);
       }
       if (ownDraft || (draft !== null && !parse(draft)?.clean)) return null;
       let ended = false;
-      for (const key of keys(local)) {
-        if (!key.startsWith(DRAFT_PREFIX) || key === draftKey) continue;
-        const owner = key.slice(DRAFT_PREFIX.length);
+      for (const owner of owners(DRAFT_PREFIX)) {
         const other = statusOf(owner);
-        if (!other?.locked || !alive(other) || open.has(lockName(owner)) || parse(read(local, key))?.clean) continue;
+        if (!other?.locked || !alive(other) || open.has(lockName(owner)) || parse(read(local, DRAFT_PREFIX + owner))?.clean) continue;
         write(local, STATUS_PREFIX + owner, JSON.stringify({ ...other, closed: true }));
         ended = true;
       }

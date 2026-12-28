@@ -17,7 +17,7 @@ import { checkNotes, notesCheckCount } from '../core/notes-check.js';
 import { notesDiff, textWithChanges, wordDiff } from '../core/notes-diff.js';
 import { checkNotesAnswer, correctionPrompt, DEFAULT_REQUEST, notesPrompt, readNotesAnswer } from '../core/notes-prompt.js';
 import { svgString } from '../core/render.js';
-import { element as el } from './dom.js';
+import { element as el, showDialog } from './dom.js';
 import { editor } from './editor-state.js';
 import { compactLayout } from './compact-layout.js';
 import { workspaceDesigns } from './hierarchy.js';
@@ -140,10 +140,7 @@ export function tryAnswer(text) {
     el('div', { class: 'dialog-actions' }, [close]),
   ]);
   close.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('keydown', (ev) => ev.stopPropagation());
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
-  document.body.append(dialog);
-  dialog.showModal();
+  void showDialog(dialog);
   return { ok: trial.ok, problems };
 }
 
@@ -324,17 +321,13 @@ export function openAiDialog({ task = lastTask } = {}) {
     changeNotes(text);
     logLine(`Applied ${count} change${count === 1 ? '' : 's'} to the notes.`, 'status');
   });
-  // The editor's keys do not act under the dialog.
-  dialog.addEventListener('keydown', (ev) => ev.stopPropagation());
-  dialog.addEventListener('close', () => { lastRequest[current] = request.value; dialog.remove(); }, { once: true });
   showTask(current);
-  document.body.append(dialog);
-  dialog.showModal();
+  void showDialog(dialog).then(() => { lastRequest[current] = request.value; });
   // In the touch layout, the keyboard waits for a tap: it covers the dialog.
   if (!compactLayout()) request.focus();
 }
 
 /** The menu item Copy for AI… opens the dialog. */
 export function installAiDialog() {
-  document.getElementById('btn-ai')?.addEventListener('click', () => openAiDialog());
+  document.getElementById('btn-ai').addEventListener('click', () => openAiDialog());
 }

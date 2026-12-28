@@ -13,6 +13,25 @@ describe('floating windows', { skip: browserSkip() }, () => {
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   const shown = (selector) => h.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); return !!el && !el.hidden && !!el.offsetParent; })()`);
+  const rect = (selector) => h.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; })()`);
+  const center = async (selector) => { const r = await rect(selector); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }; };
+  /** Press at `from`, move in `steps` to `to`, and let go. */
+  const drag = async (from, to, steps = 5) => {
+    await h.mouse('mouseMoved', from.x, from.y, { button: 'none', buttons: 0 });
+    await h.mouse('mousePressed', from.x, from.y);
+    for (let k = 1; k <= steps; k++) await h.mouse('mouseMoved', from.x + (to.x - from.x) * k / steps, from.y + (to.y - from.y) * k / steps, { buttons: 1 });
+    await h.mouse('mouseReleased', to.x, to.y);
+    await h.settle();
+  };
+  const press = (at) => drag(at, at, 0);
+  const resize = (width, height = 900) => h.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  /** Press Shift and `key`, which opens the window `selector`. */
+  const openWindow = async (key, selector) => {
+    await h.key(key, { shiftKey: true });
+    await h.until(`!!document.querySelector('${selector}:not([hidden])')`);
+  };
+  /** A key where the focus is, as typed. */
+  const type = (key, init = {}) => h.evaluate(`(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true, ...${JSON.stringify(init)} }))`);
   const closeAll = () => h.evaluate(`[...document.querySelectorAll('.floating-window:not([hidden]) .floating-window-close')].forEach((b) => b.click())`);
 
   test('every window has one title bar holding only its title, a help ?, a dock button, and a close ×, and floats over the drawing', async () => {
@@ -65,7 +84,7 @@ describe('floating windows', { skip: browserSkip() }, () => {
     // At any width nothing in the row runs over its neighbor: the title, the
     // tags, the file buttons, and the windows give way in turn instead.
     for (const width of [1263, 1100, 900, 700]) {
-      await h.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      await resize(width);
       await h.settle();
       await h.settle();
       const runs = await h.evaluate(`(() => {
@@ -76,16 +95,16 @@ describe('floating windows', { skip: browserSkip() }, () => {
       })()`);
       assert.deepEqual(runs, [], `at ${width}px`);
     }
-    await h.send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+    await resize(1500, 950);
     // A narrow window folds the group; More still opens every one of them.
-    await h.send('Emulation.setDeviceMetricsOverride', { width: 420, height: 800, deviceScaleFactor: 1, mobile: false });
+    await resize(420, 800);
     await h.until(`getComputedStyle(document.querySelector('.window-cluster')).display === 'none'`);
     assert.equal(await shown('.window-cluster'), false, 'folded away');
     await h.click('#btn-document-menu');
     await h.evaluate(`document.querySelector('#document-menu [data-proxy-for="btn-window-calculator"]').click()`);
     await h.until(`!!document.querySelector('.calculator-window:not([hidden])')`);
     await closeAll();
-    await h.send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+    await resize(1500, 950);
     await h.settle();
   });
 
@@ -109,108 +128,92 @@ describe('floating windows', { skip: browserSkip() }, () => {
   test('a window opening where another is goes beside it; with too little room for it, it still floats', async () => {
     await h.open('child');
     await closeAll();
-    const rect = (selector) => h.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
     await h.key('S', { shiftKey: true });
     await h.until(`!document.getElementById('analysis-dialog').hidden`);
-    await h.key('W', { shiftKey: true });
-    await h.until(`!!document.querySelector('.plots-window:not([hidden])')`);
+    await openWindow('W', '.plots-window');
     await h.settle();
     const [analysis, plots] = [await rect('#analysis-dialog'), await rect('.plots-window')];
     const apart = analysis.x >= plots.x + plots.w || plots.x >= analysis.x + analysis.w || analysis.y >= plots.y + plots.h || plots.y >= analysis.y + analysis.h;
     assert.ok(apart, JSON.stringify({ analysis, plots }));
     await closeAll();
     // A window docks only by its dock button, also in a narrow pane.
-    await h.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 800, deviceScaleFactor: 1, mobile: false });
+    await resize(900, 800);
     await h.settle();
-    await h.key('Z', { shiftKey: true });
-    await h.until(`!!document.querySelector('.sizing-window:not([hidden])')`);
+    await openWindow('Z', '.sizing-window');
     await h.settle();
     assert.equal(await h.evaluate(`document.querySelector('.sizing-window').classList.contains('docked')`), false);
     const [sizing, pane] = [await rect('.sizing-window'), await rect('.canvas-pane')];
     assert.ok(sizing.x >= pane.x && sizing.x + sizing.w <= pane.x + pane.w, JSON.stringify({ sizing, pane }));
     await closeAll();
-    await h.send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+    await resize(1500, 950);
     await h.settle();
   });
 
   test('a window docks into the side panel and floats out again; docked, its title bar folds it', async () => {
-    await h.key('E', { shiftKey: true });
-    await h.until(`!!document.querySelector('.calculator-window:not([hidden])')`);
+    await openWindow('E', '.calculator-window');
     await h.click('.calculator-window .floating-window-dock');
     assert.equal(await h.evaluate(`!!document.querySelector('.calculator-window').closest('.side-panel') && document.querySelector('.calculator-window').classList.contains('docked')`), true);
     assert.equal(await h.evaluate(`document.body.classList.contains('side-panel-collapsed')`), false, 'the panel shows it');
-    const header = await h.evaluate(`(() => { const r = document.querySelector('.calculator-window .floating-window-title').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-    await h.mouse('mousePressed', header.x, header.y);
-    await h.mouse('mouseReleased', header.x, header.y);
-    await h.settle();
+    const header = await center('.calculator-window .floating-window-title');
+    await press(header);
     assert.equal(await h.evaluate(`document.querySelector('.calculator-window').classList.contains('folded')`), true);
     assert.equal(await shown('.calculator-window .calculator-body'), false, 'folded to its title bar');
-    await h.mouse('mousePressed', header.x, header.y);
-    await h.mouse('mouseReleased', header.x, header.y);
-    await h.settle();
+    await press(header);
     await h.click('.calculator-window .floating-window-dock');
     assert.equal(await h.evaluate(`!!document.querySelector('.calculator-window').closest('.canvas-pane')`), true, 'floating again');
     await closeAll();
   });
 
   test('a west or north grip moves that edge, not the opposite one, and stops at the tool rail; an edge changes one size', async () => {
-    await h.key('E', { shiftKey: true });
-    await h.until(`!!document.querySelector('.calculator-window:not([hidden])')`);
-    const rect = () => h.evaluate(`(() => { const r = document.querySelector('.calculator-window').getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) }; })()`);
-    const drag = async (selector, dx, dy) => {
-      const at = await h.evaluate(`(() => { const r = document.querySelector('.calculator-window ${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-      await h.mouse('mouseMoved', at.x, at.y, { button: 'none', buttons: 0 });
-      await h.mouse('mousePressed', at.x, at.y);
-      for (let k = 1; k <= 5; k++) await h.mouse('mouseMoved', at.x + dx * k / 5, at.y + dy * k / 5, { buttons: 1 });
-      await h.mouse('mouseReleased', at.x + dx, at.y + dy);
-      await h.settle();
+    await openWindow('E', '.calculator-window');
+    const edges = async () => {
+      const r = await rect('.calculator-window');
+      return { left: Math.round(r.x), right: Math.round(r.right), top: Math.round(r.y), bottom: Math.round(r.bottom) };
+    };
+    const dragBy = async (selector, dx, dy) => {
+      const at = await center(`.calculator-window ${selector}`);
+      await drag(at, { x: at.x + dx, y: at.y + dy });
     };
     // Well away from the rail first.
-    const start = await rect();
-    await drag('.floating-window-title', 500 - start.left, 200 - start.top);
+    const start = await edges();
+    await dragBy('.floating-window-title', 500 - start.left, 200 - start.top);
     for (const [corner, dx, dy] of [['nw', -60, 30], ['sw', -40, 30]]) {
-      const before = await rect();
-      await drag(`.grip-${corner}`, dx, dy);
-      const after = await rect();
+      const before = await edges();
+      await dragBy(`.grip-${corner}`, dx, dy);
+      const after = await edges();
       assert.ok(Math.abs(after.left - (before.left + dx)) <= 2, `${corner}: the left edge follows ${JSON.stringify({ before, after })}`);
       assert.ok(Math.abs(after.right - before.right) <= 1, `${corner}: the right edge stays`);
     }
     // Moved beside the rail, a west grip dragged past it stops there; the right edge still stays.
-    const rail = await h.evaluate(`Math.round(document.querySelector('.mode-toolbar').getBoundingClientRect().right)`);
-    const now = await rect();
-    await drag('.floating-window-title', rail + 60 - now.left, 0);
-    const beside = await rect();
-    await drag('.grip-nw', -200, 0);
-    const pushed = await rect();
+    const rail = Math.round((await rect('.mode-toolbar')).right);
+    const now = await edges();
+    await dragBy('.floating-window-title', rail + 60 - now.left, 0);
+    const beside = await edges();
+    await dragBy('.grip-nw', -200, 0);
+    const pushed = await edges();
     assert.ok(pushed.left > rail && pushed.left < beside.left, `stops at the rail: ${JSON.stringify({ rail, beside, pushed })}`);
     assert.ok(Math.abs(pushed.right - beside.right) <= 1, `the right edge stays: ${JSON.stringify({ beside, pushed })}`);
     // An edge changes its one size: the east edge the width, the south edge the height.
-    const wide = await rect();
-    await drag('.grip-e', 50, 30);
-    const east = await rect();
+    const wide = await edges();
+    await dragBy('.grip-e', 50, 30);
+    const east = await edges();
     assert.ok(Math.abs(east.right - (wide.right + 50)) <= 2, `east: the right edge follows ${JSON.stringify({ wide, east })}`);
     assert.deepEqual([east.left, east.top, east.bottom], [wide.left, wide.top, wide.bottom], 'east: the other edges stay');
-    await drag('.grip-s', 40, 30);
-    const south = await rect();
+    await dragBy('.grip-s', 40, 30);
+    const south = await edges();
     assert.ok(Math.abs(south.bottom - (east.bottom + 30)) <= 2, `south: the bottom edge follows ${JSON.stringify({ east, south })}`);
     assert.deepEqual([south.left, south.right, south.top], [east.left, east.right, east.top], 'south: the other edges stay');
-    await drag('.grip-n', 0, -20);
-    const north = await rect();
+    await dragBy('.grip-n', 0, -20);
+    const north = await edges();
     assert.ok(Math.abs(north.top - (south.top - 20)) <= 2, `north: the top edge follows ${JSON.stringify({ south, north })}`);
     assert.equal(north.bottom, south.bottom, 'north: the bottom edge stays');
     await closeAll();
   });
 
   test('a window dragged against the right edge of the pane stays floating: only its dock button docks it', async () => {
-    await h.key('E', { shiftKey: true });
-    await h.until(`!!document.querySelector('.calculator-window:not([hidden])')`);
-    const title = await h.evaluate(`(() => { const r = document.querySelector('.calculator-window .floating-window-title').getBoundingClientRect(); return { x: r.x + 10, y: r.y + r.height / 2 }; })()`);
-    const right = await h.evaluate(`Math.round(document.querySelector('.canvas-pane').getBoundingClientRect().right)`);
-    await h.mouse('mouseMoved', title.x, title.y, { button: 'none', buttons: 0 });
-    await h.mouse('mousePressed', title.x, title.y);
-    for (let k = 1; k <= 6; k++) await h.mouse('mouseMoved', title.x + (right - 4 - title.x) * k / 6, title.y, { buttons: 1 });
-    await h.mouse('mouseReleased', right - 4, title.y);
-    await h.settle();
+    await openWindow('E', '.calculator-window');
+    const title = { x: (await rect('.calculator-window .floating-window-title')).x + 10, y: (await center('.calculator-window .floating-window-title')).y };
+    await drag(title, { x: Math.round((await rect('.canvas-pane')).right) - 4, y: title.y }, 6);
     assert.equal(await h.evaluate(`document.querySelector('.calculator-window').classList.contains('docked')`), false);
     assert.equal(await h.evaluate(`!!document.querySelector('.calculator-window').closest('.canvas-pane')`), true);
     await closeAll();
@@ -230,8 +233,6 @@ describe('floating windows', { skip: browserSkip() }, () => {
       await h.until(`JSON.stringify(${litNow}) === ${JSON.stringify(JSON.stringify(expected))}`).catch(() => {});
       return h.evaluate(litNow);
     };
-    // A key where the focus is, as typed.
-    const type = (key) => h.evaluate(`(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`);
     await h.evaluate(`document.getElementById('canvas').focus()`);
     assert.deepEqual(await lit([]), [], 'the drawing has the keyboard');
     await h.evaluate(`document.querySelector('.calculator-window input, .calculator-window textarea, .calculator-window button').focus()`);
@@ -239,20 +240,14 @@ describe('floating windows', { skip: browserSkip() }, () => {
     await h.evaluate(`document.querySelector('.reference-window .floating-window-dock').focus()`);
     assert.deepEqual(await lit(['reference-window']), ['reference-window']);
     // Back and forth by pressing: the drawing, then a window's title bar.
-    const press = async (selector, fx = 0, dx = 20) => {
-      const at = await h.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width * ${fx} + ${dx}, y: r.y + r.height / 2 }; })()`);
-      await h.mouse('mouseMoved', at.x, at.y, { button: 'none', buttons: 0 });
-      await h.mouse('mousePressed', at.x, at.y);
-      await h.mouse('mouseReleased', at.x, at.y);
-    };
-    await press('#canvas', 0.6, 0);
-    assert.deepEqual(await lit([]), []);
-    await press('.calculator-window .floating-window-title');
-    assert.deepEqual(await lit(['calculator-window']), ['calculator-window']);
-    await press('#canvas', 0.6, 0);
-    assert.deepEqual(await lit([]), []);
-    await press('.calculator-window .floating-window-title');
-    assert.deepEqual(await lit(['calculator-window']), ['calculator-window']);
+    for (let time = 0; time < 2; time += 1) {
+      const canvas = await rect('#canvas');
+      await press({ x: canvas.x + canvas.w * 0.6, y: canvas.y + canvas.h / 2 });
+      assert.deepEqual(await lit([]), []);
+      const title = await rect('.calculator-window .floating-window-title');
+      await press({ x: title.x + 20, y: title.y + title.h / 2 });
+      assert.deepEqual(await lit(['calculator-window']), ['calculator-window']);
+    }
     // The drawing's tool keys wait while it has the keyboard (an editor
     // key, # or Shift+N, would answer); Escape closes it.
     await type('w');
@@ -260,22 +255,11 @@ describe('floating windows', { skip: browserSkip() }, () => {
     await type('Escape');
     await h.until(`!!document.querySelector('.calculator-window[hidden]')`);
     assert.equal(await h.evaluate(`document.activeElement?.id`), 'canvas');
-    await h.key('E', { shiftKey: true });
-    await h.until(`!!document.querySelector('.calculator-window:not([hidden])')`);
-    const calc = await h.evaluate(`(() => {
-      const win = document.querySelector('.calculator-window').getBoundingClientRect();
-      const pane = document.querySelector('.canvas-pane').getBoundingClientRect();
-      return { left: win.left - pane.left, gap: pane.bottom - win.bottom };
-    })()`);
-    assert.ok(calc.left < 80 && calc.gap < 30, JSON.stringify(calc));
+    await openWindow('E', '.calculator-window');
+    const [calc, reference, pane, rail] = [await rect('.calculator-window'), await rect('.reference-window'), await rect('.canvas-pane'), await rect('.mode-toolbar')];
+    assert.ok(calc.x - pane.x < 80 && pane.bottom - calc.bottom < 30, JSON.stringify({ calc, pane }));
     // Top left, beside the tool rail.
-    const place = await h.evaluate(`(() => {
-      const win = document.querySelector('.reference-window').getBoundingClientRect();
-      const pane = document.querySelector('.canvas-pane').getBoundingClientRect();
-      const rail = document.querySelector('.mode-toolbar').getBoundingClientRect();
-      return { left: win.left - pane.left, top: win.top - pane.top, rail: rail.right - pane.left, mid: pane.width / 2 };
-    })()`);
-    assert.ok(place.left >= place.rail && place.left < place.rail + 20 && place.top < 20, JSON.stringify(place));
+    assert.ok(reference.x >= rail.right && reference.x < rail.right + 20 && reference.y - pane.y < 20, JSON.stringify({ reference, rail, pane }));
     await closeAll();
   });
 
@@ -283,7 +267,6 @@ describe('floating windows', { skip: browserSkip() }, () => {
     await h.open('beats');
     await closeAll();
     const litNow = `[...document.querySelectorAll('.floating-window:not([hidden])')].filter((w) => w.matches(':focus-within')).map((w) => [...w.classList].find((c) => c !== 'floating-window'))`;
-    const type = (key, init = {}) => h.evaluate(`(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true, ...${JSON.stringify(init)} }))`);
     await h.key('S', { shiftKey: true });
     await h.until(`${litNow}.length === 1`);
     assert.deepEqual(await h.evaluate(litNow), ['analysis-dock']);
@@ -309,8 +292,7 @@ describe('floating windows', { skip: browserSkip() }, () => {
 
   test('a picture pasted with the pointer over a reference window shows there, not on the drawing', async () => {
     await h.open('beats');
-    await h.key('V', { shiftKey: true });
-    await h.until(`!!document.querySelector('.reference-window:not([hidden])')`);
+    await openWindow('V', '.reference-window');
     const pictures = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.image).length)`);
     const before = await pictures();
     // A point where the reference window is the one on top.
@@ -458,8 +440,7 @@ describe('floating windows', { skip: browserSkip() }, () => {
 
   test('the timing editor says each way to and from the beats once, in plain words', async () => {
     await h.open('beats');
-    await h.key('K', { shiftKey: true });
-    await h.until(`!!document.querySelector('.timing-dialog:not([hidden])')`);
+    await openWindow('K', '.timing-dialog');
     const text = await h.evaluate(`document.querySelector('.timing-dialog').innerText`);
     for (const words of ['Read beats', 'Make beats', 'Move under drawing', 'Non-overlap', 'Slots', 'Cursor row', 'Signals']) assert.ok(text.includes(words), words);
     for (const old of ['From beats', 'Re-place', 'Never overlap', 'Repeat all']) assert.ok(!text.includes(old), old);

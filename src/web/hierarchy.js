@@ -34,7 +34,7 @@ import { persistence, openDocumentPath } from './document-session.js';
 import { commit, render, selectedComps, setSelection } from './main.js';
 import { reducedMotion } from './motion.js';
 import { openAtlas } from './atlas.js';
-import { darkTheme } from './dom.js';
+import { darkTheme, element } from './dom.js';
 import { buttonIcon } from './icons.js';
 import { compareNames } from '../core/compare-names.js';
 
@@ -83,9 +83,17 @@ function linkedDocument(name, state = editor.workspaceState || {}) {
 
 /** Designs a part can link to: each known one but the open document. */
 function linkableDesigns() {
+  return designsByName((doc) => doc.path !== editor.currentDocumentPath);
+}
+
+/** Each design of the workspace (and recent ones). */
+export const workspaceDesigns = () => designsByName((doc) => !doc.missing);
+
+/** The known designs that `keep` accepts, each name one time. */
+function designsByName(keep) {
   const seen = new Set();
   return knownDesigns()
-    .filter((doc) => doc.path !== editor.currentDocumentPath && !seen.has(doc.name) && seen.add(doc.name))
+    .filter((doc) => keep(doc) && !seen.has(doc.name) && seen.add(doc.name))
     .sort((a, b) => compareNames(a.name, b.name));
 }
 
@@ -132,38 +140,23 @@ async function loadBubble(refdes, name) {
 
 // ----- which bubbles are open ----------------------------------------------------------
 
-function rememberOpen() {
+/** Keep a value for the open document in this browser, or drop an empty one. */
+function remember(key, value) {
   const path = editor.currentDocumentPath;
   if (!path) return;
   try {
-    if (bubbles.size) localStorage.setItem(OPEN_KEY + path, JSON.stringify([...bubbles.keys()]));
-    else localStorage.removeItem(OPEN_KEY + path);
+    if (Object.keys(value).length) localStorage.setItem(key + path, JSON.stringify(value));
+    else localStorage.removeItem(key + path);
   } catch { /* not remembered, then */ }
 }
 
-function rememberSpots() {
-  const path = editor.currentDocumentPath;
-  if (!path) return;
-  try {
-    if (spots.size) localStorage.setItem(SPOTS_KEY + path, JSON.stringify(Object.fromEntries(spots)));
-    else localStorage.removeItem(SPOTS_KEY + path);
-  } catch { /* not remembered, then */ }
-}
+const rememberOpen = () => remember(OPEN_KEY, [...bubbles.keys()]);
+const rememberSpots = () => remember(SPOTS_KEY, Object.fromEntries(spots));
 
-function rememberedSpots(path) {
-  if (!path) return {};
+function remembered(key, path) {
   try {
-    const saved = JSON.parse(localStorage.getItem(SPOTS_KEY + path) || '{}');
-    return saved && typeof saved === 'object' ? saved : {};
+    return (path && JSON.parse(localStorage.getItem(key + path))) || {};
   } catch { return {}; }
-}
-
-function rememberedOpen(path) {
-  if (!path) return [];
-  try {
-    const saved = JSON.parse(localStorage.getItem(OPEN_KEY + path) || '[]');
-    return Array.isArray(saved) ? saved : [];
-  } catch { return []; }
 }
 
 /** Another document is open: its own remembered bubbles come back. */
@@ -173,10 +166,10 @@ function followDocument() {
   bubbles.clear();
   angles.clear();
   spots.clear();
-  for (const [refdes, spot] of Object.entries(rememberedSpots(bubblesDocument))) {
+  for (const [refdes, spot] of Object.entries(remembered(SPOTS_KEY, bubblesDocument))) {
     if (Number.isFinite(spot?.dx) && Number.isFinite(spot?.dy)) spots.set(refdes, { dx: spot.dx, dy: spot.dy });
   }
-  for (const refdes of rememberedOpen(bubblesDocument)) {
+  for (const refdes of Object.values(remembered(OPEN_KEY, bubblesDocument))) {
     const component = editor.circuit.components.get(refdes);
     if (component?.link) openBubble(component, { remember: false });
   }
@@ -563,8 +556,7 @@ function openUpMenu(heading, items) {
   if (!menu) return;
   // On a phone too: a menu there is above the dock, far from this button.
   menu.classList.toggle('at-button', !!button);
-  const group = document.createElement('div');
-  group.className = 'context-menu-group';
+  const group = element('div', { class: 'context-menu-group' });
   for (const { name, open } of items) appendContextItem(group, name, () => void open());
   menu.appendChild(group);
   menu.querySelector('button:not(:disabled)')?.focus();
@@ -699,19 +691,18 @@ function renderTrail() {
   nav.replaceChildren();
   if (nav.hidden) return;
   // One icon: the names are in its tooltip and in its menu.
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'icon-button hierarchy-button';
   const label = trail.length ? 'Go back to a design' : 'Designs that link to this one';
-  button.title = `${label}: ${(trail.length ? [...trail].reverse() : parents).map((each) => each.name).join(', ')} (Alt+↑)`;
-  button.setAttribute('aria-label', label);
-  button.setAttribute('aria-haspopup', 'menu');
-  button.append(buttonIcon('hierarchy'));
-  button.addEventListener('click', () => {
-    if (!trail.length) openParentsMenu();
-    else openUpMenu('Go back to', trail.map((entry, index) => ({ name: entry.name, open: () => leaveLinkedDesign(trail.length - index) })).reverse());
-  });
-  nav.append(button);
+  nav.append(element('button', {
+    type: 'button',
+    class: 'icon-button hierarchy-button',
+    title: `${label}: ${(trail.length ? [...trail].reverse() : parents).map((each) => each.name).join(', ')} (Alt+↑)`,
+    'aria-label': label,
+    'aria-haspopup': 'menu',
+    onclick: () => {
+      if (!trail.length) openParentsMenu();
+      else openUpMenu('Go back to', trail.map((entry, index) => ({ name: entry.name, open: () => leaveLinkedDesign(trail.length - index) })).reverse());
+    },
+  }, [buttonIcon('hierarchy')]));
 }
 
 // ----- the side panel and menus ------------------------------------------------------
@@ -720,14 +711,11 @@ function renderTrail() {
  *  or red when the design it names is not in the workspace. */
 export function linkDot(component) {
   if (!component?.link) return null;
-  const dot = document.createElement('span');
   const broken = !linkedDocument(component.link);
-  dot.className = `link-dot${broken ? ' broken' : ''}`;
-  dot.title = broken
+  const title = broken
     ? `Links to “${component.link}”, which is not in the workspace — right-click to link another`
     : `Links to ${component.link} · o shows it · Alt+↓ opens it`;
-  dot.setAttribute('aria-label', dot.title);
-  return dot;
+  return element('span', { class: `link-dot${broken ? ' broken' : ''}`, title, 'aria-label': title });
 }
 
 function setLinks(components, name) {
@@ -750,9 +738,7 @@ function appendLinkVerbs(group, component, parts) {
 export function appendLinkContextItems(group, component) {
   if (!component || component.type === 'solder') return;
   const scope = selectedComps().includes(component) ? selectedComps().filter((c) => c.type !== 'solder') : [component];
-  if (component.link) {
-    appendLinkVerbs(group, component, [component]);
-  }
+  if (component.link) appendLinkVerbs(group, component, [component]);
   appendDesignPicker(group, scope, component.link);
 }
 
@@ -779,13 +765,7 @@ function appendDesignPicker(group, scope, current) {
  *  first, Down steps into them). Returns the field. */
 export function appendDesignChoices(list, designs, { current = null, label = 'Find a design', empty = 'No designs in the workspace', pick }) {
   list.classList.add('context-submenu-scroll');
-  const search = document.createElement('input');
-  search.name = 'design-search';
-  search.autocomplete = 'off';
-  search.type = 'search';
-  search.className = 'context-submenu-search';
-  search.placeholder = 'Find a design…';
-  search.setAttribute('aria-label', label);
+  const search = element('input', { name: 'design-search', autocomplete: 'off', type: 'search', class: 'context-submenu-search', placeholder: 'Find a design…', 'aria-label': label });
   list.appendChild(search);
   const items = designs.map((doc) => {
     appendContextItem(list, doc.name, () => pick(doc), { active: doc.name === current });
@@ -793,9 +773,7 @@ export function appendDesignChoices(list, designs, { current = null, label = 'Fi
     item.dataset.key = searchKey(doc.name);
     return item;
   });
-  const none = document.createElement('div');
-  none.className = 'context-submenu-empty';
-  none.textContent = designs.length ? 'No design matches' : empty;
+  const none = element('div', { class: 'context-submenu-empty', text: designs.length ? 'No design matches' : empty });
   none.hidden = designs.length > 0;
   list.appendChild(none);
   const visible = () => items.filter((item) => !item.hidden);
@@ -836,14 +814,6 @@ export function openDesignBrokenLinks() {
   return brokenLinks([...designs, ...self, { id: open, name: open, parts, noteLinks }]).filter((broken) => broken.design === open);
 }
 
-/** Each design of the workspace (and recent ones), each name one time. */
-export function workspaceDesigns() {
-  const seen = new Set();
-  return knownDesigns()
-    .filter((doc) => !doc.missing && !seen.has(doc.name) && seen.add(doc.name))
-    .sort((a, b) => compareNames(a.name, b.name));
-}
-
 /** The menu of a bubble: open, hide, or relink its part. */
 export function openLinkBubbleMenu(refdes, x, y) {
   const component = editor.circuit.components.get(refdes);
@@ -853,8 +823,7 @@ export function openLinkBubbleMenu(refdes, x, y) {
   const parts = ids.map((id) => editor.circuit.components.get(id)).filter(Boolean);
   const menu = openMenuAt(x, y, `${component.link} · linked from ${ids.join(', ')}`);
   if (!menu) return;
-  const group = document.createElement('div');
-  group.className = 'context-menu-group';
+  const group = element('div', { class: 'context-menu-group' });
   appendLinkVerbs(group, component, parts);
   if (ids.some((id) => spots.has(id))) appendContextItem(group, 'Put back beside the drawing', () => resetLinkBubble(refdes));
   appendDesignPicker(group, parts, component.link);

@@ -446,22 +446,26 @@ export function createBrowserPersistenceAdapter({
     return [...new Set(paths)];
   }
 
+  const saveCanceled = () => Object.assign(new Error('save canceled'), { code: 'canceled' });
+
+  /** What the browser's own picker `method` gives: null when canceled, and
+   *  undefined when there is none or the page is not permitted to use it. */
+  async function pickWith(method, options) {
+    if (typeof windowImpl?.[method] !== 'function') return undefined;
+    try {
+      return await windowImpl[method](options);
+    } catch (error) {
+      if (error?.name === 'AbortError') return null;
+      if (error?.name !== 'NotSupportedError' && error?.name !== 'SecurityError') throw error;
+      return undefined;
+    }
+  }
+
   async function openFiles() {
     await ready;
-    let picked = [];
-    if (!pickOpenFile && typeof windowImpl?.showOpenFilePicker === 'function') {
-      try {
-        const handles = await windowImpl.showOpenFilePicker({
-          multiple: true,
-          types: DOCUMENT_TYPES,
-          ...pickerStart(),
-        });
-        picked = handles.map((handle) => ({ handle }));
-      } catch (error) {
-        if (error?.name === 'AbortError') return null;
-        if (error?.name !== 'NotSupportedError' && error?.name !== 'SecurityError') throw error;
-      }
-    }
+    const handles = pickOpenFile ? undefined : await pickWith('showOpenFilePicker', { multiple: true, types: DOCUMENT_TYPES, ...pickerStart() });
+    if (handles === null) return null;
+    let picked = (handles || []).map((handle) => ({ handle }));
     if (!picked.length) {
       const files = pickOpenFile ? await pickOpenFile() : await fileInput({ documentImpl, multiple: true });
       picked = [files].flat().filter(Boolean).map((file) => ({ file }));
@@ -480,19 +484,15 @@ export function createBrowserPersistenceAdapter({
       await useFolder(chosen.handle || null, chosen.handle ? null : chosen);
       return { path: folder.name };
     }
-    if (typeof windowImpl?.showDirectoryPicker === 'function') {
-      try {
-        const handle = await windowImpl.showDirectoryPicker({
-          id: 'mosfeteer-workspace',
-          mode: 'readwrite',
-          ...(folder?.handle ? { startIn: folder.handle } : pickerStart()),
-        });
-        await useFolder(handle);
-        return { path: folder.name };
-      } catch (error) {
-        if (error?.name === 'AbortError') return null;
-        if (error?.name !== 'NotSupportedError' && error?.name !== 'SecurityError') throw error;
-      }
+    const handle = await pickWith('showDirectoryPicker', {
+      id: 'mosfeteer-workspace',
+      mode: 'readwrite',
+      ...(folder?.handle ? { startIn: folder.handle } : pickerStart()),
+    });
+    if (handle === null) return null;
+    if (handle) {
+      await useFolder(handle);
+      return { path: folder.name };
     }
     // A folder input yields each file below the folder; like Node mode,
     // the workspace is the folder's own documents only.
@@ -571,19 +571,8 @@ export function createBrowserPersistenceAdapter({
       if (!selected) return null;
       return { ...selected, name: documentNameFromFile({ name: selected.name || name }) };
     }
-    if (typeof windowImpl?.showSaveFilePicker !== 'function') return { handle: null, name };
-    try {
-      const handle = await windowImpl.showSaveFilePicker({
-        suggestedName: `${name}.json`,
-        types: DOCUMENT_TYPES,
-        ...pickerStart(),
-      });
-      return { handle, name: documentNameFromFile(handle) };
-    } catch (error) {
-      if (error?.name === 'AbortError') return null;
-      if (error?.name !== 'NotSupportedError' && error?.name !== 'SecurityError') throw error;
-      return { handle: null, name };
-    }
+    const handle = await pickWith('showSaveFilePicker', { suggestedName: `${name}.json`, types: DOCUMENT_TYPES, ...pickerStart() });
+    return handle === null ? null : { handle: handle || null, name: handle ? documentNameFromFile(handle) : name };
   }
 
   /** Turn a save-picker choice into a listed record, reusing a known path for the same file. */
@@ -666,7 +655,6 @@ export function createBrowserPersistenceAdapter({
       delete next.history;
       return history ? { ...next, history } : next;
     };
-    const contentFor = (saved) => `${JSON.stringify(saved, null, 2)}\n`;
     let record = target.path ? recordFor(target.path) : null;
     if (existing) {
       if (!record?.handle) throw Object.assign(new Error('the document has no file'), { status: 404 });
@@ -702,31 +690,30 @@ export function createBrowserPersistenceAdapter({
       // No file to write yet: ask for one. This also gives a document read
       // from an older browser cache a real file of its own.
       const selected = await saveFile(name);
-      if (!selected) throw Object.assign(new Error('save canceled'), { code: 'canceled' });
-      if (selected.handle) {
-        const previous = record;
-        record = recordFor(await addFile({ handle: selected.handle }));
-        if (previous?.legacy) {
-          opened.delete(previous.path);
-          writeLegacy();
-        }
-      } else if (!record) {
-        record = await recordForChoice(selected, name);
+      if (!selected) throw saveCanceled();
+      const previous = record;
+      if (selected.handle || !record) record = await recordForChoice(selected, name);
+      if (selected.handle && previous?.legacy) {
+        opened.delete(previous.path);
+        writeLegacy();
       }
     }
-    if (record.handle) {
-      await requireAccess(record, 'readwrite', true);
-      const saved = stamped(record.name, await previousState(record));
-      await writeRecord(record, contentFor(saved), { force: force || !target.path || target.path !== record.path, baseRevision });
-      record.names = saved.names;
-      return { name: record.name, path: record.path, dir: dirOf(record), state: saved, revision: record.revision, ...(saved.history ? { history: saved.history } : {}) };
-    }
-    // Without file handles the browser can only download the document.
+    if (record.handle) await requireAccess(record, 'readwrite', true);
     const saved = stamped(record.name, await previousState(record));
-    (download || downloadFile)(contentFor(saved), `${record.name}.json`, 'application/json');
-    record.state = saved;
-    if (record.legacy) writeLegacy();
-    return { name: record.name, path: record.path, dir: dirOf(record), state: record.state, downloaded: true, ...(saved.history ? { history: saved.history } : {}) };
+    const contents = `${JSON.stringify(saved, null, 2)}\n`;
+    if (record.handle) {
+      await writeRecord(record, contents, { force: force || !target.path || target.path !== record.path, baseRevision });
+      record.names = saved.names;
+    } else {
+      // Without file handles the browser can only download the document.
+      (download || downloadFile)(contents, `${record.name}.json`, 'application/json');
+      record.state = saved;
+      if (record.legacy) writeLegacy();
+    }
+    return {
+      name: record.name, path: record.path, dir: dirOf(record), state: saved,
+      ...(record.handle ? { revision: record.revision } : { downloaded: true }), ...(saved.history ? { history: saved.history } : {}),
+    };
   }
 
   async function load(path, { open = false } = {}) {
@@ -792,7 +779,6 @@ export function createBrowserPersistenceAdapter({
     liveSync: false,
     // A PDF here comes from the browser's print dialog (print-pdf.js), never
     // a written file: export-ui.js prints it instead of sending it.
-    supportedExportFormats: new Set(['svg', 'png', 'html', 'pdf']),
     printsPdf: true,
     get canChooseExportFolder() { return canChooseExportFolder(); },
     /** When the submit still carries user activation: ask for access to a
@@ -805,18 +791,13 @@ export function createBrowserPersistenceAdapter({
         if (!await permitted(exportFolder, 'readwrite', true)) throw needsAccess('', dir, 'readwrite');
         return null;
       }
-      if (!formats.includes('png') || download || typeof windowImpl?.showSaveFilePicker !== 'function') return null;
-      try {
-        const handle = await windowImpl.showSaveFilePicker({
-          suggestedName: `${validDocumentName(name) || 'circuit'}.png`,
-          types: [{ description: 'PNG image', accept: { 'image/png': ['.png'] } }],
-        });
-        return { pngHandle: handle };
-      } catch (error) {
-        if (error?.name === 'AbortError') throw Object.assign(new Error('save canceled'), { code: 'canceled' });
-        if (error?.name !== 'NotSupportedError' && error?.name !== 'SecurityError') throw error;
-        return null;
-      }
+      if (!formats.includes('png') || download) return null;
+      const pngHandle = await pickWith('showSaveFilePicker', {
+        suggestedName: `${validDocumentName(name) || 'circuit'}.png`,
+        types: [{ description: 'PNG image', accept: { 'image/png': ['.png'] } }],
+      });
+      if (pngHandle === null) throw saveCanceled();
+      return pngHandle ? { pngHandle } : null;
     },
     workspace,
     setWorkspace: workspace,
@@ -971,17 +952,17 @@ const jsonBody = (method, value) => ({
 export function createPersistenceAdapter({ fetchImpl = globalThis.fetch, retry } = {}) {
   if (browserOnlyRequested()) return createBrowserPersistenceAdapter();
   if (typeof fetchImpl !== 'function') throw new Error('persistence requires fetch');
-  const httpJson = (impl, url, options) => httpJsonOnce(impl, url, options, retry);
+  const httpJson = (url, options) => httpJsonOnce(fetchImpl, url, options, retry);
   const query = (params) => new URLSearchParams(params).toString();
   return {
     liveSync: true,
-    workspace: () => httpJson(fetchImpl, '/api/workspace'),
-    setWorkspace: (path) => httpJson(fetchImpl, '/api/workspace', jsonBody('PUT', { path })),
-    browse: (dir, { nearest = false } = {}) => httpJson(fetchImpl, `/api/browse${dir || nearest ? `?${query({ ...(dir ? { dir } : {}), ...(nearest ? { nearest: '1' } : {}) })}` : ''}`),
-    createFolder: (dir, name) => httpJson(fetchImpl, '/api/folders', jsonBody('POST', { dir, name })),
-    reveal: (path) => httpJson(fetchImpl, '/api/reveal', jsonBody('POST', { path })),
+    workspace: () => httpJson('/api/workspace'),
+    setWorkspace: (path) => httpJson('/api/workspace', jsonBody('PUT', { path })),
+    browse: (dir, { nearest = false } = {}) => httpJson(`/api/browse${dir || nearest ? `?${query({ ...(dir ? { dir } : {}), ...(nearest ? { nearest: '1' } : {}) })}` : ''}`),
+    createFolder: (dir, name) => httpJson('/api/folders', jsonBody('POST', { dir, name })),
+    reveal: (path) => httpJson('/api/reveal', jsonBody('POST', { path })),
     /** `open` records the file in the recent-documents list. */
-    load: (path, { ifNoneMatch, open = false } = {}) => httpJson(fetchImpl, `/api/document?${query({ path, ...(open ? { open: '1' } : {}) })}`, {
+    load: (path, { ifNoneMatch, open = false } = {}) => httpJson(`/api/document?${query({ path, ...(open ? { open: '1' } : {}) })}`, {
       ...(ifNoneMatch ? { headers: { 'If-None-Match': ifNoneMatch } } : {}),
     }),
     /** Target is `{ path }` or `{ dir?, name }` (dir defaults to the workspace). */
@@ -990,14 +971,14 @@ export function createPersistenceAdapter({ fetchImpl = globalThis.fetch, retry }
      *  `baseRevision`: the file's revision this window last saw -- a file
      *  changed after that is refused (code `changed`) unless `force`;
      *  `existing`: refused (status 404) when the file is gone. */
-    save: (target, state, { overwrite = false, existing = false, savePoint = false, historyBase = null, baseRevision = null, force = false } = {}) => httpJson(fetchImpl, '/api/document', jsonBody('PUT', {
+    save: (target, state, { overwrite = false, existing = false, savePoint = false, historyBase = null, baseRevision = null, force = false } = {}) => httpJson('/api/document', jsonBody('PUT', {
       ...target, state, overwrite, ...(savePoint ? { savePoint: true } : {}), ...(typeof historyBase === 'string' ? { historyBase } : {}),
       ...(typeof baseRevision === 'string' ? { baseRevision } : {}), ...(force ? { force: true } : {}), ...(existing ? { existing: true } : {}),
     })),
-    delete: (path) => httpJson(fetchImpl, `/api/document?${query({ path })}`, { method: 'DELETE' }),
-    active: () => httpJson(fetchImpl, '/api/active'),
+    delete: (path) => httpJson(`/api/document?${query({ path })}`, { method: 'DELETE' }),
+    active: () => httpJson('/api/active'),
     heartbeat: (id) => fetchImpl('/api/session', { ...jsonBody('POST', { id }), keepalive: true }).catch(() => {}),
     /** Write `<dir>/<name>.<format>` for each format; `svg` and PNG data URL `png` are rendered by the editor. */
-    exportFiles: (request) => httpJson(fetchImpl, '/api/export', jsonBody('POST', request)),
+    exportFiles: (request) => httpJson('/api/export', jsonBody('POST', request)),
   };
 }

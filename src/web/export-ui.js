@@ -35,17 +35,20 @@ import { editor } from './editor-state.js';
 import { copySelectionSource } from './copy-paste.js';
 import { linkBubbleExtras, workspaceDesigns } from './hierarchy.js';
 import { render, syncRenderedLabelMetrics } from './main.js';
+import { element } from './dom.js';
 import { MATH_FONT_NAME } from '../core/style.js';
 import { measureDrawnLabels } from './label-measure.js';
 
-const exportGridInput = exportForm?.querySelector('input[name="grid"]');
+const exportGridInput = exportForm.querySelector('input[name="grid"]');
 // The sketch (sketch-ui.js) goes in only when asked for, and is offered
 // only when the design has one.
-const exportSketchInput = exportForm?.querySelector('input[name="sketch"]');
-
-const exportDarkInput = exportForm?.querySelector('input[name="dark"]');
-
-const exportSelectionInput = exportForm?.querySelector('input[name="selection"]');
+const exportSketchInput = exportForm.querySelector('input[name="sketch"]');
+const exportDarkInput = exportForm.querySelector('input[name="dark"]');
+const exportSelectionInput = exportForm.querySelector('input[name="selection"]');
+const exportDpiSelect = exportForm.querySelector('select[name="pngDpi"]');
+const exportFormatInputs = [...exportForm.querySelectorAll('input[name="format"]')];
+const exportNameInput = document.getElementById('export-name');
+const exportBeatSelect = document.getElementById('export-beat');
 
 // The selection as it stood when the export dialog opened.
 let exportSelection = null;
@@ -81,25 +84,18 @@ function savedExportSettings() {
   try { return JSON.parse(localStorage.getItem(EXPORT_SETTINGS_KEY) || 'null') || {}; } catch { return {}; }
 }
 
-/** Remember `changes` over the saved settings; `folder` ({ key, dir,
- *  remembered }) keeps an export folder by its document's key, or forgets it
- *  when it is the default one (`remembered` false). */
-function rememberExportSettings(changes, folder = null) {
+/** Where exports go when no other folder was chosen. */
+const defaultFolder = () => defaultExportDirectory(editor.workspaceState, { browserOnly: persistence.browserOnly });
+
+/** Remember `changes` over the saved settings, and for `key` (a document's
+ *  path, or the Atlas's key) the folder of the dialog: forgotten when it is
+ *  one of the `usual` folders. */
+function rememberExportSettings(changes, key = null, usual = []) {
   const saved = savedExportSettings();
-  const folders = { ...(saved.folders || {}) };
-  if (folder?.remembered) folders[folder.key] = folder.dir;
-  else if (folder) delete folders[folder.key];
-  try { localStorage.setItem(EXPORT_SETTINGS_KEY, JSON.stringify({ ...saved, ...changes, ...(folder ? { folders } : {}) })); } catch { /* storage unavailable */ }
-}
-
-/** Whether `format` exports here (browser-only has no server PDF). */
-const formatSupported = (format) => persistence.supportedExportFormats?.has(format) ?? true;
-
-/** Whether each one of `formats` exports here; if not, the log says which. */
-function formatsSupported(formats) {
-  const unsupported = formats.filter((format) => !formatSupported(format));
-  if (unsupported.length) logLine(`Cannot export: ${unsupported.join(', ')} export is unavailable in this mode.`, 'error');
-  return !unsupported.length;
+  const folders = { ...saved.folders };
+  if (usual.includes(exportFolder)) delete folders[key];
+  else if (key !== null) folders[key] = exportFolder;
+  try { localStorage.setItem(EXPORT_SETTINGS_KEY, JSON.stringify({ ...saved, ...changes, folders })); } catch { /* storage unavailable */ }
 }
 
 /** Written files by name, for the log. */
@@ -144,34 +140,86 @@ export async function copyAsImage() {
   }
 }
 
+/** `svg` as an exported file has it: in the dark theme when asked, with its math font. */
+const finishedSvg = (svg, dark) => withEmbeddedMathFont(dark ? applyExportDarkTheme(svg) : svg);
+
+/**
+ * One export from the dialog, written by `make({ fileFormats, printing, write })`:
+ * `write(request)` writes files, asking one time before it replaces any (with
+ * the text `others`), and is false when the user keeps them; `make` then
+ * returns nothing. Else it returns what to say (`done(files, folder)`), what
+ * to do last (`after`), and the pages or the report to print: browser-only,
+ * the PDF is not one of the `fileFormats` but printed after them
+ * (print-pdf.js). `files` names more than one file for each format; `say`
+ * tells how it goes.
+ */
+async function runExport({ dir, name, formats, files = null, others = '', say = logLine }, make) {
+  const printing = !!persistence.printsPdf && formats.includes('pdf');
+  const fileFormats = printing ? formats.filter((format) => format !== 'pdf') : formats;
+  const paths = [];
+  const notes = new Set();
+  let folder = dir;
+  let overwrite = false;
+  try {
+    say(`Exporting ${(files || formats.map((format) => `${name}.${format}`)).join(', ')}…`);
+    // Reserve a native PNG save target when the submit event still carries
+    // user activation. Rasterization below is asynchronous and can otherwise
+    // make a later download click get blocked by the browser. A set of beat
+    // files is downloaded instead of asking for each one.
+    const prepared = await persistence.prepareExport?.({ name, formats: files ? [] : fileFormats, dir });
+    const write = async (request) => {
+      const send = () => persistence.exportFiles({ dir, name, ...request, ...(overwrite ? { overwrite: true } : {}) }, { prepared });
+      let result;
+      try {
+        result = await send();
+      } catch (err) {
+        if (err.code === 'canceled') return false;
+        if (err.code !== 'exists') throw err;
+        const existing = fileNames(err.existing || []);
+        const one = err.existing?.length === 1;
+        overwrite = await confirmChoice({
+          title: one ? 'Replace existing file?' : 'Replace existing files?',
+          message: `${existing} already ${one ? 'exists' : 'exist'} in ${displayPath(dir)}.${others || ` Replacing overwrites ${one ? 'it' : 'them'}.`}`,
+          confirmLabel: 'Replace',
+          danger: true,
+        });
+        if (!overwrite) return false;
+        result = await send();
+      }
+      paths.push(...result.paths);
+      folder = result.dir;
+      for (const note of result.notes || []) notes.add(note);
+      return true;
+    };
+    const made = await make({ fileFormats, printing, write });
+    if (!made) {
+      say(paths.length ? `Export stopped after ${paths.length} file${paths.length === 1 ? '' : 's'}.` : 'Export canceled.');
+      return;
+    }
+    if (paths.length) say(made.done(fileNames(paths), displayPath(folder)));
+    for (const note of notes) logLine(note);
+    made.after?.();
+    if (printing) await printPdf(made, name);
+  } catch (err) {
+    say(`Cannot export: ${err.message}`, 'error');
+  }
+}
+
 /**
  * `beat` is null for the whole drawing, a beat index for that beat, or 'all'
  * for each beat: numbered SVG and PNG files (`name-1`, `name-2`, ...) and
  * one PDF (`name.pdf`) with a page per beat. Beats share the whole drawing's
  * frame, so the files and pages line up when stepped through.
  */
-async function runExport({ dir, name, formats, grid = false, dark = false, sketch = false, pngDpi = normalizePngDpi(null), selection = null, beat = null }) {
-  if (!formatsSupported(formats)) return;
+function exportDrawing({ dir, name, formats, grid, dark, sketch, pngDpi, selection, beat }) {
   const allBeats = beat === 'all';
-  // Browser-only, the PDF is printed (print-pdf.js), each beat on a page of
-  // its own, after the files are written.
-  const printing = !!persistence.printsPdf && formats.includes('pdf');
-  const fileFormats = printing ? formats.filter((format) => format !== 'pdf') : formats;
-  const printed = [];
-  const onePdf = allBeats && fileFormats.includes('pdf');
-  const jobs = allBeats
-    ? editor.circuit.beats.map((_, index) => ({ name: `${name}-${index + 1}`, beat: index, formats: fileFormats.filter((format) => format !== 'pdf') }))
-    : [{ name, beat, formats: fileFormats }];
-  try {
-    const files = [...jobs.flatMap((job) => job.formats.map((format) => `${job.name}.${format}`)), ...(onePdf || printing ? [`${name}.pdf`] : [])];
-    logLine(`Exporting ${files.join(', ')}…`);
-    // Reserve a native PNG save target when the submit event still carries
-    // user activation. Rasterization below is asynchronous and can otherwise
-    // make a later download click get blocked by the browser. A set of beat
-    // files is downloaded instead of asking for each one.
-    const prepared = persistence.prepareExport
-      ? await persistence.prepareExport({ name, formats: jobs.length === 1 ? fileFormats : [], dir })
-      : null;
+  const beats = allBeats ? editor.circuit.beats.map((_, index) => index) : [beat];
+  const single = formats.filter((format) => format !== 'pdf');
+  return runExport({
+    dir, name, formats,
+    files: allBeats ? [...beats.flatMap((index) => single.map((format) => `${name}-${index + 1}.${format}`)), ...(formats.includes('pdf') ? [`${name}.pdf`] : [])] : null,
+    others: allBeats ? ' Replacing overwrites them, and any other beat files with this name.' : '',
+  }, async ({ fileFormats, write }) => {
     // A MathML label can acquire its final browser-sized box after the last
     // canvas paint. Sync it before taking bounds for the exported viewBox.
     settleLabelMetrics();
@@ -183,30 +231,12 @@ async function runExport({ dir, name, formats, grid = false, dark = false, sketc
         ? `Padded to the page guide: ${pageGuideCaption(editor.pageGuide)}.`
         : `The drawing is wider than the page guide; at full width its text is ${frame.textPt.toFixed(1)} pt.`);
     }
-    let overwrite = false;
-    const paths = [];
-    const notes = new Set();
-    let folder = dir;
-    const others = allBeats ? ' Replacing overwrites them, and any other beat files with this name.' : '';
-    // Write one request's files; false when the user keeps existing ones.
-    const write = async (request) => {
-      const result = await writeExportFiles(request, { prepared, overwrite, others });
-      if (!result) {
-        logLine(paths.length ? `Export stopped after ${paths.length} file${paths.length === 1 ? '' : 's'}.` : 'Export canceled.');
-        return false;
-      }
-      overwrite = result.overwrite;
-      paths.push(...result.paths);
-      folder = result.dir;
-      for (const note of result.notes || []) notes.add(note);
-      return true;
-    };
     // Open linked-design bubbles export with the drawing, as vector drawing.
     const extras = linkBubbleExtras(drawing);
-    const pages = [];
-    for (const job of jobs) {
-      const view = job.beat === null ? null : resolveBeat(editor.circuit, job.beat);
-      const renderedSvg = renderDocument(drawing, {
+    const svgs = [];
+    for (const index of beats) {
+      const view = index === null ? null : resolveBeat(editor.circuit, index);
+      const svg = await finishedSvg(renderDocument(drawing, {
         ...DRAWING_EXPORT_OPTIONS,
         grid,
         // Only the whole drawing carries the sketch; a selection is its parts.
@@ -214,28 +244,22 @@ async function runExport({ dir, name, formats, grid = false, dark = false, sketc
         pageGuide: editor.pageGuide,
         ...(extras ? { extras } : {}),
         ...(view ? { beat: { view, timing: timingBeatBands(editor.circuit, view.index) } } : {}),
-      });
-      const svg = await withEmbeddedMathFont(dark ? applyExportDarkTheme(renderedSvg) : renderedSvg);
-      if (onePdf) pages.push(svg);
-      if (printing) printed.push(svg);
-      if (!job.formats.length) continue;
-      const request = { dir, name: job.name, formats: job.formats, svg };
-      if (job.formats.includes('png')) request.png = await svgToPngDataUrl(svg, exportPngScale(pngDpi), { dpi: pngDpi });
-      if (job.formats.includes('pdf')) request.pdfPng = await pdfFallbackPng(svg);
-      if (!await write(request)) return;
+      }), dark);
+      svgs.push(svg);
+      const request = { name: allBeats ? `${name}-${index + 1}` : name, formats: allBeats ? single : fileFormats, svg };
+      if (!request.formats.length) continue;
+      if (request.formats.includes('png')) request.png = await svgToPngDataUrl(svg, exportPngScale(pngDpi), { dpi: pngDpi });
+      if (request.formats.includes('pdf')) request.pdfPng = await pdfFallbackPng(svg);
+      if (!await write(request)) return null;
     }
     // Each beat: one PDF, a page per beat, for presenting or handing out.
-    if (onePdf) {
+    if (allBeats && fileFormats.includes('pdf')) {
       const pdfPngPages = [];
-      for (const page of pages) pdfPngPages.push(await pdfFallbackPng(page));
-      if (!await write({ dir, name, formats: ['pdf'], svg: pages[0], pdfPages: pages, pdfPngPages })) return;
+      for (const page of svgs) pdfPngPages.push(await pdfFallbackPng(page));
+      if (!await write({ formats: ['pdf'], svg: svgs[0], pdfPages: svgs, pdfPngPages })) return null;
     }
-    if (paths.length) logLine(`Exported ${fileNames(paths)} to ${displayPath(folder)}.`);
-    for (const note of notes) logLine(note);
-    if (printing) await printPdf({ svgs: printed }, name);
-  } catch (err) {
-    logLine(`Cannot export: ${err.message}`, 'error');
-  }
+    return { svgs, done: (names, folder) => `Exported ${names} to ${folder}.` };
+  });
 }
 
 /** Browser-only: the PDF of `svgs`, a page each, or of the `report` (HTML),
@@ -332,130 +356,70 @@ async function currentReport(fontCss = '') {
 }
 
 /** The report: one HTML document, and the PDF the server prints from it. */
-async function runReportExport({ dir, name, formats }) {
-  if (!formatsSupported(formats)) return;
-  try {
-    logLine(`Exporting ${formats.map((format) => `${name}.${format}`).join(', ')}…`);
-    const prepared = persistence.prepareExport ? await persistence.prepareExport({ name, formats: [], dir }) : null;
+function exportReport({ dir, name, formats }) {
+  return runExport({ dir, name, formats }, async ({ fileFormats, write }) => {
     settleLabelMetrics();
     const report = await currentReport(`${await embeddedMathFontFace()}${await embeddedReportFontFaces()}`);
-    // Browser-only, the PDF is printed from the report's own pages.
-    const printing = !!persistence.printsPdf && formats.includes('pdf');
-    const fileFormats = printing ? formats.filter((format) => format !== 'pdf') : formats;
-    const count = report.figures.filter((figure) => figure.kind).length;
-    if (fileFormats.length) {
-      const result = await writeExportFiles({ dir, name, formats: fileFormats, report: report.html }, { prepared });
-      if (!result) {
-        logLine('Export canceled.');
-        return;
-      }
-      logLine(`Exported the report (${count} figure${count === 1 ? '' : 's'}) to ${fileNames(result.paths)} in ${displayPath(result.dir)}.`);
-      for (const note of result.notes || []) logLine(note);
-    }
-    for (const warning of report.warnings) logLine(warning, 'error');
-    if (printing) await printPdf({ report: report.html }, name);
-  } catch (err) {
-    logLine(`Cannot export: ${err.message}`, 'error');
-  }
+    if (fileFormats.length && !await write({ formats: fileFormats, report: report.html })) return null;
+    return {
+      report: report.html,
+      done: (names, folder) => `Exported the report (${figureCount(report)}) to ${names} in ${folder}.`,
+      after: () => { for (const warning of report.warnings) logLine(warning, 'error'); },
+    };
+  });
 }
 
-/** Write one export's files, asking before replacing any. Resolves to the
- *  server's result plus whether replacing was agreed to, or null when the
- *  user keeps the existing files. */
-async function writeExportFiles(request, { prepared = null, overwrite = false, others = '' } = {}) {
-  try {
-    return { ...await persistence.exportFiles({ ...request, ...(overwrite ? { overwrite: true } : {}) }, { prepared }), overwrite };
-  } catch (err) {
-    if (err.code === 'canceled') return null;
-    if (err.code !== 'exists') throw err;
-    const files = (err.existing || []).map((path) => path.split(/[\\/]/).pop());
-    const replace = await confirmChoice({
-      title: files.length === 1 ? 'Replace existing file?' : 'Replace existing files?',
-      message: `${files.join(', ')} already ${files.length === 1 ? 'exists' : 'exist'} in ${displayPath(request.dir)}.${others || ` Replacing overwrites ${files.length === 1 ? 'it' : 'them'}.`}`,
-      confirmLabel: 'Replace',
-      danger: true,
-    });
-    if (!replace) return null;
-    return { ...await persistence.exportFiles({ ...request, overwrite: true }, { prepared }), overwrite: true };
-  }
+/** The figures of `report`, counted. */
+function figureCount(report) {
+  const count = report.figures.filter((figure) => figure.kind).length;
+  return `${count} figure${count === 1 ? '' : 's'}`;
 }
 
-/** The Atlas sheet: each design on the desk on one vector page. */
-async function runAtlasExport({ dir, name, formats, grid = false, dark = false, target }) {
-  if (!formatsSupported(formats)) return;
-  const report = (text, kind) => {
+/** The Atlas sheet `target`: each design on the desk on one vector page. */
+function exportSheet({ dir, name, formats, grid, dark, target }) {
+  const say = (text, kind) => {
     logLine(text, kind);
-    target.onStatus?.(text);
+    target.onStatus(text);
   };
-  try {
-    report(`Exporting ${formats.map((format) => `${name}.${format}`).join(', ')}…`);
-    const prepared = persistence.prepareExport ? await persistence.prepareExport({ name, formats, dir }) : null;
+  return runExport({ dir, name, formats, say }, async ({ fileFormats, printing, write }) => {
     const { svg: sheet, scale, count } = target.build({ grid });
-    const svg = await withEmbeddedMathFont(dark ? applyExportDarkTheme(sheet) : sheet);
-    // Browser-only, the PDF is printed (print-pdf.js) after the files.
-    if (persistence.printsPdf && formats.includes('pdf')) {
-      const rest = formats.filter((format) => format !== 'pdf');
-      if (rest.length) {
-        const result = await writeExportFiles({ dir, name, formats: rest, svg }, { prepared });
-        if (!result) {
-          report('Export canceled.');
-          return;
-        }
-        report(`Exported ${count} design${count === 1 ? '' : 's'} to ${fileNames(result.paths)} in ${displayPath(result.dir)}.`);
-      }
-      await printPdf({ svgs: [svg] }, name);
-      return;
-    }
-    const request = { dir, name, formats, svg };
-    if (formats.includes('pdf')) request.pdfPng = await pdfFallbackPng(svg, PDF_FALLBACK_MAX_PX);
-    const result = await writeExportFiles(request, { prepared });
-    if (!result) {
-      report('Export canceled.');
-      return;
-    }
-    report(`Exported ${count} design${count === 1 ? '' : 's'} to ${fileNames(result.paths)} in ${displayPath(result.dir)}.`);
-    if (scale < 1) report(`The sheet is larger than a PDF page can be, so its page is ${Math.round(scale * 100)}% of real size.`);
-    for (const note of result.notes || []) logLine(note);
-  } catch (err) {
-    report(`Cannot export: ${err.message}`, 'error');
-  }
+    const svg = await finishedSvg(sheet, dark);
+    const request = { formats: fileFormats, svg };
+    if (fileFormats.includes('pdf')) request.pdfPng = await pdfFallbackPng(svg, PDF_FALLBACK_MAX_PX);
+    if (fileFormats.length && !await write(request)) return null;
+    return {
+      svgs: [svg],
+      done: (names, folder) => `Exported ${count} design${count === 1 ? '' : 's'} to ${names} in ${folder}.`,
+      after: () => { if (scale < 1 && !printing) say(`The sheet is larger than a PDF page can be, so its page is ${Math.round(scale * 100)}% of real size.`); },
+    };
+  });
 }
 
 /** The export dialog offers beats only when the document has them, starting
  * from the beat on screen. A beat is exported whole, never as a selection. */
 function syncExportBeatChoice() {
-  const row = document.getElementById('export-beat-row');
-  const select = document.getElementById('export-beat');
-  if (!row || !select) return;
-  row.hidden = !editor.circuit.beats.length;
-  select.replaceChildren();
-  const option = (value, text) => {
-    const el = document.createElement('option');
-    el.value = value;
-    el.textContent = text;
-    select.appendChild(el);
-  };
-  option('', 'Whole drawing');
-  editor.circuit.beats.forEach((_, index) => option(String(index), beatLabel(index)));
-  if (editor.circuit.beats.length) option('all', `All beats (a ${editor.circuit.beats.length}-page PDF; numbered SVG and PNG files)`);
-  const active = activeBeatIndex();
-  select.value = active === null ? '' : String(active);
+  const { beats } = editor.circuit;
+  document.getElementById('export-beat-row').hidden = !beats.length;
+  const option = (value, text) => element('option', { value, text });
+  exportBeatSelect.replaceChildren(
+    option('', 'Whole drawing'),
+    ...beats.map((_, index) => option(String(index), beatLabel(index))),
+    ...(beats.length ? [option('all', `All beats (a ${beats.length}-page PDF; numbered SVG and PNG files)`)] : []),
+  );
+  exportBeatSelect.value = String(activeBeatIndex() ?? '');
   syncExportSelectionForBeat();
 }
 
 function syncExportSelectionForBeat() {
-  const beatChosen = !!document.getElementById('export-beat')?.value;
-  if (!exportSelectionInput) return;
-  const disabled = !exportSelection || beatChosen;
-  if (beatChosen) exportSelectionInput.checked = false;
+  const disabled = !exportSelection || !!exportBeatSelect.value;
+  if (disabled) exportSelectionInput.checked = false;
   exportSelectionInput.disabled = disabled;
-  exportSelectionInput.closest('label')?.classList.toggle('disabled', disabled);
+  exportSelectionInput.closest('label').classList.toggle('disabled', disabled);
 }
 
 function chosenExportBeat() {
-  const value = document.getElementById('export-beat')?.value || '';
-  if (!value || !editor.circuit.beats.length) return null;
-  return value === 'all' ? 'all' : Number(value);
+  const { value } = exportBeatSelect;
+  return value === '' ? null : value === 'all' ? 'all' : Number(value);
 }
 
 const EXPORT_SETTINGS_KEY = 'mosfeteer:export';
@@ -463,20 +427,18 @@ const EXPORT_SETTINGS_KEY = 'mosfeteer:export';
 /** The formats ticked that the dialog's content can be written as. */
 function chosenFormats() {
   const allowed = exportTarget ? ['svg', 'pdf'] : exportContent === 'report' ? ['pdf', 'html'] : ['svg', 'pdf', 'png'];
-  return [...exportForm.querySelectorAll('input[name="format"]:checked')].map((input) => input.value).filter((format) => allowed.includes(format));
+  return exportFormatInputs.filter((input) => input.checked && allowed.includes(input.value)).map((input) => input.value);
 }
 
 /** Show the drawing's choices or the report's. */
 function setExportContent(content) {
-  exportContent = content === 'report' ? 'report' : 'drawing';
-  if (exportDialog) exportDialog.dataset.content = exportTarget ? 'drawing' : exportContent;
-  for (const button of document.querySelectorAll('[data-export-content]')) button.setAttribute('aria-pressed', String(button.dataset.exportContent === exportContent));
-  if (exportContent === 'report' && !exportTarget) {
-    const saved = savedExportSettings();
-    const wanted = Array.isArray(saved.reportFormats) ? saved.reportFormats : [formatSupported('pdf') ? 'pdf' : 'html'];
-    for (const format of ['pdf', 'html']) {
-      const input = exportForm.querySelector(`input[name="format"][value="${format}"]`);
-      if (input) input.checked = formatSupported(format) && wanted.includes(format);
+  exportContent = content;
+  exportDialog.dataset.content = content;
+  for (const button of document.querySelectorAll('[data-export-content]')) button.setAttribute('aria-pressed', String(button.dataset.exportContent === content));
+  if (content === 'report') {
+    const { reportFormats: wanted } = savedExportSettings();
+    for (const input of exportFormatInputs) {
+      if (['pdf', 'html'].includes(input.value)) input.checked = (Array.isArray(wanted) ? wanted : ['pdf']).includes(input.value);
     }
     renderReportSummary();
   }
@@ -486,35 +448,49 @@ function setExportContent(content) {
 /** What the report holds: its figures and the guide that sizes them, and
  *  anything to look at first. */
 async function renderReportSummary() {
-  const summary = document.getElementById('export-report-summary');
-  if (!summary) return;
   settleLabelMetrics();
   const report = await currentReport();
-  const count = report.figures.filter((figure) => figure.kind).length;
   const guide = pageGuideTitle(editor.pageGuide || normalizePageGuide('a4'));
   const sections = new Set(report.figures.map((figure) => figure.design).filter(Boolean)).size;
   const what = !editor.circuit.notes ? 'The drawing alone: the design has no notes yet'
-    : `The notes with ${count} figure${count === 1 ? '' : 's'}${sections ? ` and ${sections === 1 ? 'a section from another design' : `${sections} sections from other designs`}` : ''}`;
-  summary.replaceChildren(`${what}. The size is for ${guide}.`, ...report.warnings.map((warning) => Object.assign(document.createElement('span'), { className: 'export-report-warning', textContent: warning })));
+    : `The notes with ${figureCount(report)}${sections ? ` and ${sections === 1 ? 'a section from another design' : `${sections} sections from other designs`}` : ''}`;
+  document.getElementById('export-report-summary').replaceChildren(`${what}. The size is for ${guide}.`, ...report.warnings.map((warning) => element('span', { class: 'export-report-warning', text: warning })));
 }
 
 let exportFolder = '';
 
 function renderExportLocation() {
   const folderEl = document.getElementById('export-folder');
-  if (folderEl) {
-    folderEl.textContent = displayPath(exportFolder) || 'Choose a folder';
-    folderEl.title = exportFolder;
-  }
-  const formats = chosenFormats().map((format) => `.${format}`);
-  const extensions = document.getElementById('export-extensions');
-  if (extensions) extensions.textContent = formats.join(' ');
-  const dpi = exportForm.querySelector('select[name="pngDpi"]');
-  if (dpi) dpi.disabled = !formats.includes('.png');
-  const submit = document.getElementById('export-submit');
-  const choose = document.getElementById('export-choose-folder');
-  if (choose && persistence.browserOnly) choose.hidden = !persistence.canChooseExportFolder;
-  if (submit) submit.disabled = !formats.length || !exportFolder || !validDocumentName(document.getElementById('export-name')?.value);
+  folderEl.textContent = displayPath(exportFolder) || 'Choose a folder';
+  folderEl.title = exportFolder;
+  const formats = chosenFormats();
+  document.getElementById('export-extensions').textContent = formats.map((format) => `.${format}`).join(' ');
+  exportDpiSelect.disabled = !formats.includes('png');
+  if (persistence.browserOnly) document.getElementById('export-choose-folder').hidden = !persistence.canChooseExportFolder;
+  document.getElementById('export-submit').disabled = !formats.length || !exportFolder || !validDocumentName(exportNameInput.value);
+}
+
+/** Show the dialog for the document, or (`target`) for the Atlas's sheet, with
+ *  its remembered choices: `formats` ticked (as the page has them without
+ *  any), the folder kept for `key`, and `name`. */
+function openExportDialog({ target = null, formats, key, name, content = 'drawing' }) {
+  exportTarget = target;
+  exportDialog.dataset.target = target ? 'atlas' : 'document';
+  document.getElementById('export-dialog-title').textContent = target ? 'Export atlas' : 'Export design';
+  const summary = document.getElementById('export-atlas-content');
+  summary.hidden = !target;
+  summary.textContent = target?.summary || '';
+  const saved = savedExportSettings();
+  exportGridInput.checked = saved.grid === true;
+  exportDarkInput.checked = saved.dark === true;
+  exportSketchInput.checked = saved.sketch === true;
+  // The Atlas's sheet has no sketch of its own.
+  exportSketchInput.closest('label').hidden = !!target || !editor.circuit.sketch?.strokes.length;
+  for (const input of exportFormatInputs) input.checked = Array.isArray(formats) ? formats.includes(input.value) : input.defaultChecked;
+  exportFolder = saved.folders?.[key] || defaultFolder();
+  exportNameInput.value = name;
+  setExportContent(content);
+  exportDialog.showModal();
 }
 
 /**
@@ -523,63 +499,24 @@ function renderExportLocation() {
  * Formats, appearance, and a folder chosen for this document are remembered.
  */
 export function exportCircuit({ content = 'drawing' } = {}) {
-  exportTarget = null;
-  setExportDialogTarget();
   const saved = savedExportSettings();
-  if (exportGridInput) exportGridInput.checked = saved.grid === true;
-  if (exportDarkInput) exportDarkInput.checked = saved.dark === true;
-  if (exportSketchInput) {
-    exportSketchInput.checked = saved.sketch === true;
-    exportSketchInput.closest('label').hidden = !editor.circuit.sketch?.strokes.length;
-  }
-  const dpiSelect = exportForm.querySelector('select[name="pngDpi"]');
-  if (dpiSelect) dpiSelect.value = String(normalizePngDpi(saved.pngDpi));
+  exportDpiSelect.value = String(normalizePngDpi(saved.pngDpi));
   // Selection-only is offered per export, never remembered: a later export
   // with nothing selected must not silently shrink to a stale choice.
   const source = copySelectionSource();
   exportSelection = hasDrawableSelection(source)
     ? { refs: new Set(source.refs), labels: [...source.labels], netIds: new Set(source.netIds), wireKeys: new Set(source.wireKeys) }
     : null;
-  if (exportSelectionInput) {
-    exportSelectionInput.checked = false;
-    exportSelectionInput.disabled = !exportSelection;
-    exportSelectionInput.closest('label')?.classList.toggle('disabled', !exportSelection);
-  }
-  const selectionCount = document.getElementById('export-selection-count');
-  if (selectionCount) {
-    const count = exportSelection ? exportSelection.refs.size + exportSelection.labels.length + exportSelection.netIds.size + exportSelection.wireKeys.size : 0;
-    selectionCount.textContent = exportSelection ? `${count} selected` : 'nothing selected';
-  }
-  // The Atlas's export shares these boxes: set each one.
-  for (const input of exportForm.querySelectorAll('input[name="format"]')) {
-    input.checked = formatSupported(input.value) && (Array.isArray(saved.formats) ? saved.formats.includes(input.value) : input.defaultChecked);
-  }
-  setExportContent(content);
+  exportSelectionInput.checked = false;
+  document.getElementById('export-selection-count').textContent = exportSelection
+    ? `${exportSelection.refs.size + exportSelection.labels.length + exportSelection.netIds.size + exportSelection.wireKeys.size} selected` : 'nothing selected';
   syncExportBeatChoice();
   // The page guide is the Settings one: shown here, where it pads the export.
-  const pageGuideSelect = document.getElementById('export-page-guide');
-  if (pageGuideSelect) pageGuideSelect.value = editor.pageGuide?.preset || '';
-  const documentKey = editor.currentDocumentPath || '';
-  const defaultFolder = defaultExportDirectory(editor.workspaceState, { browserOnly: persistence.browserOnly });
-  exportFolder = (saved.folders && saved.folders[documentKey]) || defaultFolder;
-  const nameInput = document.getElementById('export-name');
-  if (nameInput) nameInput.value = validDocumentName(circuitNameEl.value) || editor.currentCircuitName || 'circuit';
-  renderExportLocation();
-  exportDialog?.showModal();
-}
-
-/** Dress the dialog for what it exports: the document, or the Atlas sheet. */
-function setExportDialogTarget() {
-  if (!exportDialog) return;
-  exportDialog.dataset.target = exportTarget ? 'atlas' : 'document';
-  exportDialog.dataset.content = exportTarget ? 'drawing' : exportContent;
-  const title = document.getElementById('export-dialog-title');
-  if (title) title.textContent = exportTarget ? 'Export atlas' : 'Export design';
-  const content = document.getElementById('export-atlas-content');
-  if (content) {
-    content.hidden = !exportTarget;
-    content.textContent = exportTarget?.summary || '';
-  }
+  document.getElementById('export-page-guide').value = editor.pageGuide?.preset || '';
+  openExportDialog({
+    formats: saved.formats, key: editor.currentDocumentPath || '', content,
+    name: validDocumentName(circuitNameEl.value) || editor.currentCircuitName || 'circuit',
+  });
 }
 
 /**
@@ -588,43 +525,21 @@ function setExportDialogTarget() {
  * export's, the formats and folder its own.
  */
 export function exportAtlasSheet(target) {
-  exportTarget = target;
-  setExportDialogTarget();
-  const saved = savedExportSettings();
-  if (exportGridInput) exportGridInput.checked = saved.grid === true;
-  if (exportDarkInput) exportDarkInput.checked = saved.dark === true;
-  // The Atlas's sheet has no sketch of its own.
-  if (exportSketchInput) exportSketchInput.closest('label').hidden = true;
-  const formats = Array.isArray(saved.atlasFormats) ? saved.atlasFormats : ['pdf'];
-  for (const input of exportForm.querySelectorAll('input[name="format"]')) {
-    input.checked = input.value !== 'png' && formatSupported(input.value) && formats.includes(input.value);
-  }
+  const saved = savedExportSettings().atlasFormats;
+  const formats = Array.isArray(saved) ? saved : ['pdf'];
   // With no format chosen, the sheet is an SVG.
-  if (![...exportForm.querySelectorAll('input[name="format"]:checked')].length) {
-    const svgInput = exportForm.querySelector('input[name="format"][value="svg"]');
-    if (svgInput) svgInput.checked = true;
-  }
-  exportFolder = (saved.folders && saved.folders[target.key]) || defaultExportDirectory(editor.workspaceState, { browserOnly: persistence.browserOnly });
-  const nameInput = document.getElementById('export-name');
-  if (nameInput) nameInput.value = validDocumentName(target.name) || 'atlas';
-  renderExportLocation();
-  exportDialog?.showModal();
+  openExportDialog({ target, formats: formats.length ? formats : ['svg'], key: target.key, name: validDocumentName(target.name) || 'atlas' });
 }
 
 export function installExportUi() {
   const help = document.getElementById('export-help');
-  help?.addEventListener('click', () => help.dispatchEvent(new CustomEvent('guide-request', { bubbles: true, detail: { id: EXPORT_GUIDES[exportContent] } })));
-  exportCircuitBtn?.addEventListener('click', exportCircuit);
-
-  exportCancel?.addEventListener('click', () => exportDialog?.close());
-
-  exportForm?.addEventListener('input', renderExportLocation);
-
-  document.getElementById('export-beat')?.addEventListener('change', syncExportSelectionForBeat);
-
-  exportForm?.addEventListener('change', renderExportLocation);
-
-  document.getElementById('export-choose-folder')?.addEventListener('click', async () => {
+  help.addEventListener('click', () => help.dispatchEvent(new CustomEvent('guide-request', { bubbles: true, detail: { id: EXPORT_GUIDES[exportContent] } })));
+  exportCircuitBtn.addEventListener('click', exportCircuit);
+  exportCancel.addEventListener('click', () => exportDialog.close());
+  exportForm.addEventListener('input', renderExportLocation);
+  exportForm.addEventListener('change', renderExportLocation);
+  exportBeatSelect.addEventListener('change', syncExportSelectionForBeat);
+  document.getElementById('export-choose-folder').addEventListener('click', async () => {
     // Browser-only mode picks an export folder of its own, never the workspace.
     let choice;
     try {
@@ -641,48 +556,35 @@ export function installExportUi() {
   });
 
   // Choosing a page guide here chooses it in Settings: one preference.
-  document.getElementById('export-page-guide')?.addEventListener('change', (event) => {
+  document.getElementById('export-page-guide').addEventListener('change', (event) => {
     document.querySelector(`#settings-menu [data-page-guide="${event.target.value}"]`)?.click();
     if (exportContent === 'report') renderReportSummary();
   });
   for (const button of document.querySelectorAll('[data-export-content]')) {
     button.addEventListener('click', () => setExportContent(button.dataset.exportContent));
   }
-  exportForm?.addEventListener('submit', (event) => {
+  exportForm.addEventListener('submit', (event) => {
     event.preventDefault();
     const formats = chosenFormats();
-    const name = validDocumentName(document.getElementById('export-name')?.value);
+    const name = validDocumentName(exportNameInput.value);
     if (!formats.length || !name || !exportFolder) return;
     exportDialog.close();
-    if (!exportTarget && exportContent === 'report') {
-      rememberExportSettings({ reportFormats: formats });
-      runReportExport({ dir: exportFolder, name, formats });
-      return;
-    }
+    const job = { dir: exportFolder, name, formats };
+    const settings = { grid: exportGridInput.checked, dark: exportDarkInput.checked };
     if (exportTarget) {
-      const target = exportTarget;
-      const settings = { grid: exportGridInput?.checked === true, dark: exportDarkInput?.checked === true };
-      const vectorFormats = formats.filter((format) => format !== 'png');
-      rememberExportSettings({ ...settings, atlasFormats: vectorFormats }, {
-        key: target.key, dir: exportFolder,
-        remembered: exportFolder !== defaultExportDirectory(editor.workspaceState, { browserOnly: persistence.browserOnly }),
-      });
-      runAtlasExport({ dir: exportFolder, name, formats: vectorFormats, ...settings, target });
+      rememberExportSettings({ ...settings, atlasFormats: formats }, exportTarget.key, [defaultFolder()]);
+      exportSheet({ ...job, ...settings, target: exportTarget });
       return;
     }
-    const settings = {
-      grid: exportGridInput?.checked === true,
-      dark: exportDarkInput?.checked === true,
-      sketch: exportSketchInput?.checked === true,
-      pngDpi: normalizePngDpi(exportForm.querySelector('select[name="pngDpi"]')?.value),
-    };
+    if (exportContent === 'report') {
+      rememberExportSettings({ reportFormats: formats });
+      exportReport(job);
+      return;
+    }
+    settings.sketch = exportSketchInput.checked;
+    settings.pngDpi = normalizePngDpi(exportDpiSelect.value);
     // A folder is remembered only when it differs from the document's own folder.
-    const defaultFolder = defaultExportDirectory(editor.workspaceState, { browserOnly: persistence.browserOnly });
-    rememberExportSettings({ ...settings, formats }, {
-      key: editor.currentDocumentPath || '', dir: exportFolder,
-      remembered: exportFolder !== defaultFolder && exportFolder !== editor.currentDocumentDir,
-    });
-    const selection = exportSelectionInput?.checked && exportSelection ? exportSelection : null;
-    runExport({ dir: exportFolder, name, formats, ...settings, selection, beat: chosenExportBeat() });
+    rememberExportSettings({ ...settings, formats }, editor.currentDocumentPath || '', [defaultFolder(), editor.currentDocumentDir]);
+    exportDrawing({ ...job, ...settings, selection: exportSelectionInput.checked ? exportSelection : null, beat: chosenExportBeat() });
   });
 }

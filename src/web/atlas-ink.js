@@ -160,6 +160,8 @@ export function flattenPath(d, tolerance = TOLERANCE) {
   let startY = 0;
   let command = '';
   let lastControl = null;
+  /** The first control point of a smooth curve: the last one mirrored, after a curve of the same kind. */
+  const mirrored = (curve) => (lastControl?.curve === curve ? [2 * x - lastControl.x, 2 * y - lastControl.y] : [x, y]);
   let i = 0;
   const number = () => Number(tokens[i++]);
   const flag = () => {
@@ -222,15 +224,7 @@ export function flattenPath(d, tolerance = TOLERANCE) {
       lineTo(x, y);
       lastControl = null;
     } else if (kind === 'C' || kind === 'S') {
-      let x1;
-      let y1;
-      if (kind === 'C') {
-        x1 = ox + number();
-        y1 = oy + number();
-      } else {
-        x1 = lastControl?.cubic ? 2 * x - lastControl.x : x;
-        y1 = lastControl?.cubic ? 2 * y - lastControl.y : y;
-      }
+      const [x1, y1] = kind === 'C' ? [ox + number(), oy + number()] : mirrored('cubic');
       const x2 = ox + number();
       const y2 = oy + number();
       const ex = ox + number();
@@ -241,19 +235,11 @@ export function flattenPath(d, tolerance = TOLERANCE) {
         const u = 1 - t;
         lineTo(u * u * u * x + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * ex, u * u * u * y + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * ey);
       }
-      lastControl = { x: x2, y: y2, cubic: true };
+      lastControl = { x: x2, y: y2, curve: 'cubic' };
       x = ex;
       y = ey;
     } else if (kind === 'Q' || kind === 'T') {
-      let x1;
-      let y1;
-      if (kind === 'Q') {
-        x1 = ox + number();
-        y1 = oy + number();
-      } else {
-        x1 = lastControl?.quadratic ? 2 * x - lastControl.x : x;
-        y1 = lastControl?.quadratic ? 2 * y - lastControl.y : y;
-      }
+      const [x1, y1] = kind === 'Q' ? [ox + number(), oy + number()] : mirrored('quadratic');
       const ex = ox + number();
       const ey = oy + number();
       const n = steps(Math.hypot(x1 - x, y1 - y) + Math.hypot(ex - x1, ey - y1));
@@ -262,7 +248,7 @@ export function flattenPath(d, tolerance = TOLERANCE) {
         const u = 1 - t;
         lineTo(u * u * x + 2 * u * t * x1 + t * t * ex, u * u * y + 2 * u * t * y1 + t * t * ey);
       }
-      lastControl = { x: x1, y: y1, quadratic: true };
+      lastControl = { x: x1, y: y1, curve: 'quadratic' };
       x = ex;
       y = ey;
     } else if (kind === 'A') {

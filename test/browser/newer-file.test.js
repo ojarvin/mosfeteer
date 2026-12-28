@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { start, sleep, stillDesk, browserSkip } from './harness.js';
+import { openDesk } from './desk.js';
 import { twoResistors } from './fixtures.js';
 
 const DESIGNS = ['switched', 'program', 'renamed', 'tagged', 'pinned', 'drafted', 'clean', 'system', 'part', 'slow', 'next', 'twice', 'typed', 'gone', 'ended'];
@@ -99,8 +100,7 @@ describe('a file newer than its window', { skip: browserSkip() }, () => {
     outside('tagged');
     await synced();
     await answer(/The file changed on disk/, /Decide later/);
-    await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy && s.tiles.length > 0; })`, 10000);
+    await openDesk(h);
     const { screen } = (await stillDesk(h)).tiles.find((tile) => tile.name === 'tagged');
     await h.tap(screen.x + screen.w / 2, screen.y + screen.h / 2, { button: 'right' });
     await h.until(`!document.querySelector('.component-context-menu').hidden`);

@@ -382,27 +382,39 @@ export function createGpuDesk(canvas, gl) {
   gl.useProgram(glyphProgram.handle);
   gl.uniform1i(glyphProgram.u.u_glyphs, 2);
   const atlas = glyphAtlas();
-  const glyphTexture = gl.createTexture();
-  gl.activeTexture(gl.TEXTURE2);
-  gl.bindTexture(gl.TEXTURE_2D, glyphTexture);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, atlas.size, atlas.size);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.activeTexture(gl.TEXTURE0);
+  const newTexture = (min, mag) => {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, min);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, mag);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return texture;
+  };
+  /** A texture of bytes, `w` by `h`, in texture `unit`. Returns the function
+   *  that sends rows of it, from `y`. */
+  const byteTexture = (unit, w, h, filter) => {
+    gl.activeTexture(unit);
+    const texture = newTexture(filter, filter);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, w, h);
+    gl.activeTexture(gl.TEXTURE0);
+    return (y, rows, bytes) => {
+      gl.activeTexture(unit);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, w, rows, gl.RED, gl.UNSIGNED_BYTE, bytes);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.activeTexture(gl.TEXTURE0);
+    };
+  };
+  const sendGlyphRows = byteTexture(gl.TEXTURE2, atlas.size, atlas.size, gl.LINEAR);
   // The atlas as uploaded: its generation (each row is sent on a new one).
   let glyphsSent = 0;
   // The hit mask of the design being drawn (u_hits), and which one it holds.
-  const hitTexture = gl.createTexture();
   const hitBytes = new Uint8Array(HIT_WIDTH * HIT_ROWS);
   let hitsSent = null;
-  gl.activeTexture(gl.TEXTURE3);
-  gl.bindTexture(gl.TEXTURE_2D, hitTexture);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, HIT_WIDTH, HIT_ROWS);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.activeTexture(gl.TEXTURE0);
+  const sendHitRows = byteTexture(gl.TEXTURE3, HIT_WIDTH, HIT_ROWS, gl.NEAREST);
   for (const program of [inkProgram, glyphProgram]) {
     gl.useProgram(program.handle);
     gl.uniform1i(program.u.u_hits, 3);
@@ -428,15 +440,7 @@ export function createGpuDesk(canvas, gl) {
   let spent = 0;
   let waiting = false;
 
-  const textureOf = (mipmapped) => {
-    const texture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmapped ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    return texture;
-  };
+  const textureOf = (mipmapped) => newTexture(mipmapped ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR);
 
   // The image program's last values, which most draws repeat.
   const last = { alpha: null, bias: null, blur: null, reveal: null, seed: null };
@@ -527,13 +531,7 @@ export function createGpuDesk(canvas, gl) {
     if (!rows && !whole) return;
     const y0 = whole ? 0 : rows.y0;
     const y1 = whole ? atlas.size : rows.y1;
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, glyphTexture);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, atlas.size, y1 - y0, gl.RED, gl.UNSIGNED_BYTE, atlas.pixels.subarray(y0 * atlas.size, y1 * atlas.size));
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    gl.activeTexture(gl.TEXTURE0);
+    sendGlyphRows(y0, y1 - y0, atlas.pixels.subarray(y0 * atlas.size, y1 * atlas.size));
     glyphsSent = atlas.generation;
   };
 
@@ -542,20 +540,8 @@ export function createGpuDesk(canvas, gl) {
     if (hits === hitsSent) return;
     hitBytes.fill(0);
     hitBytes.set(hits.subarray(0, hitBytes.length));
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, hitTexture);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, HIT_WIDTH, HIT_ROWS, gl.RED, gl.UNSIGNED_BYTE, hitBytes);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    gl.activeTexture(gl.TEXTURE0);
+    sendHitRows(0, HIT_ROWS, hitBytes);
     hitsSent = hits;
-  };
-
-  /** The light's uniforms, the same in both programs. */
-  const setLight = (u, { search, light }) => {
-    gl.uniform1f(u.u_search, search);
-    gl.uniform3fv(u.u_light, light);
   };
 
   /** Draw a design's shapes, faded by `fade` toward `under` ([r, g, b]),
@@ -568,36 +554,30 @@ export function createGpuDesk(canvas, gl) {
     gl.bindVertexArray(entry.array);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    const u = inkProgram.u;
-    gl.uniform2f(u.u_pane, pane.w, pane.h);
-    gl.uniform4f(u.u_map, k, k, rect.x - box.x * k, rect.y - box.y * k);
-    gl.uniform4f(u.u_rect, rect.x, rect.y, rect.w, rect.h);
-    gl.uniform2f(u.u_device, pane.dpr, pane.height);
-    gl.uniform1f(u.u_px, px);
-    gl.uniform1f(u.u_soft, px * Math.pow(2, blur * 1.5));
-    gl.uniform1f(u.u_fade, fade);
-    gl.uniform3fv(u.u_under, under);
-    gl.uniform1f(u.u_reveal, reveal);
-    gl.uniform1f(u.u_seed, seed);
-    setLight(u, lit);
-    gl.uniform3f(u.u_clipCircle, clip?.x ?? 0, clip?.y ?? 0, clip?.r ?? 0);
+    /** The uniforms that the shapes and the text both have. */
+    const setPlace = (u) => {
+      gl.uniform2f(u.u_pane, pane.w, pane.h);
+      gl.uniform4f(u.u_map, k, k, rect.x - box.x * k, rect.y - box.y * k);
+      gl.uniform4f(u.u_rect, rect.x, rect.y, rect.w, rect.h);
+      gl.uniform1f(u.u_soft, px * Math.pow(2, blur * 1.5));
+      gl.uniform1f(u.u_fade, fade);
+      gl.uniform3fv(u.u_under, under);
+      gl.uniform1f(u.u_reveal, reveal);
+      gl.uniform1f(u.u_seed, seed);
+      gl.uniform1f(u.u_search, lit.search);
+      gl.uniform3fv(u.u_light, lit.light);
+      gl.uniform3f(u.u_clipCircle, clip?.x ?? 0, clip?.y ?? 0, clip?.r ?? 0);
+    };
+    setPlace(inkProgram.u);
+    gl.uniform2f(inkProgram.u.u_device, pane.dpr, pane.height);
+    gl.uniform1f(inkProgram.u.u_px, px);
     if (entry.count) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, entry.count);
     if (entry.glyphCount) {
       sendGlyphs();
-      const g = glyphProgram.u;
       gl.useProgram(glyphProgram.handle);
       gl.bindVertexArray(entry.glyphArray);
-      gl.uniform2f(g.u_pane, pane.w, pane.h);
-      gl.uniform4f(g.u_map, k, k, rect.x - box.x * k, rect.y - box.y * k);
-      gl.uniform4f(g.u_rect, rect.x, rect.y, rect.w, rect.h);
-      gl.uniform1f(g.u_atlas, atlas.size);
-      gl.uniform1f(g.u_soft, px * Math.pow(2, blur * 1.5));
-      gl.uniform1f(g.u_fade, fade);
-      gl.uniform3fv(g.u_under, under);
-      setLight(g, lit);
-      gl.uniform3f(g.u_clipCircle, clip?.x ?? 0, clip?.y ?? 0, clip?.r ?? 0);
-      gl.uniform1f(g.u_reveal, reveal);
-      gl.uniform1f(g.u_seed, seed);
+      setPlace(glyphProgram.u);
+      gl.uniform1f(glyphProgram.u.u_atlas, atlas.size);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, entry.glyphCount);
     }
     shapes.invalidate();

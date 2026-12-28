@@ -12,6 +12,11 @@ export { validDocumentName } from '../core/document.js';
 
 export const DOCUMENT_EXTENSION = '.json';
 
+/** An error that the server answers a request with. */
+export function httpError(message, status = 400, code) {
+  return Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
+}
+
 /** Display name of a document file: its base name without the document extension. */
 export function documentNameFromPath(path) {
   return basename(path).replace(/\.json$/i, '');
@@ -19,7 +24,7 @@ export function documentNameFromPath(path) {
 
 export function documentPathFor(dir, name) {
   const safe = validDocumentName(name);
-  if (!safe) throw Object.assign(new Error('invalid design name'), { status: 400 });
+  if (!safe) throw httpError('invalid design name');
   return join(dir, `${safe}${DOCUMENT_EXTENSION}`);
 }
 
@@ -27,7 +32,7 @@ export function documentPathFor(dir, name) {
 export function absolutePath(value) {
   const path = String(value ?? '');
   if (!path || !isAbsolute(path) || path.includes('\0')) {
-    throw Object.assign(new Error('expected an absolute path'), { status: 400 });
+    throw httpError('expected an absolute path');
   }
   return resolve(path);
 }
@@ -60,21 +65,21 @@ export async function loadDocumentFile(path) {
   try {
     text = await readFile(path, 'utf8');
   } catch (error) {
-    if (error.code === 'ENOENT') throw Object.assign(new Error(`"${basename(path)}" was not found`), { status: 404 });
-    if (error.code === 'EISDIR') throw Object.assign(new Error(`"${basename(path)}" is a folder`), { status: 400 });
+    if (error.code === 'ENOENT') throw httpError(`"${basename(path)}" was not found`, 404);
+    if (error.code === 'EISDIR') throw httpError(`"${basename(path)}" is a folder`);
     throw error;
   }
   let state;
   try {
     state = JSON.parse(text);
   } catch {
-    throw Object.assign(new Error(`"${basename(path)}" is not valid JSON`), { status: 422 });
+    throw httpError(`"${basename(path)}" is not valid JSON`, 422);
   }
   let document;
   try {
     document = loadDocument(state);
   } catch (error) {
-    throw Object.assign(new Error(`"${basename(path)}" is not a Mosfeteer design: ${error.message}`), { status: 422 });
+    throw httpError(`"${basename(path)}" is not a Mosfeteer design: ${error.message}`, 422);
   }
   return { state, document };
 }
@@ -104,7 +109,7 @@ export async function writeFileAtomic(path, content, { overwrite = true } = {}) 
   if (!overwrite) {
     try {
       await lstat(path);
-      throw Object.assign(new Error(`"${basename(path)}" already exists`), { status: 409, code: 'exists' });
+      throw httpError(`"${basename(path)}" already exists`, 409, 'exists');
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
@@ -124,15 +129,15 @@ export async function writeFileAtomic(path, content, { overwrite = true } = {}) 
 }
 
 export async function deleteDocumentFile(path) {
-  if (!isJsonFile(path)) throw Object.assign(new Error('only .json design files can be deleted'), { status: 400 });
+  if (!isJsonFile(path)) throw httpError('only .json design files can be deleted');
   let entry;
   try {
     entry = await lstat(path);
   } catch (error) {
-    if (error.code === 'ENOENT') throw Object.assign(new Error('design not found'), { status: 404 });
+    if (error.code === 'ENOENT') throw httpError('design not found', 404);
     throw error;
   }
-  if (!entry.isFile()) throw Object.assign(new Error('design not found'), { status: 404 });
+  if (!entry.isFile()) throw httpError('design not found', 404);
   await rm(path);
 }
 
@@ -210,9 +215,9 @@ export async function browseFolder(dir) {
   try {
     entries = await readdir(dir, { withFileTypes: true });
   } catch (error) {
-    if (error.code === 'ENOENT') throw Object.assign(new Error(`folder "${dir}" does not exist`), { status: 404 });
-    if (error.code === 'ENOTDIR') throw Object.assign(new Error(`"${dir}" is not a folder`), { status: 400 });
-    if (error.code === 'EACCES' || error.code === 'EPERM') throw Object.assign(new Error(`no permission to read "${dir}"`), { status: 403 });
+    if (error.code === 'ENOENT') throw httpError(`folder "${dir}" does not exist`, 404);
+    if (error.code === 'ENOTDIR') throw httpError(`"${dir}" is not a folder`);
+    if (error.code === 'EACCES' || error.code === 'EPERM') throw httpError(`no permission to read "${dir}"`, 403);
     throw error;
   }
   // Each entry read at the same time; a broken link is left out.

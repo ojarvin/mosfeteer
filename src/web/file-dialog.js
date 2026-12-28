@@ -4,7 +4,7 @@
  * can be saved back in place (a browser file input only yields contents).
  */
 
-import { element } from './dom.js';
+import { editInPlace, element, showDialog } from './dom.js';
 
 const DOCUMENT_EXTENSION = '.json';
 
@@ -138,9 +138,12 @@ export function showFileDialog(persistence, { mode = 'open', dir = '', name = ''
     if (!listing || list.querySelector('.file-dialog-new-folder')) return;
     const input = element('input', { type: 'text', 'aria-label': 'New folder name', placeholder: 'New folder name', spellcheck: 'false' });
     const row = element('li', { class: 'file-dialog-entry folder file-dialog-new-folder', html: svgIcon('folder') }, [input]);
-    const finish = async (create) => {
+    list.prepend(row);
+    editInPlace(input, async (create) => {
       const folderName = input.value.trim();
+      const typing = document.activeElement === input;
       row.remove();
+      if (!create && typing) list.focus();
       if (!create || !folderName) return;
       try {
         const { path } = await persistence.createFolder(listing.dir, folderName);
@@ -148,15 +151,7 @@ export function showFileDialog(persistence, { mode = 'open', dir = '', name = ''
       } catch (error) {
         setStatus(error.message, true);
       }
-    };
-    input.addEventListener('keydown', (event) => {
-      event.stopPropagation();
-      if (event.key === 'Enter') { event.preventDefault(); finish(true); }
-      if (event.key === 'Escape') { event.preventDefault(); finish(false); list.focus(); }
     });
-    input.addEventListener('blur', () => { if (row.isConnected) finish(false); });
-    list.prepend(row);
-    input.focus();
   }
 
   pathInput.addEventListener('keydown', (event) => {
@@ -197,24 +192,15 @@ export function showFileDialog(persistence, { mode = 'open', dir = '', name = ''
     }
     dialog.close();
   });
-  // Keep editor hotkeys out of the dialog.
   dialog.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { event.preventDefault(); dialog.close(); }
-    event.stopPropagation();
   });
-
-  document.body.append(dialog);
   updateAction();
-  dialog.showModal();
+  const closed = showDialog(dialog);
   // The folder it starts in can have been renamed or moved after that: start in
   // the nearest one above it that still exists, so there is somewhere to go.
   navigate(dir, { nearest: true }).then(() => (mode === 'save' ? nameInput : list).focus());
-  return new Promise((resolve) => {
-    dialog.addEventListener('close', () => {
-      dialog.remove();
-      resolve(result);
-    }, { once: true });
-  });
+  return closed.then(() => result);
 }
 
 /** Small promise-based confirmation, styled like the other editor dialogs. */
@@ -224,7 +210,7 @@ export async function confirmChoice({ title, message, confirmLabel = 'OK', cance
 
 /** Ask which of several `choices` ({ value, label, danger }) to take, the
  *  last one the default. Resolves to its value, or null on Cancel/Escape. */
-export function chooseAction({ title, message, choices, cancelLabel = 'Cancel' }) {
+export async function chooseAction({ title, message, choices, cancelLabel = 'Cancel' }) {
   const dialog = element('dialog', { class: 'confirm-dialog', 'aria-label': title }, [
     element('form', { method: 'dialog' }, [
       element('h2', { text: title }),
@@ -239,14 +225,7 @@ export function chooseAction({ title, message, choices, cancelLabel = 'Cancel' }
       ]),
     ]),
   ]);
-  dialog.addEventListener('keydown', (event) => event.stopPropagation());
-  document.body.append(dialog);
-  dialog.showModal();
-  return new Promise((resolve) => {
-    dialog.addEventListener('close', () => {
-      dialog.remove();
-      const picked = /^choice:(\d+)$/.exec(dialog.returnValue || '');
-      resolve(picked ? choices[Number(picked[1])].value : null);
-    }, { once: true });
-  });
+  await showDialog(dialog);
+  const picked = /^choice:(\d+)$/.exec(dialog.returnValue || '');
+  return picked ? choices[Number(picked[1])].value : null;
 }

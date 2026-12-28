@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { start, sleep, browserSkip } from './harness.js';
+import { deskClosed, openDesk } from './desk.js';
 import { amplifier } from './fixtures.js';
 
 describe('design notes', { skip: browserSkip() }, () => {
@@ -388,8 +389,7 @@ describe('design notes', { skip: browserSkip() }, () => {
   test('Learn\'s report example opens unsaved, its integrator from the bundle, and saving keeps both designs', async () => {
     const exists = (name) => readFile(join(h.workspace, `${name}.json`), 'utf8').then(() => true, () => false);
     // Opened from Learn over the Atlas, it shows in the editor.
-    await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy; })`, 10000);
+    await openDesk(h);
     await h.evaluate(`${h.module('help.js')}.then((m) => m.showHelp('tutorial'))`);
     await h.until(`!!document.getElementById('btn-report-example')?.getClientRects().length`);
     await h.click('#btn-report-example');
@@ -397,7 +397,7 @@ describe('design notes', { skip: browserSkip() }, () => {
     await h.until(`document.getElementById('switch-dialog').open || document.getElementById('circuit-name').value === 'report-example-modulator'`);
     if (await h.evaluate(`document.getElementById('switch-dialog').open`)) await h.click('#switch-dialog [value="discard"]');
     await h.until(`document.getElementById('circuit-name').value === 'report-example-modulator'`);
-    await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot())`, 5000);
+    await deskClosed(h, 5000);
     assert.equal(await editor('editor.currentDocumentPath'), null, 'unsaved');
     assert.equal(await exists('report-example-modulator'), false);
     assert.equal(await exists('report-example-integrator'), false);

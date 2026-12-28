@@ -556,7 +556,7 @@ function build() {
     if (!editing && !ev.target.closest('a')) startEditingAt(ev);
   });
   canvasEl.closest('.canvas-pane').append(node);
-  const chrome = floatingWindow(node, { key: 'notes', onClose: hide, resizable: true, toggleKey: 'N', help: 'notes', typeInto: () => (editing ? win.source : null) });
+  const chrome = floatingWindow(node, { key: 'notes', onClose: hide, toggleKey: 'N', help: 'notes', typeInto: () => (editing ? win.source : null) });
   bindResizer(checkPanel, checkResizer, {
     key: CHECK_HEIGHT_KEY,
     cssVar: '--notes-check-height',
@@ -925,7 +925,7 @@ export function showNotes() {
 export const toggleNotes = notesWindow.toggle;
 
 export function installNotes() {
-  document.getElementById('btn-window-notes')?.addEventListener('click', toggleNotes);
+  document.getElementById('btn-window-notes').addEventListener('click', toggleNotes);
 }
 
 /** Another design shown: its own notes, not mid-edit in the last one's. */

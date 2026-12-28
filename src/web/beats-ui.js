@@ -4,7 +4,7 @@
  * presenter. The beat model is core/beats.js.
  */
 
-import { element, setHidden, setText } from './dom.js';
+import { appendMarkupText, editInPlace, element, followPointer, markupElement, setHidden, setText } from './dom.js';
 import { DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, sameEdge, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources } from '../core/timing-diagram.js';
 import { addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, sameFrame, samePhase, complementKey, phaseKey, switchPhases } from '../core/beats.js';
 import { svgString, texToLabelMarkup } from '../core/render.js';
@@ -17,7 +17,6 @@ import { animateViewTo, fitView, fittedView } from './canvas-view.js';
 import { afterMenu, closeComponentContextMenu, appendContextItem, openMenuAt } from './context-menu.js';
 import { noteFigureAction } from './notes-window.js';
 import { editor } from './editor-state.js';
-import { appendMarkupText } from './dom.js';
 import { commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo } from './main.js';
 import { noteTip } from './onboarding.js';
 import { chooseAction } from './file-dialog.js';
@@ -278,10 +277,7 @@ function beginBeatChipDrag(index, chip, ev) {
     if (before === -1) groups.at(-1)?.classList.add('drop-after');
     else groups[before].classList.add('drop-before');
   };
-  const up = (upEv) => {
-    window.removeEventListener('pointermove', move);
-    window.removeEventListener('pointerup', up);
-    window.removeEventListener('pointercancel', up);
+  followPointer(window, null, move, (upEv) => {
     clear();
     if (!dragging) return;
     // The click that ends a drag is not a click on the chip.
@@ -292,10 +288,7 @@ function beginBeatChipDrag(index, chip, ev) {
     logLine(`Moved beat ${index + 1} to position ${target + 1}. Each beat looks the same as before.`);
     editor.beatStripKey = '';
     render();
-  };
-  window.addEventListener('pointermove', move);
-  window.addEventListener('pointerup', up);
-  window.addEventListener('pointercancel', up);
+  });
 }
 
 function moveBeatBy(index, delta) {
@@ -401,7 +394,6 @@ function beatHintText(index, ids) {
 /** The buttons under the beats, as the selection looks in the beat on the
  *  screen: show, dim, hide, and its switches. */
 function syncBeatLook(index, ids) {
-  if (!beatLookEl) return;
   beatLookEl.hidden = !editor.circuit.beats.length;
   for (const button of beatLookEl.querySelectorAll('[data-beat-look]')) {
     button.disabled = index === null || !ids.length;
@@ -422,7 +414,6 @@ function beatDotState(view, ids) {
 }
 
 export function renderBeatStrip() {
-  if (!beatStripEl || !beatListEl) return;
   const visible = beatStripVisible();
   const index = activeBeatIndex();
   if (editor.activeBeatId && index === null) editor.activeBeatId = null;
@@ -450,68 +441,42 @@ export function renderBeatStrip() {
   editor.beatStripKey = key;
   const opening = visible && beatStripEl.hidden;
   setHidden(beatStripEl, !visible);
-  document.getElementById('btn-beats')?.setAttribute('aria-checked', String(visible));
-  document.getElementById('btn-window-beats')?.setAttribute('aria-pressed', String(visible));
+  document.getElementById('btn-beats').setAttribute('aria-checked', String(visible));
+  document.getElementById('btn-window-beats').setAttribute('aria-pressed', String(visible));
   if (!visible) return;
   if (opening) beatWindow?.place();
   const views = ids.length ? allBeatViews() : [];
-  const chips = [];
-  const all = document.createElement('button');
-  all.type = 'button';
-  all.className = 'beat-chip beat-chip-all';
-  all.textContent = 'All';
-  all.title = 'Show and edit the whole drawing';
-  all.setAttribute('aria-pressed', String(index === null));
-  all.addEventListener('click', () => setActiveBeat(null));
-  chips.push(all);
+  const chips = [element('button', { type: 'button', class: 'beat-chip beat-chip-all', text: 'All', title: 'Show and edit the whole drawing', onclick: () => setActiveBeat(null) })];
   editor.circuit.beats.forEach((beat, i) => {
-    const chip = document.createElement('span');
-    chip.className = 'beat-chip-group';
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'beat-chip';
-    button.dataset.beatIndex = String(i);
-    button.setAttribute('aria-pressed', String(i === index));
-    button.title = beatLabel(i);
-    button.toggleAttribute('data-hold-menu', true);
-    const number = document.createElement('span');
-    number.className = 'beat-chip-number';
-    number.textContent = String(i + 1);
-    button.appendChild(number);
-    if (beat.name) {
-      const name = document.createElement('span');
-      name.className = 'beat-chip-name';
-      appendMarkupText(name, texToLabelMarkup(beat.name));
-      button.appendChild(name);
-    }
-    // The canvas keeps the keyboard, so h, s, and friends still work.
-    button.addEventListener('mousedown', (ev) => ev.preventDefault());
-    button.addEventListener('pointerdown', (ev) => beginBeatChipDrag(i, chip, ev));
-    button.addEventListener('click', (ev) => {
-      if (!chipDragged) clickBeatChip(i, ev);
-    });
-    button.addEventListener('dblclick', () => startBeatRename(i, button));
-    button.addEventListener('contextmenu', (ev) => {
-      ev.preventDefault();
-      openBeatMenu(i, ev.clientX, ev.clientY);
-    });
-    chip.appendChild(button);
+    const button = element('button', {
+      type: 'button',
+      class: 'beat-chip',
+      'data-beat-index': i,
+      title: beatLabel(i),
+      'data-hold-menu': true,
+      // The canvas keeps the keyboard, so h, s, and friends still work.
+      onmousedown: (ev) => ev.preventDefault(),
+      onpointerdown: (ev) => beginBeatChipDrag(i, chip, ev),
+      onclick: (ev) => { if (!chipDragged) clickBeatChip(i, ev); },
+      ondblclick: () => startBeatRename(i, button),
+      oncontextmenu: (ev) => {
+        ev.preventDefault();
+        openBeatMenu(i, ev.clientX, ev.clientY);
+      },
+    }, [element('span', { class: 'beat-chip-number', text: i + 1 })]);
+    if (beat.name) button.append(markupElement('span', { class: 'beat-chip-name' }, texToLabelMarkup(beat.name)));
+    const chip = element('span', { class: 'beat-chip-group' }, [button]);
     if (ids.length) {
       const state = beatDotState(views[i], ids);
-      const dot = document.createElement('button');
-      dot.type = 'button';
-      dot.className = 'beat-dot';
-      dot.dataset.state = state;
       const what = ids.length === 1 ? ids[0] : 'the selection';
       const show = state === 'hidden';
-      dot.title = `${{ shown: 'Shown', dimmed: 'Dimmed', hidden: 'Hidden', mixed: 'Mixed' }[state]} in beat ${i + 1}. Click to ${show ? 'show' : 'hide'} ${what} in this beat only.`;
-      dot.setAttribute('aria-label', dot.title);
-      dot.addEventListener('click', () => {
+      const title = `${{ shown: 'Shown', dimmed: 'Dimmed', hidden: 'Hidden', mixed: 'Mixed' }[state]} in beat ${i + 1}. Click to ${show ? 'show' : 'hide'} ${what} in this beat only.`;
+      const setPresence = () => {
         commit(() => setPresenceAt(editor.circuit, i, ids, show ? 'show' : 'hide'));
         logLine(`${show ? 'shown' : 'hidden'} in beat ${i + 1} only: ${ids.join(', ')}`);
         render();
-      });
-      chip.appendChild(dot);
+      };
+      chip.append(element('button', { type: 'button', class: 'beat-dot', 'data-state': state, title, 'aria-label': title, onclick: setPresence }));
     }
     chips.push(chip);
   });
@@ -520,41 +485,22 @@ export function renderBeatStrip() {
 }
 
 function startBeatRename(index, button) {
-  const input = document.createElement('input');
-  input.name = 'beat-name';
-  input.autocomplete = 'off';
-  input.type = 'text';
-  input.className = 'beat-rename';
-  input.value = editor.circuit.beats[index]?.name || '';
-  input.placeholder = `Beat ${index + 1}`;
-  input.setAttribute('aria-label', `Name of beat ${index + 1}`);
-  let done = false;
-  const finish = (save) => {
-    if (done) return;
-    done = true;
+  const input = element('input', { name: 'beat-name', type: 'text', class: 'beat-rename', value: editor.circuit.beats[index]?.name || '', placeholder: `Beat ${index + 1}`, 'aria-label': `Name of beat ${index + 1}`, autocomplete: 'off' });
+  button.replaceWith(input);
+  editInPlace(input, (save) => {
     if (save && editor.circuit.beats[index] && input.value.trim() !== editor.circuit.beats[index].name) {
       commit(() => renameBeat(editor.circuit, index, input.value));
     }
     editor.beatStripKey = '';
     render();
     canvasEl.focus({ preventScroll: true });
-  };
-  input.addEventListener('keydown', (ev) => {
-    ev.stopPropagation();
-    if (ev.key === 'Enter') finish(true);
-    else if (ev.key === 'Escape') finish(false);
-  });
-  input.addEventListener('blur', () => finish(true));
-  button.replaceWith(input);
-  input.focus();
-  input.select();
+  }, true);
 }
 
 function openBeatMenu(index, x, y) {
   const menu = openMenuAt(x, y, beatLabel(index));
   if (!menu) return;
-  const group = document.createElement('div');
-  group.className = 'context-menu-group';
+  const group = element('div', { class: 'context-menu-group' });
   const chip = () => beatListEl.querySelector(`[data-beat-index="${index}"]`);
   appendContextItem(group, 'Rename…', afterMenu(() => { if (chip()) startBeatRename(index, chip()); }), { shortcut: 'Double-click' });
   appendContextItem(group, 'Add beat after', () => { setActiveBeat(index); addBeatHere(); }, { shortcut: '+' });
@@ -644,8 +590,8 @@ const TIMING_KEYS = [
 const EMPTY_SIGNAL_SLOTS = 4;
 
 function syncTimingToggle() {
-  document.getElementById('btn-timing-diagram')?.setAttribute('aria-checked', String(!!timingEditor));
-  document.getElementById('btn-window-timing')?.setAttribute('aria-pressed', String(!!timingEditor));
+  document.getElementById('btn-timing-diagram').setAttribute('aria-checked', String(!!timingEditor));
+  document.getElementById('btn-window-timing').setAttribute('aria-pressed', String(!!timingEditor));
 }
 
 // The beats float over the drawing, at the bottom until moved.
@@ -800,6 +746,21 @@ function openTimingDialog() {
   const pairsBox = element('div', { class: 'timing-section timing-pairs' });
   const status = element('p', { class: 'timing-dialog-status', role: 'status' });
 
+  // Write to the design's timing. Returns the snapshot from before a change,
+  // or null when nothing changed.
+  const writeTiming = (write) => {
+    const start = snapshot();
+    try {
+      write();
+    } catch (err) {
+      status.textContent = err.message;
+      return null;
+    }
+    status.textContent = '';
+    renderNotes();
+    syncAnnotate();
+    return snapshot() === start ? null : start;
+  };
   // The design's timing as the editor has it: set at each change, and
   // redrawn when it is on the drawing (Annotate puts it there).
   const timingOptions = () => {
@@ -821,20 +782,13 @@ function openTimingDialog() {
     return { bits, hold, heights, colors, slot: state.slot, gaps: rowPairs(state.gaps), lead: state.lead, shifts, order, fromBeats: true, add, remove, ...state.notes };
   };
   const redraw = () => {
-    const start = snapshot();
     const drawn = !!drawnTimingDiagram(editor.circuit);
-    try {
+    const start = writeTiming(() => {
       if (rows.length) setTimingDiagram(editor.circuit, timingOptions());
       else removeTimingDiagram(editor.circuit, { drawing: drawn });
       if (drawn && rows.length) annotateTimingDiagram(editor.circuit);
-    } catch (err) {
-      status.textContent = err.message;
-      return;
-    }
-    status.textContent = '';
-    renderNotes();
-    syncAnnotate();
-    if (snapshot() === start) return;
+    });
+    if (!start) return;
     // One undo entry for the session, unless something else was edited after that.
     if (!state.session || state.session.revision !== editor.modelRevision) recordHistoryEntry(start, 'none');
     markModelChanged();
@@ -847,18 +801,11 @@ function openTimingDialog() {
   // redrawn under the drawing again. One undo step of its own.
   const annotate = (place = false) => {
     const first = !drawnTimingDiagram(editor.circuit);
-    const start = snapshot();
-    try {
+    const start = writeTiming(() => {
       if (rows.length) setTimingDiagram(editor.circuit, timingOptions());
       annotateTimingDiagram(editor.circuit, { place });
-    } catch (err) {
-      status.textContent = err.message;
-      return;
-    }
-    status.textContent = '';
-    renderNotes();
-    syncAnnotate();
-    if (snapshot() === start) return;
+    });
+    if (!start) return;
     recordHistoryEntry(start, 'none');
     markModelChanged();
     state.session = null;
@@ -1051,22 +998,11 @@ function openTimingDialog() {
       return;
     }
     const input = element('input', { type: 'text', class: 'timing-grid-name-input', value: row.source, spellcheck: 'false', 'aria-label': 'Signal name', size: String(Math.max(4, row.source.length + 1)) });
-    let done = false;
-    const finish = (keep) => {
-      if (done) return;
-      done = true;
-      if (keep || !renameRow(r, input.value)) renderGrid();
-      grid.focus();
-    };
-    input.addEventListener('keydown', (event) => {
-      event.stopPropagation();
-      if (event.key === 'Enter') { event.preventDefault(); finish(false); }
-      if (event.key === 'Escape') { event.preventDefault(); finish(true); }
-    });
-    input.addEventListener('blur', () => finish(false));
     name.replaceWith(input);
-    input.focus();
-    input.select();
+    editInPlace(input, (apply) => {
+      if (!apply || !renameRow(r, input.value)) renderGrid();
+      grid.focus();
+    }, true);
   }
   // A new name for a signal row (renameTimingSignal): its wave, its color,
   // and the arrows, marks and spans on it go with it. One undo step.
@@ -1092,6 +1028,19 @@ function openTimingDialog() {
     return true;
   };
 
+  // A field of the diagram's own text (an arrow's, a span's, a bus value's):
+  // it is set when the field is left, and Enter goes back to the grid.
+  const textField = (value, placeholder, label, set) => element('input', {
+    type: 'text', value: value || '', placeholder, 'aria-label': label, spellcheck: 'false',
+    onchange: (event) => { set(event.target.value.trim()); redraw(); },
+    onkeydown: (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      event.target.blur();
+      grid.focus();
+    },
+  });
+
   // Each bus row's values, a field per letter for what it stands for. The
   // fields stay in place when the letters do, so typing in one survives a
   // redraw and Tab reaches the next.
@@ -1109,20 +1058,11 @@ function openTimingDialog() {
     wordsBox.replaceChildren(element('span', { class: 'timing-pairs-title', text: 'Bus values' }), element('div', { class: 'timing-words-body' }, buses.flatMap(({ row, symbols }) => [
       nameText(element('span', { class: 'timing-words-name' }), row.source),
       element('div', { class: 'timing-words-row' }, symbols.map((symbol) => {
-        const input = element('input', { type: 'text', value: row.words[symbol] || '', placeholder: symbol, spellcheck: 'false', 'aria-label': `${plainMarkup(row.source)} value ${symbol}` });
-        input.wordOf = { row, symbol };
-        input.addEventListener('change', () => {
-          const word = input.value.trim();
+        const input = textField(row.words[symbol], symbol, `${plainMarkup(row.source)} value ${symbol}`, (word) => {
           if (word) row.words[symbol] = word;
           else delete row.words[symbol];
-          redraw();
         });
-        input.addEventListener('keydown', (event) => {
-          if (event.key !== 'Enter') return;
-          event.preventDefault();
-          input.blur();
-          grid.focus();
-        });
+        input.wordOf = { row, symbol };
         return element('label', {}, [element('span', { text: symbol }), input]);
       })),
     ])));
@@ -1235,17 +1175,14 @@ function openTimingDialog() {
     const list = element('div', { class: 'timing-note-list' });
     const item = (kind, index, text, extra = []) => {
       const gone = missing.some((m) => m.kind === kind && m.index === index);
-      const remove = element('button', { type: 'button', class: 'icon-button', 'aria-label': `Remove the ${kind}`, title: `Remove the ${kind}` }, [buttonIcon('trash')]);
-      remove.addEventListener('click', () => {
-        state.notes[`${kind}s`].splice(index, 1);
-        change();
-        grid.focus();
-      });
       list.append(element('div', { class: `timing-note${gone ? ' missing' : ''}`, title: gone ? 'Its edge has gone; it is drawn again when the edge comes back' : '' }, [
         element('span', { class: 'timing-note-kind', text: kind }),
         element('span', { class: 'timing-note-edges', text }),
         ...extra,
-        remove,
+        button(`Remove the ${kind}`, `Remove the ${kind}`, () => {
+          state.notes[`${kind}s`].splice(index, 1);
+          change();
+        }, { icon: 'trash' }),
       ]));
     };
     // An arrow's, a mark's or a span's color, as a row's.
@@ -1253,28 +1190,16 @@ function openTimingDialog() {
       if (token) note.color = token; else delete note.color;
       change();
     });
-    // The text of an arrow or a span. The user types it in place.
-    const textField = (note, placeholder, label) => {
-      const input = element('input', { type: 'text', value: note.text || '', placeholder, 'aria-label': label, spellcheck: 'false' });
-      input.addEventListener('change', () => { note.text = input.value.trim(); redraw(); });
-      input.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-        input.blur();
-        grid.focus();
-      });
-      return input;
-    };
-    state.notes.arrows.forEach((arrow, index) => item('arrow', index, `${edgeName(arrow.from)} → ${edgeName(arrow.to)}`, [textField(arrow, 'text (optional)', 'Arrow text'), swatchFor(arrow, `Arrow ${index + 1}: color`)]));
+    const noteText = (note, placeholder, label) => textField(note.text, placeholder, label, (text) => { note.text = text; });
+    state.notes.arrows.forEach((arrow, index) => item('arrow', index, `${edgeName(arrow.from)} → ${edgeName(arrow.to)}`, [noteText(arrow, 'text (optional)', 'Arrow text'), swatchFor(arrow, `Arrow ${index + 1}: color`)]));
     state.notes.marks.forEach((mark, index) => item('mark', index, edgeName(mark), [swatchFor(mark, `Mark ${index + 1}: color`)]));
-    state.notes.spans.forEach((span, index) => item('span', index, `${edgeName(span.from)} ↔ ${edgeName(span.to)}`, [textField(span, 'text, for example $t_{su}$', 'Span text'), swatchFor(span, `Span ${index + 1}: color`)]));
+    state.notes.spans.forEach((span, index) => item('span', index, `${edgeName(span.from)} ↔ ${edgeName(span.to)}`, [noteText(span, 'text, for example $t_{su}$', 'Span text'), swatchFor(span, `Span ${index + 1}: color`)]));
     state.notes.breaks.forEach((cut, index) => {
-      const each = element('button', { type: 'button', text: 'Each row', 'aria-pressed': String(!!cut.rows) });
-      each.addEventListener('click', () => {
+      const each = button('Each row', null, () => {
         state.notes.breaks[index] = cut.rows ? { at: cut.at } : { at: cut.at, rows: true };
         change();
-        grid.focus();
       });
+      each.setAttribute('aria-pressed', String(!!cut.rows));
       item('break', index, `slot ${cut.at + 1}`, [element('div', { class: 'segmented' }, [each])]);
     });
     const hint = state.pending
@@ -1456,10 +1381,11 @@ function openTimingDialog() {
     // A character with Ctrl or Cmd is a key of the browser or the editor
     // (with Alt too, it is a character of the keyboard's layout).
     if (event.key.length === 1 && (event.ctrlKey || event.metaKey) && !event.altKey) return;
+    const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
     // A number being typed takes its keys; one it does not take (an arrow)
     // sets it and goes on to do what it does.
     if (state.entry !== null && onEntryKey(event)) return;
-    if ((event.key === '.' || event.key === '-' || event.key === 'F2') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if ((event.key === '.' || event.key === '-' || event.key === 'F2') && plain) {
       const current = rows[state.cursor.row];
       if (!current || current.bus) return;
       event.preventDefault();
@@ -1469,7 +1395,7 @@ function openTimingDialog() {
     }
     const { row, slot } = state.cursor;
     // In a bus row a letter or digit is that slot's value.
-    if (rows[row]?.bus && /^[A-Za-z0-9]$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (rows[row]?.bus && /^[A-Za-z0-9]$/.test(event.key) && plain) {
       event.preventDefault();
       setCell(event.key, { advance: true });
       return;
@@ -1493,7 +1419,7 @@ function openTimingDialog() {
       repeatSlot();
     } else if (event.key === '*') {
       repeatSequence();
-    } else if (['a', 'm', 's', 'b'].includes(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    } else if (['a', 'm', 's', 'b'].includes(event.key) && plain) {
       noteAt({ a: 'arrow', m: 'mark', s: 'span', b: 'break' }[event.key]);
     } else if (event.key === 'Delete' && event.shiftKey) {
       removeSlot();
@@ -1506,16 +1432,15 @@ function openTimingDialog() {
   });
 
   // A key that moved the cursor (or typed past the edge) scrolls it into view.
-  grid.addEventListener('keydown', () => {
-    grid.querySelector('.timing-cell.cursor')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  });
+  const showCursor = () => grid.querySelector('.timing-cell.cursor')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  grid.addEventListener('keydown', showCursor);
 
   // Under the grid, the cursor for a finger: it goes along the slots with no
   // change to them, and sets a slot's level or value.
   const moveSlot = (by) => {
     state.cursor.slot = Math.max(0, Math.min(length(), state.cursor.slot + by));
     renderGrid();
-    grid.querySelector('.timing-cell.cursor')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    showCursor();
   };
   const slotText = element('span', { class: 'segmented-label timing-grid-foot', 'aria-live': 'polite' });
   const slotBack = button('Slot before', 'The slot before (←)', () => moveSlot(-1), { icon: 'chevron-left' });
@@ -1562,7 +1487,7 @@ function openTimingDialog() {
   const slotInput = element('input', { type: 'number', min: '1', max: '64', step: '1', value: String(state.slot), 'aria-label': 'Slot width in cells' });
   slotInput.addEventListener('change', () => { state.slot = Math.max(1, Math.round(Number(slotInput.value)) || DEFAULT_SLOT_CELLS); redraw(); });
   // A button; with `icon` an icon-only one (its text the accessible name).
-  function button(text, title, action, { icon = null, className = '' } = {}) {
+  function button(text, title, action, { icon, className = '' } = {}) {
     const node = element('button', { type: 'button', title, class: `${icon ? 'icon-button' : ''} ${className}`.trim() || undefined, ...(icon ? { 'aria-label': text } : { text }) });
     if (icon) node.prepend(buttonIcon(icon));
     node.addEventListener('click', () => { action(); grid.focus(); });
@@ -1597,15 +1522,14 @@ function openTimingDialog() {
     // The beats follow the timing as the editor shows it.
     if (!editor.circuit.timing && rows.length) redraw();
     addPhaseBeats();
-  }, { icon: null, className: 'confirm-action' });
+  }, { className: 'confirm-action' });
   const signalInput = element('input', { type: 'text', placeholder: 'CLK, EN, φs …', 'aria-label': 'New signal name', spellcheck: 'false' });
-  const addButton = button('Add signal', 'Add a signal', () => {
-    if (addSignal(signalInput.value)) signalInput.value = '';
-  }, { icon: 'add' });
+  const addTyped = () => { if (addSignal(signalInput.value)) signalInput.value = ''; };
+  const addButton = button('Add signal', 'Add a signal', addTyped, { icon: 'add' });
   signalInput.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;
     event.preventDefault();
-    if (addSignal(signalInput.value)) signalInput.value = '';
+    addTyped();
     grid.focus();
   });
   // One titled group of controls.
@@ -1655,10 +1579,8 @@ function openTimingDialog() {
   // The lead-in and lead-out: the waves repeated a little past both ends.
   const leadButton = button('Lead-in', 'Lead-in and lead-out', () => {
     state.lead = !state.lead;
-    leadButton.setAttribute('aria-pressed', String(state.lead));
     change();
   });
-  leadButton.setAttribute('aria-pressed', String(state.lead));
   const holdButton = button('Hold', 'Hold each value through its slot', () => {
     const row = rows[state.cursor.row];
     if (!row?.analog) return;
@@ -1818,7 +1740,6 @@ export function appendBeatContextItems(group, target) {
 // ----- presenting --------------------------------------------------------------
 
 export function openPresenter(start = activeBeatIndex() ?? 0) {
-  if (!presenterEl) return;
   if (!editor.circuit.beats.length) {
     logLine('There are no beats to present. Press + to add a beat.', 'status');
     return;
@@ -1853,7 +1774,7 @@ let presenterBarTimer = 0;
 
 /** Show the presenter's bar for a moment; when sketching, it stays. */
 function showPresenterBar() {
-  if (!editor.presenter || !presenterBarEl) return;
+  if (!editor.presenter) return;
   const { blank, sketch, erasing, index } = editor.presenter;
   const button = (name) => presenterBarEl.querySelector(`[data-present="${name}"]`);
   button('back').disabled = index === 0 && !blank;
@@ -1930,8 +1851,7 @@ function movePresenterFrame(svgs, from, to, landed) {
 
 function showPresenterFrame(animate = true) {
   if (!editor.presenter) return;
-  const frame = document.createElement('div');
-  frame.className = 'presenter-frame';
+  const frame = element('div', { class: 'presenter-frame' });
   if (!editor.presenter.blank) {
     // Theme ink, like the canvas: the presentation follows light or dark mode.
     frame.innerHTML = svgString(editor.circuit, {
@@ -1974,10 +1894,8 @@ function showPresenterFrame(animate = true) {
   }
   presenterStageEl.appendChild(frame);
   const beat = editor.circuit.beats[editor.presenter.index];
-  if (presenterCountEl) {
-    presenterCountEl.replaceChildren(editor.presenter.blank ? '' : `${editor.presenter.index + 1} / ${editor.circuit.beats.length}${beat?.name ? ' · ' : ''}`);
-    if (!editor.presenter.blank && beat?.name) appendMarkupText(presenterCountEl, texToLabelMarkup(beat.name));
-  }
+  presenterCountEl.replaceChildren(editor.presenter.blank ? '' : `${editor.presenter.index + 1} / ${editor.circuit.beats.length}${beat?.name ? ' · ' : ''}`);
+  if (!editor.presenter.blank && beat?.name) appendMarkupText(presenterCountEl, texToLabelMarkup(beat.name));
 }
 
 function presenterStep(delta) {
@@ -1993,16 +1911,12 @@ function presenterStep(delta) {
 function swipePresenter(ev) {
   if (ev.pointerType === 'mouse' || editor.presenter?.sketch || !ev.isPrimary) return;
   const start = { x: ev.clientX, y: ev.clientY };
-  const end = (upEv) => {
-    window.removeEventListener('pointerup', end);
-    window.removeEventListener('pointercancel', end);
+  followPointer(window, null, () => {}, (upEv) => {
     const across = upEv.clientX - start.x;
     if (upEv.type === 'pointercancel' || Math.abs(across) < SWIPE_PX || Math.abs(across) < Math.abs(upEv.clientY - start.y)) return;
     presenterSwipedAt = performance.now();
     presenterStep(across < 0 ? 1 : -1);
-  };
-  window.addEventListener('pointerup', end);
-  window.addEventListener('pointercancel', end);
+  });
 }
 const SWIPE_PX = 4 * TOUCH_SLOP;
 // A click this soon after a swipe is a part of the swipe.
@@ -2044,7 +1958,7 @@ function setPresenterSketch(on) {
 }
 
 function presenterSketchDown(ev) {
-  if (!editor.presenter?.sketch || ev.button !== 0 || !ev.isPrimary || presenterBarEl?.contains(ev.target)) return;
+  if (!editor.presenter?.sketch || ev.button !== 0 || !ev.isPrimary || presenterBarEl.contains(ev.target)) return;
   const world = presenterWorld(ev);
   if (!world) return;
   ev.preventDefault();
@@ -2118,40 +2032,40 @@ export function onPresenterKey(ev) {
 
 export function installBeatsUi() {
   // Sketching, a click draws; otherwise it steps on (and a right click back).
-  presenterEl?.addEventListener('click', () => {
+  presenterEl.addEventListener('click', () => {
     if (editor.presenter?.sketch || performance.now() - presenterSwipedAt < SWIPE_CLICK_MS) return;
     presenterStep(1);
     if (usingTouch()) showPresenterBar();
   });
-  presenterEl?.toggleAttribute('data-hold-menu', true);
-  presenterEl?.addEventListener('pointerdown', swipePresenter);
-  presenterEl?.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && !presenterStroke) showPresenterBar(); });
+  presenterEl.toggleAttribute('data-hold-menu', true);
+  presenterEl.addEventListener('pointerdown', swipePresenter);
+  presenterEl.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && !presenterStroke) showPresenterBar(); });
   // A button leaves the keys with the presenter, and its click is no step.
-  presenterBarEl?.addEventListener('mousedown', (ev) => ev.preventDefault());
-  presenterBarEl?.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
-  presenterBarEl?.addEventListener('click', (ev) => {
+  presenterBarEl.addEventListener('mousedown', (ev) => ev.preventDefault());
+  presenterBarEl.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+  presenterBarEl.addEventListener('click', (ev) => {
     ev.stopPropagation();
     const action = ev.target.closest('[data-present]')?.dataset.present;
     if (!action || !editor.presenter) return;
     PRESENTER_ACTIONS[action]();
     showPresenterBar();
   });
-  presenterEl?.addEventListener('contextmenu', (ev) => {
+  presenterEl.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
     if (!editor.presenter?.sketch) presenterStep(-1);
   });
-  presenterEl?.addEventListener('pointerdown', presenterSketchDown);
-  presenterEl?.addEventListener('pointermove', presenterSketchMove);
-  presenterEl?.addEventListener('pointerup', presenterSketchUp);
-  presenterEl?.addEventListener('pointercancel', presenterSketchUp);
+  presenterEl.addEventListener('pointerdown', presenterSketchDown);
+  presenterEl.addEventListener('pointermove', presenterSketchMove);
+  presenterEl.addEventListener('pointerup', presenterSketchUp);
+  presenterEl.addEventListener('pointercancel', presenterSketchUp);
   // Leaving full screen (the browser owns Escape there) ends the presentation.
   document.addEventListener('fullscreenchange', () => {
     if (editor.presenter?.fullscreen && document.fullscreenElement !== presenterEl) closePresenter();
   });
-  document.getElementById('beat-add')?.addEventListener('click', addBeatHere);
+  document.getElementById('beat-add').addEventListener('click', addBeatHere);
   // The canvas keeps the keyboard, as with the beats.
-  beatLookEl?.addEventListener('mousedown', (ev) => ev.preventDefault());
-  beatLookEl?.addEventListener('click', (ev) => {
+  beatLookEl.addEventListener('mousedown', (ev) => ev.preventDefault());
+  beatLookEl.addEventListener('click', (ev) => {
     const look = ev.target.closest('[data-beat-look]')?.dataset.beatLook;
     const index = activeBeatIndex();
     if (look && index !== null) setSelectionPresence(index, beatSelectionIds(), look);
@@ -2161,14 +2075,14 @@ export function installBeatsUi() {
       openBeatMenu(editor.selectedBeatIds.size > 1 ? selectedBeatIndices()[0] : index, at.left, at.bottom);
     }
   });
-  document.getElementById('beat-present')?.addEventListener('click', () => openPresenter());
-  document.getElementById('btn-present')?.addEventListener('click', () => openPresenter());
-  document.getElementById('btn-phase-beats')?.addEventListener('click', addPhaseBeats);
-  document.getElementById('btn-timing-diagram')?.addEventListener('click', toggleTimingDialog);
-  document.getElementById('beat-strip-close')?.addEventListener('click', closeBeatStrip);
+  document.getElementById('beat-present').addEventListener('click', () => openPresenter());
+  document.getElementById('btn-present').addEventListener('click', () => openPresenter());
+  document.getElementById('btn-phase-beats').addEventListener('click', addPhaseBeats);
+  document.getElementById('btn-timing-diagram').addEventListener('click', toggleTimingDialog);
+  document.getElementById('beat-strip-close').addEventListener('click', closeBeatStrip);
   // Escape in the window closes it, as in the other windows -- after it has
   // let go of beats picked there, and not when a beat's name is typed.
-  beatStripEl?.addEventListener('keydown', (ev) => {
+  beatStripEl.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape' || ev.defaultPrevented || ['INPUT', 'TEXTAREA', 'SELECT'].includes(ev.target.tagName)) return;
     if (editor.selectedBeatIds.size > 1) return;
     ev.preventDefault();
@@ -2176,8 +2090,8 @@ export function installBeatsUi() {
     closeBeatStrip();
     canvasEl.focus({ preventScroll: true });
   });
-  document.getElementById('btn-beats')?.addEventListener('click', toggleBeatStrip);
-  document.getElementById('btn-window-beats')?.addEventListener('click', toggleBeatStrip);
-  document.getElementById('btn-window-timing')?.addEventListener('click', toggleTimingDialog);
-  if (beatStripEl) beatWindow = floatingWindow(beatStripEl, { key: 'beats', place: PLACE.bottomCenter, toggleKey: 'B', help: 'beats', short: true });
+  document.getElementById('btn-beats').addEventListener('click', toggleBeatStrip);
+  document.getElementById('btn-window-beats').addEventListener('click', toggleBeatStrip);
+  document.getElementById('btn-window-timing').addEventListener('click', toggleTimingDialog);
+  beatWindow = floatingWindow(beatStripEl, { key: 'beats', place: PLACE.bottomCenter, toggleKey: 'B', help: 'beats', short: true });
 }

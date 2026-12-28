@@ -49,24 +49,20 @@ function renderDeleteWording() {
   const forget = persistence.browserOnly && !persistence.deletesFile(editor.currentDocumentPath);
   if (forget === deleteWording) return;
   deleteWording = forget;
-  if (deleteCircuitBtn) {
-    setButtonText(deleteCircuitBtn, forget ? 'Remove from list…' : 'Delete design…');
-    deleteCircuitBtn.title = forget ? 'The file stays on disk' : '';
-  }
+  setButtonText(deleteCircuitBtn, forget ? 'Remove from list…' : 'Delete design…');
+  deleteCircuitBtn.title = forget ? 'The file stays on disk' : '';
 }
 
 function configureBrowserOnlyUi() {
   if (!persistence.browserOnly) return;
   // A browser cannot reveal a file in the file manager. The workspace
   // folder comes from the browser's own folder picker.
-  document.getElementById('btn-reveal-document')?.setAttribute('hidden', '');
+  document.getElementById('btn-reveal-document').setAttribute('hidden', '');
   const workspaceButton = document.getElementById('btn-workspace');
-  if (workspaceButton) {
-    setButtonText(workspaceButton, 'Open folder…');
-    workspaceButton.title = 'Workspace folder';
-  }
+  setButtonText(workspaceButton, 'Open folder…');
+  workspaceButton.title = 'Workspace folder';
   // A PDF comes from the browser's print dialog (print-pdf.js).
-  exportForm?.querySelector('input[name="format"][value="pdf"]')?.closest('label')?.setAttribute('title', writesPicturePdf() ? 'Each page is a picture' : 'Opens the print dialog: choose Save as PDF');
+  exportForm.querySelector('input[name="format"][value="pdf"]')?.closest('label')?.setAttribute('title', writesPicturePdf() ? 'Each page is a picture' : 'Opens the print dialog: choose Save as PDF');
 }
 
 // Each window keeps its own draft and says which document it shows, so two
@@ -167,8 +163,10 @@ export function displayPath(path) {
     : path || '';
 }
 
+const knownDocuments = () => [...(editor.workspaceState?.documents || []), ...(editor.workspaceState?.recent || [])];
+
 function documentNameForPath(path) {
-  const known = [...(editor.workspaceState?.documents || []), ...(editor.workspaceState?.recent || [])].find((document) => document.path === path);
+  const known = knownDocuments().find((document) => document.path === path);
   if (known) return known.name;
   return String(path).split(/[\\/]/).pop().replace(/\.json$/i, '');
 }
@@ -212,7 +210,10 @@ function syncFolderActions() {
   }
 }
 
-async function refreshCircuitList() {
+/** Read the list of designs again. The selector is made again when the list is
+ *  different, or with `anew`. */
+async function refreshCircuitList({ anew = false } = {}) {
+  if (anew) circuitSelectEl.dataset.signature = '';
   try {
     editor.workspaceState = await persistence.workspace();
   } catch (err) {
@@ -303,8 +304,7 @@ async function clearOpenedFiles() {
   if (!clear) return;
   try {
     const removed = await persistence.forgetOpened({ keep: editor.currentDocumentPath });
-    circuitSelectEl.dataset.signature = '';
-    await refreshCircuitList();
+    await refreshCircuitList({ anew: true });
     await documentListChanged();
     logLine(`Removed ${removed} file${removed === 1 ? '' : 's'} from the design list. The files stay on disk.`);
   } catch (err) {
@@ -325,8 +325,7 @@ export async function allowFolderAccess() {
       return;
     }
   }
-  circuitSelectEl.dataset.signature = '';
-  await refreshCircuitList();
+  await refreshCircuitList({ anew: true });
   await documentListChanged();
   logLine(`Opened folder “${name}”.`);
 }
@@ -487,6 +486,14 @@ function adoptWrittenHistory(sent, data) {
   if (history) editor.circuit.history = history;
   const text = historyText(sent);
   historyBase = !history || history.base === textHash(text) ? text : null;
+}
+
+/** The open design as in its file: `sent` was written, and its text is `text`. */
+function adoptWritten(sent, data, text) {
+  adoptWrittenHistory(sent, data);
+  editor.lastSavedSnapshot = text;
+  editor.lastSeenRevision = data.revision || null;
+  editor.lastCircuitTag = data.etag || null;
 }
 
 /**
@@ -741,11 +748,9 @@ function windowsChanged() {
   // The windows and the sketch themselves: what else is left out of
   // documentChanged (the saved names, a math label's measured size) is no
   // reason to write.
-  const windowsOf = (text) => {
-    try { const data = JSON.parse(text); return JSON.stringify([data.windows ?? null, data.sketch ?? null]); } catch { return null; }
-  };
-  return windowsOf(documentText()) !== windowsOf(editor.lastSavedSnapshot);
+  return windowsOf(JSON.parse(documentText())) !== windowsOf(JSON.parse(editor.lastSavedSnapshot));
 }
+const windowsOf = (data) => JSON.stringify([data.windows ?? null, data.sketch ?? null]);
 
 /**
  * Write the open design's window state into its file when that is all that
@@ -766,10 +771,7 @@ async function writeWindowState() {
     // lands in the catch below).
     const data = await persistence.save({ path }, sent, { overwrite: true, existing: true, historyBase, baseRevision: editor.lastSeenRevision });
     if (path !== editor.currentDocumentPath) return;
-    adoptWrittenHistory(sent, data);
-    editor.lastSavedSnapshot = text;
-    editor.lastSeenRevision = data.revision || null;
-    editor.lastCircuitTag = data.etag || null;
+    adoptWritten(sent, data, text);
   } catch { /* the windows' state waits for the next save */ } finally {
     editor.syncGeneration += 1;
   }
@@ -785,13 +787,9 @@ const keepWindowStateOnDiscard = () => windowStateInTurn(writeDiscardedWindowSta
 async function writeDiscardedWindowState() {
   const path = editor.currentDocumentPath;
   if (!path || !editor.lastSavedSnapshot) return;
-  let saved;
-  let now;
-  try {
-    saved = JSON.parse(editor.lastSavedSnapshot);
-    now = JSON.parse(documentText());
-  } catch { return; }
-  if (JSON.stringify([saved.windows ?? null, saved.sketch ?? null]) === JSON.stringify([now.windows ?? null, now.sketch ?? null])) return;
+  const saved = JSON.parse(editor.lastSavedSnapshot);
+  const now = JSON.parse(documentText());
+  if (windowsOf(saved) === windowsOf(now)) return;
   for (const key of ['windows', 'sketch']) {
     if (now[key]) saved[key] = now[key];
     else delete saved[key];
@@ -822,10 +820,7 @@ async function writeSavedDrawing({ history = null, base = historyBase } = {}) {
     const sent = { ...JSON.parse(text), ...(history ? { history } : {}) };
     const data = await persistence.save({ path }, sent, { overwrite: true, historyBase: base, baseRevision: editor.lastSeenRevision });
     if (path !== editor.currentDocumentPath) return false;
-    adoptWrittenHistory(sent, data);
-    editor.lastSavedSnapshot = text;
-    editor.lastSeenRevision = data.revision || null;
-    editor.lastCircuitTag = data.etag || null;
+    adoptWritten(sent, data, text);
     persistDraft();
     return true;
   } catch (err) {
@@ -887,7 +882,7 @@ function askWithDialog(dialog) {
  *  saved beside it where the workspace has none of their name, so its links
  *  and report sections keep finding them. One already there is left. */
 async function saveNamedExamples(dir) {
-  const known = [...(editor.workspaceState?.documents || []), ...(editor.workspaceState?.recent || [])];
+  const known = knownDocuments();
   const saved = [];
   for (const doc of namedExamples(editor.circuit, known)) {
     try {
@@ -921,11 +916,9 @@ export function requestDocumentAction(description, run, cancel = null) {
   // The dialog asks about one action: an earlier one that waits is canceled.
   pendingDocumentAction?.cancel?.();
   pendingDocumentAction = { run, cancel };
-  if (switchDialogMessage) {
-    switchDialogMessage.textContent = `"${editor.currentCircuitName || circuitNameEl.value.trim() || 'This design'}" has unsaved changes. Save them before ${description.charAt(0).toLowerCase()}${description.slice(1)}, or discard them?`;
-  }
+  switchDialogMessage.textContent = `"${editor.currentCircuitName || circuitNameEl.value.trim() || 'This design'}" has unsaved changes. Save them before ${description.charAt(0).toLowerCase()}${description.slice(1)}, or discard them?`;
   circuitSelectEl.value = editor.currentDocumentPath || '';
-  if (switchDialog) askWithDialog(switchDialog);
+  askWithDialog(switchDialog);
 }
 
 function requestCircuitLoad(path) {
@@ -951,8 +944,7 @@ export async function openDocumentDialog() {
     const choice = await showFileDialog(persistence, { mode: 'open', dir: editor.currentDocumentDir || editor.workspaceState?.workspace || '' });
     if (!choice) return;
     if (choice.paths?.length > 1) {
-      circuitSelectEl.dataset.signature = '';
-      await refreshCircuitList();
+      await refreshCircuitList({ anew: true });
       logLine(`Added ${choice.paths.length} designs to the design list. Press Shift+Backspace to see them in the Atlas.`);
     }
     requestCircuitLoad(choice.path);
@@ -977,8 +969,7 @@ export async function chooseWorkspaceFolder() {
   if (!choice) return false;
   try {
     editor.workspaceState = await persistence.setWorkspace(choice.path);
-    circuitSelectEl.dataset.signature = '';
-    await refreshCircuitList();
+    await refreshCircuitList({ anew: true });
     logLine(workspaceFolderMessage());
   } catch (err) {
     logLine(`Cannot change the workspace folder: ${err.message}`, 'error');
@@ -999,8 +990,7 @@ export async function addDocumentFiles() {
     return false;
   }
   if (!choice) return false;
-  circuitSelectEl.dataset.signature = '';
-  await refreshCircuitList();
+  await refreshCircuitList({ anew: true });
   const count = choice.paths?.length || 1;
   logLine(`Added ${count} design${count === 1 ? '' : 's'} to the design list.`);
   await documentListChanged();
@@ -1064,13 +1054,11 @@ export function renderSaveState() {
     editor.toolbarFitKey = fitKey;
     scheduleToolbarFit();
   }
-  const dirtyDot = document.getElementById('dirty-dot');
-  if (dirtyDot) dirtyDot.hidden = !dirty;
+  document.getElementById('dirty-dot').hidden = !dirty;
   renderModifiedTime(dirty);
-  if (deleteCircuitBtn) deleteCircuitBtn.disabled = !editor.currentDocumentPath || editor.deleteInFlight;
-  if (revealDocumentBtn) revealDocumentBtn.disabled = persistence.browserOnly || !editor.currentDocumentPath;
-  const renameButton = document.getElementById('btn-rename-document');
-  if (renameButton) renameButton.disabled = !canRenameDocument() || editor.saveInFlight > 0;
+  deleteCircuitBtn.disabled = !editor.currentDocumentPath || editor.deleteInFlight;
+  revealDocumentBtn.disabled = persistence.browserOnly || !editor.currentDocumentPath;
+  document.getElementById('btn-rename-document').disabled = !canRenameDocument() || editor.saveInFlight > 0;
   setAttr(circuitNameEl, 'title', editor.currentDocumentPath ? `Design name · ${displayPath(editor.currentDocumentPath)}` : 'Design name');
   renderDeleteWording();
   const saveButton = document.getElementById('btn-save');
@@ -1248,7 +1236,7 @@ function relinkOpenDesign(from, to, loaded, data) {
  *  to the design beside its document first (hierarchy.js linkedDocument), so
  *  a document keeps its links when its own folder has a `from`. */
 async function relinkWorkspace(from, to, renamedPath, dir) {
-  const known = [...(editor.workspaceState?.documents || []), ...(editor.workspaceState?.recent || [])]
+  const known = knownDocuments()
     .filter((doc) => (doc.kind === 'circuit' || !doc.kind) && !doc.missing && !doc.locked);
   const beside = async (doc) => known.some((other) => other.name === from && other.path !== renamedPath && other.dir === doc.dir)
     || (!!doc.dir && doc.dir !== dir && (await persistence.browse(doc.dir)).entries.some((entry) => entry.type === 'document' && entry.name === from));
@@ -1290,7 +1278,7 @@ let pendingDelete = null; // { paths, resolve }: what the delete dialog asks abo
  *  went, false when canceled. */
 export function deleteDocuments(paths) {
   const list = [...new Set(paths)].filter(Boolean);
-  if (!list.length || !deleteDialog || editor.deleteInFlight || pendingDelete) return Promise.resolve(false);
+  if (!list.length || editor.deleteInFlight || pendingDelete) return Promise.resolve(false);
   const forget = persistence.browserOnly && list.some((path) => !persistence.deletesFile(path));
   const what = list.length === 1 ? displayPath(list[0]) : `${list.length} designs: ${list.map(documentNameForPath).join(', ')}`;
   const unsaved = list.includes(editor.currentDocumentPath) && hasUnsavedChanges()
@@ -1298,10 +1286,8 @@ export function deleteDocuments(paths) {
   deleteDialogMessage.textContent = forget
     ? `This takes ${what} off the design list${unsaved}. The files stay on disk.`
     : `This permanently deletes ${what}${unsaved}. This cannot be undone.`;
-  const title = document.getElementById('delete-dialog-title');
-  if (title) title.textContent = forget ? 'Remove from the list?' : list.length === 1 ? 'Delete design file?' : `Delete ${list.length} design files?`;
-  const confirm = document.getElementById('confirm-delete');
-  if (confirm) setButtonText(confirm, forget ? 'Remove from list' : list.length === 1 ? 'Delete file' : 'Delete files');
+  document.getElementById('delete-dialog-title').textContent = forget ? 'Remove from the list?' : list.length === 1 ? 'Delete design file?' : `Delete ${list.length} design files?`;
+  setButtonText(document.getElementById('confirm-delete'), forget ? 'Remove from list' : list.length === 1 ? 'Delete file' : 'Delete files');
   askWithDialog(deleteDialog);
   return new Promise((resolve) => { pendingDelete = { paths: list, resolve, forget }; });
 }
@@ -1525,8 +1511,7 @@ async function openDroppedDocuments(dropped) {
     logLine(`Cannot open the dropped files: ${err.message}`, 'error');
     return;
   }
-  circuitSelectEl.dataset.signature = '';
-  await refreshCircuitList();
+  await refreshCircuitList({ anew: true });
   if (result.folder) {
     logLine(workspaceFolderMessage());
     await documentListChanged();
@@ -1656,58 +1641,48 @@ export function startSessionHeartbeat() {
 export function installDocumentSession() {
   configureBrowserOnlyUi();
 
-  if (deleteDialog) {
-    deleteDialog.addEventListener('close', async () => {
-      const pending = pendingDelete;
-      pendingDelete = null;
-      if (!pending) return;
-      pending.resolve(deleteDialog.returnValue === 'confirm' ? await runDelete(pending.paths, pending.forget) : false);
-    });
-  }
+  deleteDialog.addEventListener('close', async () => {
+    const pending = pendingDelete;
+    pendingDelete = null;
+    if (!pending) return;
+    pending.resolve(deleteDialog.returnValue === 'confirm' ? await runDelete(pending.paths, pending.forget) : false);
+  });
 
-  if (switchDialog) {
-    switchDialog.addEventListener('close', () => {
-      const action = pendingDocumentAction;
-      pendingDocumentAction = null;
-      if (switchDialog.returnValue === 'discard' && action) void keepWindowStateOnDiscard().then(() => action.run());
-      else if (switchDialog.returnValue === 'save' && action) {
-        // Saved first; a save that fails or is canceled keeps the design open.
-        void saveCircuit().then((saved) => {
-          if (saved) action.run();
-          else {
-            action.cancel?.();
-            circuitSelectEl.value = editor.currentDocumentPath || '';
-          }
-        });
-      } else {
-        action?.cancel?.();
-        circuitSelectEl.value = editor.currentDocumentPath || '';
-      }
-    });
-  }
+  switchDialog.addEventListener('close', () => {
+    const action = pendingDocumentAction;
+    pendingDocumentAction = null;
+    const keepOpen = () => {
+      action?.cancel?.();
+      circuitSelectEl.value = editor.currentDocumentPath || '';
+    };
+    if (switchDialog.returnValue === 'discard' && action) void keepWindowStateOnDiscard().then(() => action.run());
+    // Saved first; a save that fails or is canceled keeps the design open.
+    else if (switchDialog.returnValue === 'save' && action) void saveCircuit().then((saved) => (saved ? action.run() : keepOpen()));
+    else keepOpen();
+  });
 
-  newDocumentButton?.addEventListener('click', () => {
+  newDocumentButton.addEventListener('click', () => {
     for (const [button, menu] of toolbarMenus) closeToolbarMenu(button, menu);
     requestDocumentAction('Starting a new design', startNewDocument);
   });
 
-  deleteCircuitBtn?.addEventListener('click', askDeleteCircuit);
+  deleteCircuitBtn.addEventListener('click', askDeleteCircuit);
 
-  revealDocumentBtn?.addEventListener('click', revealCurrentDocument);
+  revealDocumentBtn.addEventListener('click', revealCurrentDocument);
 
-  document.getElementById('btn-open-file')?.addEventListener('click', openDocumentDialog);
+  document.getElementById('btn-open-file').addEventListener('click', openDocumentDialog);
 
-  document.getElementById('btn-save-as')?.addEventListener('click', () => saveCircuit({ saveAs: true }));
+  document.getElementById('btn-save-as').addEventListener('click', () => saveCircuit({ saveAs: true }));
 
-  document.getElementById('btn-workspace')?.addEventListener('click', chooseWorkspaceFolder);
+  document.getElementById('btn-workspace').addEventListener('click', chooseWorkspaceFolder);
 
-  document.getElementById('btn-share-design')?.addEventListener('click', () => shareDesigns());
+  document.getElementById('btn-share-design').addEventListener('click', () => shareDesigns());
 
-  document.getElementById('btn-share-all')?.addEventListener('click', () => shareDesigns({ all: true }));
+  document.getElementById('btn-share-all').addEventListener('click', () => shareDesigns({ all: true }));
 
   circuitNameEl.addEventListener('input', () => { circuitNameEl.classList.remove('needs-name'); renderSaveState(); });
 
-  document.getElementById('btn-rename-document')?.addEventListener('click', beginDocumentRename);
+  document.getElementById('btn-rename-document').addEventListener('click', beginDocumentRename);
   circuitNameEl.addEventListener('keydown', (ev) => {
     // Naming a design never saved, or a saved one anew: Enter saves it (a copy).
     if (!renaming && ev.key === 'Enter' && circuitNameEl.value.trim() && (!editor.currentDocumentPath || savesAsCopy())) {
