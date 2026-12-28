@@ -109,6 +109,9 @@ function memoryStorage(initial = {}) {
   };
 }
 
+/** The persistence of one page load, its stores in memory. */
+const adapterWith = (options) => createBrowserPersistenceAdapter({ storage: memoryStorage(), windowImpl: {}, handleStore: memoryHandleStore(), ...options });
+
 test('without file handles, opened files live for the page only and Save downloads', async () => {
   const storage = memoryStorage();
   const downloads = [];
@@ -118,12 +121,11 @@ test('without file handles, opened files live for the page only and Save downloa
   ];
   const options = {
     storage,
-    windowImpl: {},
     handleStore: null,
     pickOpenFile: async () => files,
     download: (contents, name, type) => downloads.push({ contents, name, type }),
   };
-  const persistence = createBrowserPersistenceAdapter(options);
+  const persistence = adapterWith(options);
 
   const opened = await persistence.pickFile({ mode: 'open' });
   assert.deepEqual(opened.paths, ['browser://amp.json', 'browser://bias.json']);
@@ -139,7 +141,7 @@ test('without file handles, opened files live for the page only and Save downloa
   // Nothing is copied into browser storage, so a reload has no second
   // version of the file to offer.
   assert.equal(storage.values.size, 0);
-  assert.deepEqual((await createBrowserPersistenceAdapter(options).workspace()).documents, []);
+  assert.deepEqual((await adapterWith(options).workspace()).documents, []);
 
   const exported = await persistence.exportFiles({ name: 'amp', formats: ['svg'], svg: '<svg></svg>' });
   assert.deepEqual(exported.paths, ['Browser downloads/amp.svg']);
@@ -156,12 +158,7 @@ test('a document from the old browser cache stays listed until it is saved to a 
   const disk = fakeDisk();
   const target = disk.folder('home');
   const storage = memoryStorage({ 'mosfeteer:browser-documents': JSON.stringify({ amp: drawing() }) });
-  const persistence = createBrowserPersistenceAdapter({
-    storage,
-    windowImpl: {},
-    handleStore: memoryHandleStore(),
-    pickSaveFile: async () => ({ name: 'amp.json', handle: await target.getFileHandle('amp.json', { create: true }) }),
-  });
+  const persistence = adapterWith({ storage, pickSaveFile: async () => ({ name: 'amp.json', handle: await target.getFileHandle('amp.json', { create: true }) }) });
   assert.deepEqual((await persistence.workspace()).documents.map(({ path }) => path), ['browser://amp']);
 
   const saved = await persistence.save({ path: 'browser://amp' }, drawing(), { overwrite: true });
@@ -178,7 +175,7 @@ test('opened files stay linked to disk: Save writes them in place, also after a 
   const handleStore = memoryHandleStore();
   const windowImpl = { showOpenFilePicker: async () => [await home.getFileHandle('amp.json')] };
   const options = { storage: memoryStorage(), windowImpl, handleStore, download: () => assert.fail('nothing is downloaded') };
-  const persistence = createBrowserPersistenceAdapter(options);
+  const persistence = adapterWith(options);
 
   const opened = await persistence.pickFile({ mode: 'open' });
   assert.equal(opened.path, 'browser://amp.json');
@@ -195,7 +192,7 @@ test('opened files stay linked to disk: Save writes them in place, also after a 
   // After a reload the browser wants permission again: the file is listed
   // as locked, and only an interactive open asks for access.
   disk.permission = 'prompt';
-  const reloaded = createBrowserPersistenceAdapter(options);
+  const reloaded = adapterWith(options);
   assert.deepEqual((await reloaded.workspace()).documents, [{ name: 'amp', path: opened.path, kind: 'circuit', locked: true }]);
   await assert.rejects(reloaded.load(opened.path), (error) => error.code === 'needs-access' && error.mode === 'read');
   assert.equal(disk.requests, 0);
@@ -214,11 +211,7 @@ test('opened files stay linked to disk: Save writes them in place, also after a 
 test('saving over a file another window changed asks first', async () => {
   const disk = fakeDisk();
   const home = disk.folder('home', { 'amp.json': JSON.stringify(drawing()) });
-  const persistence = createBrowserPersistenceAdapter({
-    storage: memoryStorage(),
-    windowImpl: { showOpenFilePicker: async () => [await home.getFileHandle('amp.json')] },
-    handleStore: memoryHandleStore(),
-  });
+  const persistence = adapterWith({ windowImpl: { showOpenFilePicker: async () => [await home.getFileHandle('amp.json')] } });
   const { path } = await persistence.pickFile({ mode: 'open' });
   await persistence.load(path, { open: true });
   disk.touch(home, 'amp.json', JSON.stringify({ ...drawing(), tags: ['theirs'] }));
@@ -233,11 +226,7 @@ test('saving over a file another window changed asks first', async () => {
 test('a save over a newer file asks also after the Atlas read that file', async () => {
   const disk = fakeDisk();
   const home = disk.folder('home', { 'amp.json': JSON.stringify(drawing()) });
-  const persistence = createBrowserPersistenceAdapter({
-    storage: memoryStorage(),
-    windowImpl: { showOpenFilePicker: async () => [await home.getFileHandle('amp.json')] },
-    handleStore: memoryHandleStore(),
-  });
+  const persistence = adapterWith({ windowImpl: { showOpenFilePicker: async () => [await home.getFileHandle('amp.json')] } });
   const { path } = await persistence.pickFile({ mode: 'open' });
   const { revision: baseRevision } = await persistence.load(path, { open: true });
   disk.touch(home, 'amp.json', JSON.stringify({ ...drawing(), tags: ['theirs'] }));
@@ -252,7 +241,7 @@ test('a save over a newer file asks also after the Atlas read that file', async 
 test('a save for an existing file only does not bring back a deleted one', async () => {
   const disk = fakeDisk();
   const folder = disk.folder('designs', { 'amp.json': json(drawing()) });
-  const adapter = createBrowserPersistenceAdapter({ storage: null, windowImpl: { showDirectoryPicker: async () => folder }, handleStore: null });
+  const adapter = adapterWith({ storage: null, windowImpl: { showDirectoryPicker: async () => folder }, handleStore: null });
   await adapter.pickFile({ mode: 'folder' });
   await adapter.workspace();
   const path = 'browser://designs/amp.json';
@@ -283,7 +272,7 @@ test('a folder is the workspace: listed, saved into, and deleted from in place',
     },
     handleStore,
   };
-  const persistence = createBrowserPersistenceAdapter(options);
+  const persistence = adapterWith(options);
   assert.deepEqual(await persistence.pickFile({ mode: 'folder' }), { path: 'designs' });
   const listed = await persistence.setWorkspace('designs');
   assert.equal(listed.workspace, 'designs');
@@ -308,7 +297,7 @@ test('a folder is the workspace: listed, saved into, and deleted from in place',
 
   // A reload finds the folder again, locked until the user allows access.
   disk.permission = 'prompt';
-  const reloaded = createBrowserPersistenceAdapter(options);
+  const reloaded = adapterWith(options);
   const locked = await reloaded.workspace();
   assert.deepEqual(locked.folder, { name: 'designs', locked: true, writable: true });
   assert.deepEqual(locked.documents, []);
@@ -325,7 +314,7 @@ test('a Save goes to the design\'s own file when the list does not have it', asy
   const designs = disk.folder('designs', { 'amp.json': json(drawing()), 'circuit.json': json(other.toJSON()) });
   let picked = designs;
   const options = { storage: memoryStorage(), windowImpl: { showDirectoryPicker: async () => picked }, handleStore: memoryHandleStore() };
-  const before = createBrowserPersistenceAdapter(options);
+  const before = adapterWith(options);
   await before.pickFile({ mode: 'folder' });
   const { path, revision } = (await before.workspace()).documents[0];
   const others = () => designs.files.get('circuit.json').text;
@@ -333,7 +322,7 @@ test('a Save goes to the design\'s own file when the list does not have it', asy
 
   // After a reload the folder waits for permission, and lists nothing.
   disk.permission = 'prompt';
-  const reloaded = createBrowserPersistenceAdapter(options);
+  const reloaded = adapterWith(options);
   await reloaded.workspace();
   await assert.rejects(reloaded.save({ path }, drawing(), { overwrite: true, baseRevision: revision }), { code: 'needs-access' });
   disk.activation = true;
@@ -360,7 +349,7 @@ test('a Save in a folder adds a save point read against the file it replaces', a
   const { historyEntries, historyText } = await import('../src/core/save-history.js');
   const disk = fakeDisk();
   const designs = disk.folder('designs', {});
-  const persistence = createBrowserPersistenceAdapter({ storage: memoryStorage(), windowImpl: { showDirectoryPicker: async () => designs }, handleStore: memoryHandleStore() });
+  const persistence = adapterWith({ windowImpl: { showDirectoryPicker: async () => designs } });
   await persistence.pickFile({ mode: 'folder' });
   await persistence.setWorkspace('designs');
   const circuit = new Circuit();
@@ -378,9 +367,7 @@ test('a Save in a folder adds a save point read against the file it replaces', a
 
 test('without a folder picker, a folder is read once and saving downloads', async () => {
   const downloads = [];
-  const persistence = createBrowserPersistenceAdapter({
-    storage: memoryStorage(),
-    windowImpl: {},
+  const persistence = adapterWith({
     handleStore: null,
     pickFolder: async () => ({ name: 'designs', files: [{ fileName: 'amp.json', state: drawing() }] }),
     download: (contents, name) => downloads.push(name),
@@ -398,7 +385,7 @@ test('without a folder picker, a folder is read once and saving downloads', asyn
 test('dropped files and folders keep their handles', async () => {
   const disk = fakeDisk();
   const designs = disk.folder('designs', { 'amp.json': JSON.stringify(drawing()), 'notes.txt': '' });
-  const persistence = createBrowserPersistenceAdapter({ storage: memoryStorage(), windowImpl: {}, handleStore: memoryHandleStore() });
+  const persistence = adapterWith();
   const item = (handle) => ({ kind: 'file', getAsFileSystemHandle: async () => handle });
 
   const files = await persistence.openDropped({
@@ -414,7 +401,7 @@ test('dropped files and folders keep their handles', async () => {
   assert.deepEqual((await persistence.workspace()).documents.map(({ path }) => path), ['browser://designs/amp.json']);
 
   // Without handles the dropped file's contents are opened for this page.
-  const plain = createBrowserPersistenceAdapter({ storage: memoryStorage(), windowImpl: {}, handleStore: null });
+  const plain = adapterWith({ handleStore: null });
   const dropped = await plain.openDropped({ items: [{ kind: 'file' }], files: [{ name: 'bias.json', text: async () => JSON.stringify(drawing()) }] });
   assert.deepEqual(dropped.paths, ['browser://bias.json']);
 });
@@ -424,7 +411,7 @@ test('opened files leave the list all at once, keeping the open one', async () =
   const home = disk.folder('home', { 'a.json': '{}', 'b.json': '{}', 'c.json': '{}' });
   const handleStore = memoryHandleStore();
   const storage = memoryStorage({ 'mosfeteer:browser-documents': JSON.stringify({ old: drawing() }) });
-  const persistence = createBrowserPersistenceAdapter({
+  const persistence = adapterWith({
     storage,
     windowImpl: { showOpenFilePicker: async () => Promise.all(['a.json', 'b.json', 'c.json'].map((name) => home.getFileHandle(name))) },
     handleStore,
@@ -447,7 +434,7 @@ test('file pickers start next to the file last opened or saved, also after a rel
     showSaveFilePicker: async (options) => { starts.push(options.startIn); return home.getFileHandle(options.suggestedName, { create: true }); },
   };
   const options = { storage: memoryStorage(), windowImpl, handleStore };
-  const persistence = createBrowserPersistenceAdapter(options);
+  const persistence = adapterWith(options);
   const { path } = await persistence.pickFile({ mode: 'open' });
   assert.equal(starts[0], undefined);
   await persistence.load(path, { open: true });
@@ -458,7 +445,7 @@ test('file pickers start next to the file last opened or saved, also after a rel
   assert.equal(saved.path, 'browser://mixer.json');
   assert.ok(home.files.has('mixer.json'));
 
-  await createBrowserPersistenceAdapter(options).pickFile({ mode: 'save', name: 'bias' });
+  await adapterWith(options).pickFile({ mode: 'save', name: 'bias' });
   assert.equal(starts[2].folder, home);
   assert.equal(starts[2].name, 'mixer.json');
 });
@@ -475,7 +462,7 @@ test('an export folder is its own: exports are written there and the workspace s
     windowImpl: { showDirectoryPicker: async () => picks.shift() },
     handleStore,
   };
-  const persistence = createBrowserPersistenceAdapter({ ...options, download: (contents, name) => downloads.push(name) });
+  const persistence = adapterWith({ ...options, download: (contents, name) => downloads.push(name) });
   assert.equal(persistence.canChooseExportFolder, true);
   await persistence.pickFile({ mode: 'folder' });
   assert.deepEqual(await persistence.pickFile({ mode: 'export-folder' }), { path: 'figures' });
@@ -495,7 +482,7 @@ test('an export folder is its own: exports are written there and the workspace s
   // A reload remembers it; access comes back on the export click.
   disk.permission = 'prompt';
   disk.activation = true;
-  const reloaded = createBrowserPersistenceAdapter(options);
+  const reloaded = adapterWith(options);
   await reloaded.prepareExport({ name: 'amp', formats: ['svg'], dir: 'figures' });
   assert.equal(disk.permission, 'granted');
   assert.equal((await reloaded.workspace()).workspace, 'designs');
@@ -525,7 +512,7 @@ const pickedFile = (name, text) => ({ name, text: async () => text });
 test('the folder that the browser keeps is the workspace: saved into, listed after a reload, renamed, and deleted from', async () => {
   const files = memoryFiles();
   let asked = 0;
-  const open = () => createBrowserPersistenceAdapter({ storage: memoryStorage(), handleStore: memoryHandleStore(), windowImpl: {}, designsFolder: appFolder({ files, persist: () => { asked += 1; } }) });
+  const open = () => adapterWith({ designsFolder: appFolder({ files, persist: () => { asked += 1; } }) });
   const first = open();
   const empty = await first.workspace();
   assert.deepEqual(empty.folder, { name: 'My designs', locked: false, writable: true, inBrowser: true });
@@ -551,7 +538,7 @@ test('the folder that the browser keeps is the workspace: saved into, listed aft
 test('opened files are copied into that folder: the same one is found again, a different one gets a number', async () => {
   const files = memoryFiles();
   let picked = [];
-  const adapter = createBrowserPersistenceAdapter({ storage: memoryStorage(), handleStore: memoryHandleStore(), windowImpl: {}, designsFolder: appFolder({ files, persist: () => {} }), pickOpenFile: async () => picked });
+  const adapter = adapterWith({ designsFolder: appFolder({ files, persist: () => {} }), pickOpenFile: async () => picked });
   const text = json(named(drawing(), 'amp'));
   picked = [pickedFile('amp.json', text), pickedFile('notes.json', '{"a": 1'), pickedFile('bias.json', text)];
   assert.equal((await adapter.pickFile({ mode: 'open' })).paths.length, 2, 'the file that is no design does not stop the others');
@@ -567,8 +554,8 @@ test('opened files are copied into that folder: the same one is found again, a d
 test('copies go out of that folder, and a full or refused storage says so', async () => {
   const files = memoryFiles();
   const downloads = [];
-  const options = { storage: memoryStorage(), handleStore: memoryHandleStore(), windowImpl: {}, download: (contents, name) => downloads.push([name, contents]) };
-  const adapter = createBrowserPersistenceAdapter({ ...options, designsFolder: appFolder({ files, persist: () => {} }) });
+  const options = { storage: memoryStorage(), handleStore: memoryHandleStore(), download: (contents, name) => downloads.push([name, contents]) };
+  const adapter = adapterWith({ ...options, designsFolder: appFolder({ files, persist: () => {} }) });
   assert.deepEqual(await adapter.shareCopies(), { count: 0, way: null });
   const { path } = await adapter.save({ name: 'amp' }, drawing());
   await adapter.save({ name: 'bias' }, drawing());
@@ -579,7 +566,7 @@ test('copies go out of that folder, and a full or refused storage says so', asyn
   files.write = async () => { throw Object.assign(new Error('quota'), { name: 'QuotaExceededError' }); };
   await assert.rejects(adapter.save({ path }, drawing(), { overwrite: true }), /no more space for designs/);
   // A private window that refuses the storage: the page works, and Save downloads.
-  const refused = createBrowserPersistenceAdapter({ ...options, designsFolder: appFolder({ files: { ...files, all: async () => { throw new Error('denied'); } } }) });
+  const refused = adapterWith({ ...options, designsFolder: appFolder({ files: { ...files, all: async () => { throw new Error('denied'); } } }) });
   assert.equal((await refused.workspace()).folder, null);
   assert.equal((await refused.save({ name: 'amp' }, drawing())).downloaded, true);
 });
