@@ -545,8 +545,18 @@ function wireCost(circuit, inputs) {
  *  above the gates (rails), or each that one gate reads in line before it;
  *  and the other inputs beside the gates that read them, or in one list. */
 function clearestLayouts(circuit, result) {
-  const modes = loneInverters(result.nodes).size ? ['rails', 'inline'] : ['rails'];
-  return modes.flatMap((mode) => ['ordered', 'nearest', false].map((beside) => {
+  const lone = loneInverters(result.nodes);
+  const inputs = result.nodes.filter((node) => node.kind === 'input').length;
+  const layouts = (lone.size ? ['rails', 'inline'] : ['rails']).flatMap((mode) => {
+    // Only an input with no complement gate can stand beside the gates:
+    // with none of them, the three layouts are one, and with one, its order is.
+    const inverted = result.nodes.filter((node) => inputComplement(node) && !(mode === 'inline' && lone.has(node))).length;
+    const free = inputs - inverted;
+    return (free > 1 ? ['ordered', 'nearest', false] : free ? ['ordered', false] : ['ordered']).map((beside) => ({ mode, beside }));
+  });
+  // Nothing to compare: the layout is drawn one time, in the drawing itself.
+  if (layouts.length === 1) return layouts;
+  return layouts.map(({ mode, beside }) => {
     const trial = new circuit.constructor();
     try {
       layOut(trial, result, { x: 0, y: 0 }, mode, [], beside);
@@ -554,7 +564,7 @@ function clearestLayouts(circuit, result) {
     } catch {
       return { mode, beside, cost: Infinity };
     }
-  })).sort((a, b) => a.cost - b.cost);
+  }).sort((a, b) => a.cost - b.cost);
 }
 
 /**

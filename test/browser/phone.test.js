@@ -1393,6 +1393,26 @@ test('on a phone Plots in the analysis window brings the open Plots window to th
   }
 });
 
+test('on a phone the mode bar of the analysis window shows the chosen mode in full', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    await h.key('S');
+    await h.until(`!document.getElementById('analysis-dialog').hidden`);
+    // The part of the chosen name that the bar cuts off, in pixels.
+    const cut = () => h.evaluate(`(() => { const bar = document.querySelector('.analysis-mode').getBoundingClientRect(); const on = document.querySelector('.analysis-mode [aria-pressed="true"]').getBoundingClientRect(); return Math.max(0, bar.left - on.left, on.right - bar.right); })()`);
+    for (const mode of ['synthesis', 'circuit']) {
+      await h.evaluate(`document.querySelector('.analysis-mode [data-mode="${mode}"]').click()`);
+      await h.settle();
+      assert.ok(await cut() < 1, `${mode}: ${await cut()} px cut off`);
+    }
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
 test('the phone dialogs keep their rows, their headings, and their width', async () => {
   const h = await start({ docs: { amp: amplifier(), beats: withBeats() }, ...PHONE });
   try {

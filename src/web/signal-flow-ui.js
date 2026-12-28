@@ -218,6 +218,14 @@ function circuitChildren() {
   return [...scroll.children].filter((child) => !own.has(child));
 }
 
+/** Scroll the mode bar as far as the chosen mode needs to show in full. On a
+ *  phone, the bar is one row that is wider than the window. */
+function showMode() {
+  const view = modeBar.getBoundingClientRect();
+  const box = modeBar.querySelector('[aria-pressed="true"]')?.getBoundingClientRect();
+  if (box) modeBar.scrollLeft += Math.min(0, box.left - view.left) + Math.max(0, box.right - view.right);
+}
+
 function setMode(next, { user = false } = {}) {
   mode = next;
   if (user) chosenThisSession = true;
@@ -235,6 +243,7 @@ function setMode(next, { user = false } = {}) {
     for (const button of spec.actions) button.classList.toggle('analysis-mode-hidden', spec !== extra);
   }
   for (const button of modeBar.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+  showMode();
   const title = document.getElementById('analysis-dialog-title');
   if (title) title.textContent = extra ? extra.title : flow ? 'Signal-flow analysis' : 'Small-signal analysis';
   setPlotsMode(extra ? extra.mode : flow ? 'signal-flow' : 'circuit');

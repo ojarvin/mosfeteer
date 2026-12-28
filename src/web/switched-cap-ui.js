@@ -720,7 +720,7 @@ export function installSwitchedCapUi() {
         el('button', { type: 'button', class: 'sc-calc-write', text: 'To sizing', title: 'Write the capacitances to the sizing table', onclick: writeSizing }),
       ]),
       el('div', { class: 'sc-calc-result', 'aria-live': 'polite' }),
-      el('p', { class: 'field-hint', text: 'The input-referred RMS noise in the band up to f_s/2, and its white-noise density.' }),
+      el('p', { class: 'field-hint' }, ['The input-referred RMS noise in the band up to ', math('f_s/2'), ', and its white-noise density.']),
     ]),
     el('fieldset', { class: 'analysis-approximations signal-flow-coefficients sc-values', hidden: true }, [
       el('legend', { text: 'Values' }),

@@ -174,3 +174,17 @@ test('a sampled path keeps the poles and zeros of a filter much slower than the 
   assert.ok(size(w / (2 * Math.PI)) < 1e-3, `at the notch: ${size(w / (2 * Math.PI))}`);
   assert.ok(Math.abs(size(w / (4 * Math.PI)) - 0.75 / Math.hypot(0.75, 0.5)) < 1e-3, `an octave below: ${size(w / (4 * Math.PI))}`);
 });
+
+test('the zeros of a third-order loop with one leaky integrator are real: two at z = 1, one beside them', () => {
+  const circuit = network([
+    ['input', 'U', null, { p: 'u' }], ['signal_sum', 'S1', null, { w: 'u', s: 'f1', e: 'e1' }, ['s']], ['tf_s', 'H1', '0.2/(s + 0.001)', { in: 'e1', out: 'x1' }],
+    ['signal_sum', 'S2', null, { w: 'x1', s: 'f2', e: 'e2' }, ['s']], ['tf_s', 'H2', '0.5/s', { in: 'e2', out: 'x2' }],
+    ['signal_sum', 'S3', null, { w: 'x2', s: 'f3', e: 'e3' }, ['s']], ['tf_s', 'H3', '1/s', { in: 'e3', out: 'x3' }],
+    ['sampler', 'SMP1', 'T', { in: 'x3', out: 'y' }], ['quantizer', 'QZ1', '17', { in: 'y', out: 'v' }], ['output', 'V', null, { p: 'v' }], ['tf_dac', 'D1', null, { in: 'v', out: 'd' }],
+    ['gain', 'K1', '1', { in: 'd', out: 'f1' }], ['gain', 'K2', '1', { in: 'd', out: 'f2' }], ['gain', 'K3', '1.2', { in: 'd', out: 'f3' }],
+  ]);
+  const [ntf] = resultOf(circuit, { T: 1 }, { U: 'zero', QZ1: 'input' });
+  assert.deepEqual(ntf.zeros.slice(0, 2), [{ re: 1, im: 0 }, { re: 1, im: 0 }]);
+  assert.equal(ntf.zeros.length, 3);
+  assert.ok(ntf.zeros[2].im === 0 && Math.abs(ntf.zeros[2].re - Math.exp(-0.001)) < 1e-8, JSON.stringify(ntf.zeros));
+});

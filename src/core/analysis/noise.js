@@ -134,13 +134,13 @@ function referralsOf(request) {
 
 /**
  * Low-frequency noise rows from the solved noise columns. `transfer` is the
- * exact `A_v(s)`; `helpers` supplies the engine's DC limit, approximation, and
- * compaction so the terms follow the same presentation rules as each other
- * row. A generator whose transfer has no finite DC limit (an AC-coupled
- * path) is listed in `unreferred` rather than guessed.
+ * exact `A_v(s)`; `helpers` supplies the engine's DC limit, approximation,
+ * compaction, and cancellation so the terms follow the same presentation
+ * rules as each other row. A generator whose transfer has no finite DC
+ * limit (an AC-coupled path) is listed in `unreferred` rather than guessed.
  */
 export function buildNoiseReport(queries, transfer, request, helpers) {
-  const { ops, dcLimit, approximate, compact } = helpers;
+  const { ops, dcLimit, approximate, compact, cancel } = helpers;
   const columns = queries || [];
   const gain = dcLimit(transfer); // null when infinite: an integrator
   const assumptions = [];
@@ -168,8 +168,10 @@ export function buildNoiseReport(queries, transfer, request, helpers) {
       }
       const approximation = approximate(exact);
       assumptions.push(...approximation.assumptions);
+      // The two DC limits write the determinant in two ways, and the
+      // approximation reduces each: the common factor goes before the square.
       const squared = (value) => compact(ops.mul(value, value));
-      perReferral[referral].push({ source, exact: squared(exact), selected: squared(approximation.selected) });
+      perReferral[referral].push({ source, exact: squared(exact), selected: squared(cancel(approximation.selected)) });
     }
   }
   const rows = [];

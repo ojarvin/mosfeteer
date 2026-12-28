@@ -182,7 +182,8 @@ function monomial(value) {
   const result = new Map();
   for (const factor of value.kind === 'multiply' ? value.factors : [value]) {
     if (factor.kind === 'number') {
-      if (factor.numerator !== factor.denominator) return null;
+      // A sign or a number changes no order of size: g_m2 r_o5 is negligible
+      // beside a larger product also when it is subtracted.
       continue;
     }
     const base = factor.kind === 'power' ? factor.base : factor;

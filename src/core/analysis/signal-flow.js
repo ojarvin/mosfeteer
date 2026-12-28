@@ -1436,6 +1436,28 @@ function numericRoots(list) {
   return dense ? polynomialRoots(dense) : null;
 }
 
+/** The coefficients of a sampled loop keep about 12 digits. */
+const SAMPLED_ROUNDOFF = 1e-11;
+
+/** The roots of a numerator in z. Those at z = 1, one for each integrator of
+ *  a loop, are divided out first: beside a leaky integrator's root near 1,
+ *  round-off splits two of them into a complex pair. */
+function zerosInZ(list) {
+  let rest = list?.length ? denseFrom(list) : null;
+  if (!rest) return null;
+  const ones = [];
+  const size = Math.max(...rest.map(Math.abs));
+  for (;;) {
+    // By synthetic division: the partial sums from the top, the last the value at 1.
+    let sum = 0;
+    const sums = rest.map((_, i) => (sum += rest[rest.length - 1 - i])).reverse();
+    if (rest.length < 2 || Math.abs(sums[0]) > SAMPLED_ROUNDOFF * size) break;
+    ones.push({ re: 1, im: 0 });
+    rest = sums.slice(1);
+  }
+  return [...ones, ...polynomialRoots(rest)];
+}
+
 /** A complex number the way a reader wants it (number-text.js). */
 export function complexText(root) {
   const fmt = (x) => numberText(Math.abs(x) < 1e-12 ? 0 : x);
@@ -2218,7 +2240,7 @@ export function numericRootsOf(value) {
   if (hasDelays(value)) return { zeros: null, poles: null, delayed: true };
   return {
     delayed: false,
-    zeros: numericRoots(coefficientList(value.numerator, variable)),
+    zeros: variable === 'z' ? zerosInZ(coefficientList(value.numerator, variable)) : numericRoots(coefficientList(value.numerator, variable)),
     poles: numericRoots(coefficientList(value.denominator, variable)),
   };
 }
