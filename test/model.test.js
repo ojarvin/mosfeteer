@@ -752,14 +752,6 @@ test('worldTerminals and bboxWorld', () => {
   assert.deepEqual(r.bboxWorld(), { x: 320, y: -40, w: 160, h: 80 });
 });
 
-test('countTerminals counts all symbol terminals', () => {
-  const c = new Circuit();
-  c.addComponent('resistor');
-  c.addComponent('nmos');
-  c.addComponent('ground');
-  assert.equal(c.countTerminals(), 2 + 3 + 1);
-});
-
 test('connect creates a net and adds terminals', () => {
   const c = new Circuit();
   const r1 = c.addComponent('resistor', { x: 80, y: 0 });

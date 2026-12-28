@@ -47,14 +47,12 @@ export function canonicalNetName(name) {
  * entering a marker value (or child label) makes that instance local. */
 export const REFERENCE_MARKER_TYPES = Object.freeze(['ground', 'supply', 'vcm']);
 const REFERENCE_MARKER_INFO = Object.freeze({
-  ground: Object.freeze({ terminal: 'gnd', globalName: RAIL_NAMES.ground, labelOffset: { x: 0, y: 120 } }),
-  supply: Object.freeze({ terminal: 'p', globalName: RAIL_NAMES.supply, labelOffset: { x: 0, y: -120 } }),
-  vcm: Object.freeze({ terminal: 'vcm', globalName: RAIL_NAMES.vcm, labelOffset: { x: 0, y: 120 } }),
+  // `GND` stays a name of this rail; new unnamed ground markers use
+  // `V_{SS}` (which `VSS` also spells, rail-names.js).
+  ground: Object.freeze({ terminal: 'gnd', globalName: RAIL_NAMES.ground, nameKeys: [RAIL_NAMES.ground, 'GND'].map(railNameKey), labelOffset: { x: 0, y: 120 } }),
+  supply: Object.freeze({ terminal: 'p', globalName: RAIL_NAMES.supply, nameKeys: [railNameKey(RAIL_NAMES.supply)], labelOffset: { x: 0, y: -120 } }),
+  vcm: Object.freeze({ terminal: 'vcm', globalName: RAIL_NAMES.vcm, nameKeys: [railNameKey(RAIL_NAMES.vcm)], labelOffset: { x: 0, y: 120 } }),
 });
-
-// Keep `GND` as a compatibility alias; new unnamed ground markers use
-// `V_{SS}` (which `VSS` also spells, rail-names.js).
-const REFERENCE_MARKER_LEGACY_GLOBAL_NAMES = Object.freeze({ ground: Object.freeze(['GND']) });
 
 // A schematic block's origin is its center. An even number of cells per side
 // keeps that center, and so each perimeter terminal after a snapped move or
@@ -122,7 +120,7 @@ export function normalizeSavedNames(names) {
  *  file renamed outside the editor keeps them, so a link to a former name
  *  can still find it (core/workspace-check.js). */
 export function nextSavedNames(names, name) {
-  return normalizeSavedNames([name, ...(Array.isArray(names) ? names : [])]);
+  return normalizeSavedNames([name, ...listOf(names)]);
 }
 
 /** A document's tags, normalized: trimmed, no leading `#`, unique, in order. */
@@ -142,20 +140,9 @@ export function referenceMarkerInfo(type) {
   return REFERENCE_MARKER_INFO[type] || null;
 }
 
-function referenceMarkerGlobalNames(typeOrInfo) {
-  const info = typeof typeOrInfo === 'string' ? referenceMarkerInfo(typeOrInfo) : typeOrInfo;
-  if (!info) return [];
-  const type = Object.entries(REFERENCE_MARKER_INFO).find(([, value]) => value === info)?.[0];
-  return [info.globalName, ...(REFERENCE_MARKER_LEGACY_GLOBAL_NAMES[type] || [])];
-}
-
-// Each marker type's rail names, as railNameKey compares them.
-const globalNameKeys = new Map();
-
 export function isReferenceMarkerGlobalName(typeOrInfo, name) {
   const info = typeof typeOrInfo === 'string' ? referenceMarkerInfo(typeOrInfo) : typeOrInfo;
-  if (!globalNameKeys.has(info)) globalNameKeys.set(info, new Set(referenceMarkerGlobalNames(info).map(railNameKey)));
-  return globalNameKeys.get(info).has(railNameKey(name));
+  return !!info && info.nameKeys.includes(railNameKey(name));
 }
 
 export function isReferenceMarker(component) {
@@ -333,13 +320,10 @@ export const LABEL_FONT_SIZE = LABEL_FONT_SIZES.normal;
 const _UNIT = LABEL_FONT_SIZE * (LABEL_CHAR_W / 12); // ~30.7 per default char
 const _NARROW = new Set(`i l I t f r j 1 2 3 . , : ; ' " ! | ( ) [ ] - / * ~ ^ \` _ space-empty`);
 const _WIDE = new Set(`m w M W @ # $ % & 0 6 8 9`);
-
-const _NARROW_SET = new Set(_NARROW);
-const _WIDE_SET = new Set(_WIDE);
 function charWidth(c) {
   if (c === ' ') return _UNIT * 0.5;
-  if (_NARROW_SET.has(c)) return _UNIT * 0.5;
-  if (_WIDE_SET.has(c) || (c >= 'A' && c <= 'Z')) return _UNIT * 1.1;
+  if (_NARROW.has(c)) return _UNIT * 0.5;
+  if (_WIDE.has(c) || (c >= 'A' && c <= 'Z')) return _UNIT * 1.1;
   return _UNIT;
 }
 
@@ -461,18 +445,14 @@ export const MATH_LABEL_PAD = 6;
 export const SHAPE_KINDS = Object.freeze(['arrow', 'box', 'line']);
 /** Whether a label kind is a shape (SHAPE_KINDS). */
 export const isShapeKind = (kind) => SHAPE_KINDS.includes(kind);
+/** Whether a label kind is a shape along `points`. */
+const isPathKind = (kind) => kind === 'arrow' || kind === 'line';
 
 /** A plot's legend labels: children of its box by this role. */
 export const PLOT_LEGEND_ROLE = 'plot-legend';
 /** Room left of a black-and-white plot's legend for each trace's line
  *  sample (render.js draws them there). */
 export const PLOT_LEGEND_SAMPLE_ROOM = 3 * GRID;
-
-/** How many curves a plot draws, each named by a legend entry in order
- *  (plotLegendCurves). Entries past them are notes (a simulated SNDR). */
-export function plotCurveCount(plot) {
-  return plotLegendCurves(plot).length;
-}
 
 /**
  * A plot's legend entries' curves, in the legend's order: its traces in
@@ -503,20 +483,22 @@ export function plotLegendCurves(plot) {
  *  (measured in Chromium): an unmeasured label's ink is taken so. */
 export const MATH_WIDTH_DRAWN = 1.25;
 
-const symbolInk = new WeakMap();
-const symbolInkPieces = new WeakMap();
+const symbolInks = new WeakMap();
 
-/** The local rectangles a symbol's strokes and shapes cover, one per path
- * segment (a curve by its control points), polygon, circle, and rect, each
- * reaching half its stroke past its points. Finer than symbolInkRect, for
- * telling whether text touches the drawing or only sits in an empty corner
- * of it. Cached per definition. */
-function symbolInkParts(def) {
-  if (!def?.graphics?.length) return [];
-  if (symbolInkPieces.has(def)) return symbolInkPieces.get(def);
+/** What a symbol draws, in its own coordinates. `parts`: the rectangles that
+ * its strokes and shapes cover, one per path segment (a curve by its control
+ * points), polygon, circle, and rect, each reaching half its stroke past its
+ * points. They tell whether text touches the drawing or only sits in an empty
+ * corner of it. `rect`: the rectangle around them and the text anchors, null
+ * when it draws nothing. Cached per definition. */
+function symbolInk(def) {
+  if (!def?.graphics?.length) return { parts: [], rect: null };
+  if (symbolInks.has(def)) return symbolInks.get(def);
   const parts = [];
+  const points = [];
   const add = (g, pts) => {
     const half = g.style ? strokeWidth({}, g.style) / 2 : 0;
+    for (const p of pts) points.push({ x: p.x - half, y: p.y - half }, { x: p.x + half, y: p.y + half });
     const r = rectFromPoints(pts);
     parts.push({ x: r.x - half, y: r.y - half, w: r.w + 2 * half, h: r.h + 2 * half });
   };
@@ -552,43 +534,13 @@ function symbolInkParts(def) {
       add(g, [{ x: g.cx - g.r, y: g.cy - g.r }, { x: g.cx + g.r, y: g.cy + g.r }]);
     } else if (g.kind === 'rect') {
       add(g, [{ x: g.x, y: g.y }, { x: g.x + g.w, y: g.y + g.h }]);
-    }
-  }
-  symbolInkPieces.set(def, parts);
-  return parts;
-}
-
-/** The local rectangle a symbol's graphics cover: path points (absolute
- * M/L/C, curve control points included), polygons, circles, rects, and text
- * anchors. Null when it draws nothing. Cached per definition. */
-function symbolInkRect(def) {
-  if (!def?.graphics?.length) return null;
-  if (symbolInk.has(def)) return symbolInk.get(def);
-  const points = [];
-  // A stroked outline reaches half its stroke past its points.
-  const stroked = (g, pts) => {
-    const half = g.style ? strokeWidth({}, g.style) / 2 : 0;
-    for (const p of pts) points.push({ x: p.x - half, y: p.y - half }, { x: p.x + half, y: p.y + half });
-  };
-  for (const g of def.graphics) {
-    if (g.kind === 'path') {
-      const numbers = String(g.d).match(/-?\d*\.?\d+(?:e-?\d+)?/gi)?.map(Number) || [];
-      const pts = [];
-      for (let i = 0; i + 1 < numbers.length; i += 2) pts.push({ x: numbers[i], y: numbers[i + 1] });
-      stroked(g, pts);
-    } else if (g.kind === 'polygon') {
-      stroked(g, g.points);
-    } else if (g.kind === 'circle' || g.kind === 'dot') {
-      stroked(g, [{ x: g.cx - g.r, y: g.cy - g.r }, { x: g.cx + g.r, y: g.cy + g.r }]);
-    } else if (g.kind === 'rect') {
-      stroked(g, [{ x: g.x, y: g.y }, { x: g.x + g.w, y: g.y + g.h }]);
     } else if (g.kind === 'text') {
       points.push({ x: g.x, y: g.y });
     }
   }
-  const rect = points.length ? rectFromPoints(points) : null;
-  symbolInk.set(def, rect);
-  return rect;
+  const ink = { parts, rect: points.length ? rectFromPoints(points) : null };
+  symbolInks.set(def, ink);
+  return ink;
 }
 
 /** Label alignments. 'parent' is the default for owned and net labels: text
@@ -770,20 +722,20 @@ export function extractWireFragments(paths = [], selected = [], junctions = []) 
   }));
 }
 
+/** A vector after a world-space quarter-turn or axis reflection. */
+function turned({ x, y }, operation) {
+  const turns = { rotate: 1, rotate180: 2, rotateCCW: 3, rotate270: 3 }[operation] || 0;
+  for (let i = 0; i < turns; i++) [x, y] = [-y, x];
+  return { x: operation === 'mirrorX' ? -x : x, y: operation === 'mirrorY' ? -y : y };
+}
+
 /** Apply a world-space quarter-turn or axis reflection to points. */
 export function transformWorldPoints(points = [], center, operation = 'rotate') {
   const c = center || { x: 0, y: 0 };
-  const map = (p) => {
-    let x = p.x - c.x;
-    let y = p.y - c.y;
-    if (operation === 'rotate' || operation === 'rotateCCW' || operation === 'rotate180' || operation === 'rotate270') {
-      const turns = operation === 'rotateCCW' || operation === 'rotate270' ? 3 : operation === 'rotate180' ? 2 : 1;
-      for (let i = 0; i < turns; i++) [x, y] = [-y, x];
-    } else if (operation === 'mirrorX') x = -x;
-    else if (operation === 'mirrorY') y = -y;
-    return { x: snap(x + c.x), y: snap(y + c.y) };
-  };
-  return points.map(map);
+  return points.map((p) => {
+    const q = turned({ x: p.x - c.x, y: p.y - c.y }, operation);
+    return snapPoint(q.x + c.x, q.y + c.y);
+  });
 }
 
 /** How many times a polyline turns. */
@@ -798,14 +750,10 @@ function pathBends(path) {
 
 const SIDE_VECTORS = { above: { x: 0, y: -1 }, below: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 
-function turnVector(v, operation) {
-  let { x, y } = v;
-  if (operation === 'rotate' || operation === 'rotateCCW' || operation === 'rotate180' || operation === 'rotate270') {
-    const turns = operation === 'rotateCCW' || operation === 'rotate270' ? 3 : operation === 'rotate180' ? 2 : 1;
-    for (let i = 0; i < turns; i++) [x, y] = [-y, x];
-  } else if (operation === 'mirrorX') x = -x;
-  else if (operation === 'mirrorY') y = -y;
-  return Object.entries(SIDE_VECTORS).find(([, s]) => s.x === x && s.y === y)[0];
+/** The side that `side` becomes. */
+function turnedSide(side, operation) {
+  const v = turned(SIDE_VECTORS[side], operation);
+  return Object.keys(SIDE_VECTORS).find((name) => samePoint(SIDE_VECTORS[name], v));
 }
 
 /** A net label's side of its wire and its alignment after the world-space
@@ -815,49 +763,23 @@ function turnVector(v, operation) {
  *  mirrored stub's label still reaches back to its terminal. Turned upright,
  *  where the text cannot face that edge, the label aligns to its wire. */
 export function transformNetLabelPlacement({ netSide = null, align = 'parent' } = {}, operation) {
-  const side = turnVector(SIDE_VECTORS[netSide || 'above'], operation);
+  const side = turnedSide(netSide || 'above', operation);
   if (align !== 'left' && align !== 'right') return { netSide: side, align };
-  const edge = turnVector(SIDE_VECTORS[align], operation);
+  const edge = turnedSide(align, operation);
   return { netSide: side, align: edge === 'left' || edge === 'right' ? edge : 'parent' };
 }
 
-/** Compose a component's local transform with a world-space D4 operation.
- * Brute-force matching keeps mirror ordering identical to geometry.js and is
- * easier to audit than a collection of reflection parity cases. */
+/** Compose a component's local transform with a world-space D4 operation: the
+ * rotation and mirrors that turn both unit vectors as the two in turn do. */
 export function transformComponentWorld(transform, center, operation = 'rotate') {
-  const origin = transformWorldPoints([{ x: transform.x, y: transform.y }], center, operation)[0];
-  const basis = (x, y) => applyTransform(transform, x, y);
-  // Do not use transformWorldPoints for the unit basis: its grid snap is
-  // correct for wire points but can collapse a one-unit orientation probe.
-  const worldOp = (p) => {
-    let x = p.x - center.x; let y = p.y - center.y;
-    if (operation === 'rotate' || operation === 'rotateCCW' || operation === 'rotate180' || operation === 'rotate270') {
-      const turns = operation === 'rotateCCW' || operation === 'rotate270' ? 3 : operation === 'rotate180' ? 2 : 1;
-      for (let i = 0; i < turns; i++) [x, y] = [-y, x];
-    }
-    else if (operation === 'mirrorX') x = -x;
-    else if (operation === 'mirrorY') y = -y;
-    return { x: x + center.x, y: y + center.y };
-  };
-  const p0 = worldOp({ x: transform.x, y: transform.y });
-  const p1 = worldOp(basis(1, 0));
-  const p2 = worldOp(basis(0, 1));
-  let best = null;
-  let bestScore = Infinity;
+  const [origin] = transformWorldPoints([transform], center, operation);
+  const units = [[1, 0], [0, 1]];
+  const wanted = units.map(([x, y]) => turned(applyDir(transform, x, y), operation));
   for (const rotation of [0, 90, 180, 270]) for (const mirrorX of [false, true]) for (const mirrorY of [false, true]) {
-    const t = { x: origin.x, y: origin.y, rotation, mirrorX, mirrorY };
-    const q0 = applyTransform(t, 0, 0);
-    const q1 = applyTransform(t, 1, 0);
-    const q2 = applyTransform(t, 0, 1);
-    const score = (q1.x - q0.x - (p1.x - p0.x)) ** 2 + (q1.y - q0.y - (p1.y - p0.y)) ** 2 +
-      (q2.x - q0.x - (p2.x - p0.x)) ** 2 + (q2.y - q0.y - (p2.y - p0.y)) ** 2;
-    if (score < bestScore) {
-      best = t;
-      bestScore = score;
-      if (score === 0) break;
-    }
+    const t = { ...origin, rotation, mirrorX, mirrorY };
+    if (units.every(([x, y], i) => samePoint(applyDir(t, x, y), wanted[i]))) return t;
   }
-  return best || { ...transform, x: origin.x, y: origin.y };
+  return { ...transform, ...origin };
 }
 
 /** Stable snapshot of the world positions that anchor a physical net. A
@@ -1062,6 +984,14 @@ function labelMatchesRefdes(text, refdes) {
  */
 const finite = (value) => Number.isFinite(value);
 const round = (value, digits = 4) => Number(value.toPrecision(digits));
+const clipText = (value, length) => (typeof value === 'string' ? value.slice(0, length) : '');
+const listOf = (value) => (Array.isArray(value) ? value : []);
+const traceColor = (color) => (/^#[0-9a-f]{6}$/i.test(color || '') ? color : '#3b74e0');
+/** A plot's `{ low, high }`, at most `span` wide, or null. */
+const plotRange = ({ range }, span = Infinity) => {
+  const [low, high] = [Number(range?.low), Number(range?.high)];
+  return finite(low) && finite(high) && high > low && high - low <= span ? { low, high } : null;
+};
 
 /** The largest picture a document keeps, as data URL text. */
 export const MAX_IMAGE_DATA = 4 * 1024 * 1024;
@@ -1254,24 +1184,23 @@ export function normalizePlot(plot) {
   if (plot.kind === 'step' || plot.kind === 'wave') return normalizeStepPlot(plot);
   if (plot.kind === 'locus') return normalizeLocusPlot(plot);
   if (plot.kind === 'data') return normalizeDataPlot(plot);
-  const low = Number(plot.range?.low);
-  const high = Number(plot.range?.high);
-  const points = (Array.isArray(plot.points) ? plot.points : [])
+  const points = listOf(plot.points)
     .filter((p) => finite(p?.w) && p.w > 0 && finite(p?.db) && finite(p?.phase))
     .map((p) => ({ w: round(p.w, 6), db: round(p.db), phase: round(p.phase) }));
   // The range is in decades (log10 ω), with a tick per decade: a span far
   // past any circuit's (a corrupt document) can draw without end.
-  if (!finite(low) || !finite(high) || high <= low || high - low > MAX_PLOT_DECADES || points.length < 2) return null;
-  const asymptote = (Array.isArray(plot.asymptote) ? plot.asymptote : [])
+  const range = plotRange(plot, MAX_PLOT_DECADES);
+  if (!range || points.length < 2) return null;
+  const asymptote = listOf(plot.asymptote)
     .filter((p) => finite(p?.w) && p.w > 0 && finite(p?.db))
     .map((p) => ({ w: round(p.w, 6), db: round(p.db) }));
-  const corners = (Array.isArray(plot.corners) ? plot.corners : [])
+  const corners = listOf(plot.corners)
     .filter((corner) => finite(corner?.w) && corner.w > 0 && typeof corner.text === 'string')
     .map((corner) => ({ w: round(corner.w, 6), text: corner.text.slice(0, 40) }));
   const unity = plot.unityGain && finite(plot.unityGain.w) && finite(plot.unityGain.phase)
     ? { w: round(plot.unityGain.w, 6), phase: round(plot.unityGain.phase) } : null;
   return {
-    range: { low, high },
+    range,
     points,
     asymptote,
     corners,
@@ -1372,8 +1301,8 @@ function normalizeAnalysisValues(value) {
 function normalizeSynthesisValues(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const name = (v) => (typeof v === 'string' && v.trim() && v.length <= 32 ? v.trim() : null);
-  const inputs = (Array.isArray(raw.inputs) ? raw.inputs : []).map(name).filter(Boolean).slice(0, 8);
-  const outputs = (Array.isArray(raw.outputs) ? raw.outputs : []).slice(0, 8).flatMap((output) => {
+  const inputs = listOf(raw.inputs).map(name).filter(Boolean).slice(0, 8);
+  const outputs = listOf(raw.outputs).slice(0, 8).flatMap((output) => {
     const named = name(output?.name);
     if (!named) return [];
     const values = typeof output.values === 'string' ? output.values.toUpperCase().replace(/[^01Z-]/g, '').slice(0, 256) : '';
@@ -1426,7 +1355,7 @@ function analysisValuesJSON(values) {
  *  `db` on a phase plot, as its points keep it): its corners only, so a
  *  few dozen at most. */
 function asymptoteOf(trace) {
-  const points = (Array.isArray(trace?.asymptote) ? trace.asymptote : [])
+  const points = listOf(trace?.asymptote)
     .filter((p) => finite(p?.f) && p.f > 0 && finite(p?.db)).slice(0, 200)
     .map((p) => ({ f: round(p.f, 6), db: round(p.db) }));
   return points.length > 1 ? { asymptote: points } : {};
@@ -1435,14 +1364,13 @@ function asymptoteOf(trace) {
 /** A plot of several magnitude responses (signal-flow analysis): colored
  *  traces of dB against log frequency, each named by its TeX equation. */
 function normalizeResponsePlot(plot) {
-  const low = Number(plot.range?.low);
-  const high = Number(plot.range?.high);
-  if (!finite(low) || !finite(high) || high <= low || high - low > MAX_PLOT_DECADES) return null;
-  const raw = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, 18);
+  const range = plotRange(plot, MAX_PLOT_DECADES);
+  if (!range) return null;
+  const raw = listOf(plot.traces).slice(0, 18);
   const read = raw.map((trace, index) => ({
     index,
-    label: typeof trace?.label === 'string' ? trace.label.slice(0, 400) : '',
-    color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
+    label: clipText(trace?.label, 400),
+    color: traceColor(trace?.color),
     // A Bode plot's phase of trace `phaseOf` (its points' `db` in degrees),
     // in a pane of its own: no legend entry, its trace's dash.
     ...(Number.isInteger(trace?.phaseOf) && trace.phaseOf >= 0 && trace.phaseOf < raw.length && trace.phaseOf !== index && !Number.isInteger(raw[trace.phaseOf]?.phaseOf) ? { phaseOf: trace.phaseOf } : {}),
@@ -1451,7 +1379,7 @@ function normalizeResponsePlot(plot) {
     // A held curve or spectrum, by its key: an update finds it again.
     ...(typeof trace?.hold === 'string' && trace.hold ? { hold: trace.hold.slice(0, 40) } : {}),
     ...traceEdits(trace),
-    points: (Array.isArray(trace?.points) ? trace.points : [])
+    points: listOf(trace?.points)
       .filter((p) => finite(p?.f) && p.f > 0 && finite(p?.db))
       .map((p) => ({ f: round(p.f, 6), db: round(p.db) })),
     // Its straight-line asymptote (a Bode plot's). It is drawn under it.
@@ -1463,8 +1391,8 @@ function normalizeResponsePlot(plot) {
   const at = new Map(live.map((t, i) => [t.index, i]));
   const traces = live.map(({ index: _index, ...t }) => (t.phaseOf === undefined ? t : { ...t, phaseOf: at.get(t.phaseOf) }));
   if (!traces.length || traces.every((t) => t.phaseOf !== undefined)) return null;
-  const band = (Array.isArray(plot.band) ? plot.band : []).filter((f) => finite(f) && f > 0).slice(0, 2).map((f) => round(f, 6));
-  return panedPlot({ kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range: { low, high }, ...ownScales(plot), traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(['loop', 'spectrum'].includes(plot.role) ? { role: plot.role } : {}), ...(plot.symbol === 'T' ? { symbol: 'T' } : {}), ...sourceOf(plot), ...scaledView(plot), ...extraOf(plot, { positiveX: plot.xScale !== 'linear' }), ...cursorsOf(plot) }, plot);
+  const band = listOf(plot.band).filter((f) => finite(f) && f > 0).slice(0, 2).map((f) => round(f, 6));
+  return panedPlot({ kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range, ...ownScales(plot), traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(['loop', 'spectrum'].includes(plot.role) ? { role: plot.role } : {}), ...(plot.symbol === 'T' ? { symbol: 'T' } : {}), ...sourceOf(plot), ...scaledView(plot), ...extraOf(plot, { positiveX: plot.xScale !== 'linear' }), ...cursorsOf(plot) }, plot);
 }
 
 /**
@@ -1527,11 +1455,11 @@ export const MAX_PLOT_EXTRA = MAX_DATA_TRACES;
  *  a positive frequency), to six digits, as many as a data plot's. Updating the
  *  plot from its analysis keeps them. */
 function extraOf(plot, { positiveX = false } = {}) {
-  const read = (Array.isArray(plot.extra) ? plot.extra : []).slice(0, MAX_PLOT_EXTRA).map((trace) => ({
-    label: typeof trace?.label === 'string' ? trace.label.slice(0, 400) : '',
-    color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
+  const read = listOf(plot.extra).slice(0, MAX_PLOT_EXTRA).map((trace) => ({
+    label: clipText(trace?.label, 400),
+    color: traceColor(trace?.color),
     ...traceLook(trace),
-    points: (Array.isArray(trace?.points) ? trace.points : [])
+    points: listOf(trace?.points)
       .filter((p) => Array.isArray(p) && finite(p[0]) && finite(p[1]) && (!positiveX || p[0] > 0)).map((p) => [round(p[0], 6), round(p[1], 6)]),
   }));
   const fitted = fitPoints(read.map((trace) => trace.points));
@@ -1541,7 +1469,7 @@ function extraOf(plot, { positiveX = false } = {}) {
 
 /** A plot's marked frequencies: `{ f, label }`, a few. */
 function markersOf(plot) {
-  const markers = (Array.isArray(plot.markers) ? plot.markers : []).filter((m) => finite(m?.f) && m.f > 0).slice(0, 4)
+  const markers = listOf(plot.markers).filter((m) => finite(m?.f) && m.f > 0).slice(0, 4)
     .map((m) => ({ f: round(m.f, 6), label: typeof m.label === 'string' ? m.label.slice(0, 80) : '' }));
   return markers.length ? { markers } : {};
 }
@@ -1549,23 +1477,22 @@ function markersOf(plot) {
 /** A root-locus plot (signal-flow analysis): the swept poles, the current ones. */
 function normalizeLocusPlot(plot) {
   const point = (p) => finite(p?.re) && finite(p?.im);
-  const points = (Array.isArray(plot.points) ? plot.points : []).filter(point).slice(0, 6000)
+  const points = listOf(plot.points).filter(point).slice(0, 6000)
     .map((p) => ({ re: round(p.re, 5), im: round(p.im, 5), t: finite(p.t) ? Math.max(0, Math.min(1, round(p.t, 3))) : 1 }));
   if (!points.length) return null;
-  const text = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
   return panedPlot({
     kind: 'locus',
     variable: plot.variable === 'z' ? 'z' : 's',
-    parameter: text(plot.parameter, 60) || 'k',
-    label: text(plot.label, 400),
-    color: /^#[0-9a-f]{6}$/i.test(plot.color || '') ? plot.color : '#3b74e0',
+    parameter: clipText(plot.parameter, 60) || 'k',
+    label: clipText(plot.label, 400),
+    color: traceColor(plot.color),
     // Its one curve's edits (traceEdits): a locus is never hidden.
     ...(({ hidden: _hidden, ...edits }) => edits)(traceEdits(plot)),
     from: finite(plot.from) ? plot.from : 1,
     to: finite(plot.to) ? plot.to : 1,
     points,
-    current: (Array.isArray(plot.current) ? plot.current : []).filter(point).slice(0, 64).map((p) => ({ re: round(p.re, 5), im: round(p.im, 5) })),
-    crossings: (Array.isArray(plot.crossings) ? plot.crossings : []).filter((c) => finite(c?.k) && ['stable', 'unstable'].includes(c.becomes)).slice(0, 8).map((c) => ({ k: round(c.k, 5), becomes: c.becomes })),
+    current: listOf(plot.current).filter(point).slice(0, 64).map((p) => ({ re: round(p.re, 5), im: round(p.im, 5) })),
+    crossings: listOf(plot.crossings).filter((c) => finite(c?.k) && ['stable', 'unstable'].includes(c.becomes)).slice(0, 8).map((c) => ({ k: round(c.k, 5), becomes: c.becomes })),
     ...sourceOf(plot),
     ...extraOf(plot),
     ...cursorsOf(plot),
@@ -1575,19 +1502,18 @@ function normalizeLocusPlot(plot) {
 /** A step-response plot (signal-flow analysis): colored traces of output
  *  against time (samples, or the coefficients' time), sampled ones as stairs. */
 function normalizeStepPlot(plot) {
-  const low = Number(plot.range?.low);
-  const high = Number(plot.range?.high);
-  if (!finite(low) || !finite(high) || high <= low) return null;
-  const traces = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, 8).map((trace) => ({
-    label: typeof trace?.label === 'string' ? trace.label.slice(0, 400) : '',
-    color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
+  const range = plotRange(plot);
+  if (!range) return null;
+  const traces = listOf(plot.traces).slice(0, 8).map((trace) => ({
+    label: clipText(trace?.label, 400),
+    color: traceColor(trace?.color),
     ...(trace?.stairs ? { stairs: true } : {}),
     ...traceEdits(trace),
-    points: (Array.isArray(trace?.points) ? trace.points : []).filter((p) => finite(p?.t) && finite(p?.y)).slice(0, 4000).map((p) => ({ t: round(p.t, 6), y: round(p.y, 6) })),
+    points: listOf(trace?.points).filter((p) => finite(p?.t) && finite(p?.y)).slice(0, 4000).map((p) => ({ t: round(p.t, 6), y: round(p.y, 6) })),
   })).filter((trace) => trace.points.length > 1);
   if (!traces.length) return null;
   // A waveform (the time-domain plot's) is drawn as a step response is, in time.
-  return panedPlot({ kind: plot.kind === 'wave' ? 'wave' : 'step', unit: plot.unit === 'n' ? 'n' : 't', range: { low, high }, ...ownScales(plot), traces, ...scaledView(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
+  return panedPlot({ kind: plot.kind === 'wave' ? 'wave' : 'step', unit: plot.unit === 'n' ? 'n' : 't', range, ...ownScales(plot), traces, ...scaledView(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
 }
 
 /** The most points a plot keeps of its traces from files, all of them
@@ -1625,13 +1551,12 @@ function traceLook(trace) {
  *  [x, y] points to six digits, its axes' names and scales, the file's name
  *  to read it again from, and `every`: the file read each Nth row. */
 function normalizeDataPlot(plot) {
-  const text = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
-  const axis = (a) => ({ label: text(a?.label, 200), scale: a?.scale === 'log' ? 'log' : 'linear' });
-  const read = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, MAX_DATA_TRACES).map((trace) => ({
-    label: text(trace?.label, 400),
-    color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
+  const axis = (a) => ({ label: clipText(a?.label, 200), scale: a?.scale === 'log' ? 'log' : 'linear' });
+  const read = listOf(plot.traces).slice(0, MAX_DATA_TRACES).map((trace) => ({
+    label: clipText(trace?.label, 400),
+    color: traceColor(trace?.color),
     ...traceLook(trace),
-    points: (Array.isArray(trace?.points) ? trace.points : [])
+    points: listOf(trace?.points)
       .filter((p) => Array.isArray(p) && finite(p[0]) && finite(p[1])).map((p) => [round(p[0], 6), round(p[1], 6)]),
   }));
   const fitted = fitPoints(read.map((trace) => trace.points));
@@ -1639,7 +1564,7 @@ function normalizeDataPlot(plot) {
   if (!traces.length) return null;
   const x = axis(plot.x);
   const y = axis(plot.y);
-  const file = text(plot.file, 200);
+  const file = clipText(plot.file, 200);
   const every = Number.isInteger(plot.every) && plot.every > 1 && plot.every <= 1e6 ? plot.every : null;
   return panedPlot({ kind: 'data', ...(file ? { file } : {}), ...(every ? { every } : {}), x, y, traces, ...viewOf(plot, { positiveX: x.scale === 'log', positiveY: y.scale === 'log' }), ...cursorsOf(plot), ...sweepOf(plot.sweep, traces) }, plot, { axis });
 }
@@ -1659,7 +1584,7 @@ const MAX_SWEEP_RUNS = 8;
  */
 function sweepOf(sweep, traces = []) {
   if (!sweep || typeof sweep !== 'object' || typeof sweep.name !== 'string' || !/^[A-Za-z][\w]{0,40}$/.test(sweep.name)) return {};
-  const runs = (Array.isArray(sweep.runs) ? sweep.runs : []).slice(-MAX_SWEEP_RUNS).map((run) => {
+  const runs = listOf(sweep.runs).slice(-MAX_SWEEP_RUNS).map((run) => {
     const values = {};
     for (const [name, number] of Object.entries(run?.values || {})) if (/^[A-Za-z][\w]{0,40}$/.test(name) && finite(number)) values[name] = number;
     const points = Math.round(Number(run?.points));
@@ -1673,7 +1598,7 @@ function sweepOf(sweep, traces = []) {
     };
   });
   if (!runs.length || runs.some((run) => !run)) return {};
-  const measures = (Array.isArray(sweep.measures) ? sweep.measures : []).filter((key) => typeof key === 'string' && key.length <= 200).slice(0, 40);
+  const measures = listOf(sweep.measures).filter((key) => typeof key === 'string' && key.length <= 200).slice(0, 40);
   const count = Math.round(Number(sweep.count));
   if (!measures.length || !(count >= 1 && count <= 8)) return {};
   return { sweep: { name: sweep.name, measures, count, runs: heldDifferences(sweep.name, runs, measures.length, traces.slice(0, count)) } };
@@ -1701,13 +1626,12 @@ function heldDifferences(name, runs, perRun, traces) {
 /** A swing plot (signal-flow simulation): colored traces of each net's
  *  peak (dBFS) against the input amplitude (dBFS); an overloaded run is null. */
 function normalizeSwingPlot(plot) {
-  const low = Number(plot.range?.low);
-  const high = Number(plot.range?.high);
-  if (!finite(low) || !finite(high) || high <= low || high - low > 200) return null;
-  const traces = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, 12).map((trace) => ({
-    label: typeof trace?.label === 'string' ? trace.label.slice(0, 400) : '',
-    color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
-    points: (Array.isArray(trace?.points) ? trace.points : [])
+  const range = plotRange(plot, 200);
+  if (!range) return null;
+  const traces = listOf(plot.traces).slice(0, 12).map((trace) => ({
+    label: clipText(trace?.label, 400),
+    color: traceColor(trace?.color),
+    points: listOf(trace?.points)
       .filter((p) => finite(p?.a) && (p.db === null || finite(p.db)))
       .map((p) => ({ a: round(p.a), db: p.db === null ? null : round(p.db) })),
     ...(trace?.stepped ? { stepped: true } : {}),
@@ -1715,7 +1639,7 @@ function normalizeSwingPlot(plot) {
     ...traceEdits(trace),
   })).filter((trace) => trace.points.length > 1);
   if (!traces.length) return null;
-  return panedPlot({ kind: 'swing', range: { low, high }, ...ownScales(plot), traces, ...scaledView(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
+  return panedPlot({ kind: 'swing', range, ...ownScales(plot), traces, ...scaledView(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
 }
 
 export class LabelInstance {
@@ -1724,8 +1648,6 @@ export class LabelInstance {
     this.id = opts.id || uid();
     this.kind = isShapeKind(opts.kind) ? opts.kind : 'label';
     this.netId = opts.netId !== undefined && opts.netId !== null && opts.netId !== '' ? String(opts.netId) : null;
-    this.connectorId = opts.connectorId !== undefined && opts.connectorId !== null && opts.connectorId !== '' ? String(opts.connectorId) : null;
-    this.connectorT = Number.isFinite(opts.connectorT) ? opts.connectorT : null;
     this.parent = opts.parent || null;
     // Owned labels can carry a symbol-specific role. Signal input signs use
     // this subtype so they remain ordinary component children for transforms,
@@ -1733,11 +1655,8 @@ export class LabelInstance {
     this.role = opts.role || null;
     this.signalTerminal = opts.signalTerminal || null;
     this.selectable = opts.selectable !== false;
-    this.roleError = null;
-    if (this.netId && opts.owner) this.roleError = 'label cannot have both netId and owner';
-    if (this.kind !== 'label' && (this.netId || opts.owner || this.parent || this.connectorId)) throw new Error('annotations cannot have owners, nets, or connectors');
-    if (this.parent && (this.netId || opts.owner || this.connectorId)) throw new Error('child labels cannot have owners, nets, or connectors');
-    if (this.connectorId && this.netId) throw new Error('label cannot have both connectorId and netId');
+    if (this.kind !== 'label' && (this.netId || opts.owner || this.parent)) throw new Error('annotations cannot have owners or nets');
+    if (this.parent && (this.netId || opts.owner)) throw new Error('child labels cannot have owners or nets');
     // Math as made (an equation); a free label whose text mixes words and
     // `$...$` is math too when it does (`math`).
     // A table on the drawing (tabular.js): its text a Markdown table, drawn
@@ -1775,7 +1694,7 @@ export class LabelInstance {
       // A plot drawn in black, its traces told apart by dash, as a new
       // plot is; one without it (from before) draws them in their colors.
       ...(opts.style?.blackTraces ? { blackTraces: true } : {}),
-      ...(['arrow', 'line'].includes(this.kind)
+      ...(isPathKind(this.kind)
         ? { arrowhead: normalizeArrowhead(opts.style?.arrowhead, defaultArrowhead(this.kind)) }
         : {}),
     };
@@ -1786,19 +1705,19 @@ export class LabelInstance {
       ? opts.referenceLocal !== false
       : null;
     this.offset = this.owner && opts.offset ? { x: snap(opts.offset.x), y: snap(opts.offset.y) } : null;
-    const rawPoints = ['arrow', 'line'].includes(this.kind) && Array.isArray(opts.points) ? opts.points : null;
+    const rawPoints = isPathKind(this.kind) && Array.isArray(opts.points) ? opts.points : null;
     const points = rawPoints?.map((point) => snapPoint(point?.x || 0, point?.y || 0)) || [];
     const p = points[0] || snapPoint(opts.x || 0, opts.y || 0);
     this.anchor = { x: p.x, y: p.y };
     const e = points.at(-1) || (opts.end ? snapPoint(opts.end.x, opts.end.y) : p);
     this.end = { x: e.x, y: e.y };
-    this.points = ['arrow', 'line'].includes(this.kind) ? (points.length ? points : [{ ...p }, { ...e }]) : null;
+    this.points = isPathKind(this.kind) ? (points.length ? points : [{ ...p }, { ...e }]) : null;
     // A two-point arrow can be drawn as a curve between its ends
     // (curvedArrowGeometry), as a timing diagram's arrows are.
     this.curve = this.kind === 'arrow' && opts.curve === true && this.points.length === 2;
     // A bent arrow or line (bendTo): three points. It is drawn as one smooth bow
     // from the first to the last through the middle one (bentCurve).
-    this.bent = ['arrow', 'line'].includes(this.kind) && opts.bent === true && this.points.length === 3 && !this.curve;
+    this.bent = isPathKind(this.kind) && opts.bent === true && this.points.length === 3 && !this.curve;
     const textPoint = opts.textAnchor ? snapPoint(opts.textAnchor.x, opts.textAnchor.y) : { x: snap((p.x + e.x) / 2), y: snap((p.y + e.y) / 2) };
     this.textAnchor = { x: textPoint.x, y: textPoint.y };
     // A box can carry a Bode sketch (bode-figure.js) drawn in its place.
@@ -1852,19 +1771,7 @@ export class LabelInstance {
   }
 
   set text(value) {
-    if (this.netId && this.circuit?.nets.has(this.netId)) {
-      const net = this.circuit.renameNet(this.netId, value);
-      this.circuit._markReferenceLabelsLocal?.(net);
-    }
-    else {
-      const next = this._math ? normalizeMathSource(value) : String(value);
-      // A switch's label is its phase, math or not.
-      if (this.owner && !this.role && this.circuit._syncSwitchLabel(this.owner, next)) return;
-      if (this.owner && !this.role && !this.math && this.circuit._syncComponentLabel(this.owner, next)) return;
-      if (this.owner && !this.role && this.circuit._syncReferenceMarkerLabel(this.owner, next)) return;
-      this._text = next;
-      this.circuit.invalidateRoutingCache();
-    }
+    this.setText(value);
   }
 
   isNetLabel() {
@@ -2119,43 +2026,21 @@ export class LabelInstance {
 
   bbox() {
     if (this.table) this.syncTableBox();
-    if (this.kind === 'arrow') {
-      const points = this.shapePoints();
-      const x = Math.min(...points.map((point) => point.x));
-      const y = Math.min(...points.map((point) => point.y));
-      const x1 = Math.max(...points.map((point) => point.x));
-      const y1 = Math.max(...points.map((point) => point.y));
-      return { x, y, w: Math.max(GRID, x1 - x), h: Math.max(GRID, y1 - y) };
-    }
-    if (this.kind === 'box') {
-      const x = Math.min(this.anchor.x, this.end.x);
-      const y = Math.min(this.anchor.y, this.end.y);
-      return { x, y, w: Math.max(GRID, Math.abs(this.end.x - this.anchor.x)), h: Math.max(GRID, Math.abs(this.end.y - this.anchor.y)) };
-    }
-    if (this.kind === 'line') {
-      const points = this.shapePoints();
-      const x0 = Math.min(...points.map((point) => point.x));
-      const y0 = Math.min(...points.map((point) => point.y));
-      const x1 = Math.max(...points.map((point) => point.x));
-      const y1 = Math.max(...points.map((point) => point.y));
-      return { x: x0, y: y0, w: Math.max(GRID, x1 - x0), h: Math.max(GRID, y1 - y0) };
+    if (isShapeKind(this.kind)) {
+      const r = rectFromPoints(this.shapePoints());
+      return { x: r.x, y: r.y, w: Math.max(GRID, r.w), h: Math.max(GRID, r.h) };
     }
     const a = this.anchorWorld();
     const w = this.colWidth() * GRID;
     const h = this.rowHeight() * GRID;
     if (this.netId) {
-      if (this.netSide === 'below' || this.netSide === 'above' || !this.netSide) {
-        // Along a wire, left- or right-aligned text keeps the edge a two-cell
-        // box can have and grows away from it: a stub's label edge stays on
-        // its terminal (core/stubs.js).
-        const y = this.netSide === 'below' ? a.y : a.y - h;
-        if (this.align === 'right') return { x: a.x + GRID - w, y, w, h };
-        if (this.align === 'left') return { x: a.x - GRID, y, w, h };
-      }
-      if (this.netSide === 'below') return { x: a.x - w / 2, y: a.y, w, h };
-      if (this.netSide === 'left') return { x: a.x - w, y: a.y - h / 2, w, h };
-      if (this.netSide === 'right') return { x: a.x, y: a.y - h / 2, w, h };
-      return { x: a.x - w / 2, y: a.y - h, w, h };
+      const side = this.netSide;
+      if (side === 'left' || side === 'right') return { x: side === 'left' ? a.x - w : a.x, y: a.y - h / 2, w, h };
+      // Along a wire, left- or right-aligned text keeps the edge a two-cell
+      // box can have and grows away from it: a stub's label edge stays on
+      // its terminal (core/stubs.js).
+      const x = this.align === 'right' ? a.x + GRID - w : this.align === 'left' ? a.x - GRID : a.x - w / 2;
+      return { x, y: side === 'below' ? a.y : a.y - h, w, h };
     }
     // Beside its part, a 'parent' label keeps the edge a two-cell box can
     // have against the part, and grows away from it.
@@ -2326,10 +2211,6 @@ export class LabelInstance {
     if (this.netId && !this.circuit.netLabelFits(this, { x: wx, y: wy })) {
       throw new Error('a net label must touch its net\'s wire');
     }
-    if (this.connectorId && typeof this.circuit.moveConnectorLabel === 'function') {
-      this.circuit.moveConnectorLabel(this, wx, wy);
-      return;
-    }
     if (this.owner) {
       const c = this.circuit.components.get(this.owner);
       if (c) {
@@ -2416,7 +2297,7 @@ export class LabelInstance {
 
   /** A straight two-point arrow or line, or a bent one, can be bent. */
   canBend() {
-    return ['arrow', 'line'].includes(this.kind) && !this.curve && !this.timing && (this.points?.length === 2 || this.isBent());
+    return isPathKind(this.kind) && !this.curve && !this.timing && (this.points?.length === 2 || this.isBent());
   }
 
   /** Where its bend handle sits: on the bow's middle, or the straight
@@ -2448,77 +2329,59 @@ export class LabelInstance {
     return true;
   }
 
-  moveSegment(index, dx, dy) {
-    if (!['arrow', 'line'].includes(this.kind) || !Number.isInteger(index) || index < 1 || index >= this.points.length) return false;
-    for (const point of [this.points[index - 1], this.points[index]]) {
-      point.x += dx;
-      point.y += dy;
-    }
-    this.anchor = { ...this.points[0] };
-    this.end = { ...this.points.at(-1) };
+  /** Set the points of an arrow or a line; its anchor and end follow. */
+  _setPoints(points) {
+    this.points = points;
+    this.anchor = { ...points[0] };
+    this.end = { ...points.at(-1) };
+    this.circuit.invalidateRoutingCache();
     return true;
   }
 
+  _hasPoint(index) {
+    return !!this.points && Number.isInteger(index) && index >= 0 && index < this.points.length;
+  }
+
+  moveSegment(index, dx, dy) {
+    if (index === 0 || !this._hasPoint(index)) return false;
+    return this._setPoints(this.points.map((p, i) => (i === index || i === index - 1 ? { x: p.x + dx, y: p.y + dy } : p)));
+  }
+
   moveVertex(index, wx, wy) {
-    if (!['arrow', 'line'].includes(this.kind) || !Number.isInteger(index) || index < 0 || index >= this.points.length) return false;
-    this.points[index] = snapPoint(wx, wy);
-    this.anchor = { ...this.points[0] };
-    this.end = { ...this.points.at(-1) };
-    return true;
+    if (!this._hasPoint(index)) return false;
+    return this._setPoints(this.points.map((p, i) => (i === index ? snapPoint(wx, wy) : p)));
   }
 
   /** Move vertices (indices) together by dx, dy. */
   moveVertices(indices, dx, dy) {
-    if (!['arrow', 'line'].includes(this.kind)) return false;
+    if (!this.points) return false;
     const picked = new Set(indices);
-    this.points = this.points.map((point, i) => (picked.has(i) ? snapPoint(point.x + dx, point.y + dy) : point));
-    this.anchor = { ...this.points[0] };
-    this.end = { ...this.points.at(-1) };
-    return true;
+    return this._setPoints(this.points.map((p, i) => (picked.has(i) ? snapPoint(p.x + dx, p.y + dy) : p)));
   }
 
-  /** True when vertices (indices) can go together, as for one. */
+  /** True when vertices (indices) can go together: the path keeps two
+   * distinct points, and an arrow keeps its two-cell minimum length. */
   canRemoveVertices(indices) {
-    if (!['arrow', 'line'].includes(this.kind)) return false;
     const picked = new Set(indices);
-    if (![...picked].every((i) => Number.isInteger(i) && i >= 0 && i < this.points.length)) return false;
+    if (!this.points || ![...picked].every((i) => this._hasPoint(i))) return false;
     const rest = this.points.filter((_, i) => !picked.has(i));
-    if (rest.length < 2 || rest.every((p) => p.x === rest[0].x && p.y === rest[0].y)) return false;
-    if (this.kind !== 'arrow') return true;
-    return rest.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - rest[i - 1].x, p.y - rest[i - 1].y) : 0), 0) >= GRID * 2;
+    if (rest.length < 2 || rest.every((p) => samePoint(p, rest[0]))) return false;
+    return this.kind !== 'arrow' || pathLength(rest) >= GRID * 2;
   }
 
   /** Drop vertices (indices); the ones left join with straight segments. */
   removeVertices(indices) {
     if (!this.canRemoveVertices(indices)) return false;
     const picked = new Set(indices);
-    this.points = this.points.filter((_, i) => !picked.has(i))
-      .filter((p, i, all) => !i || p.x !== all[i - 1].x || p.y !== all[i - 1].y);
-    this.anchor = { ...this.points[0] };
-    this.end = { ...this.points.at(-1) };
-    this.circuit.invalidateRoutingCache();
-    return true;
+    return this._setPoints(this.points.filter((_, i) => !picked.has(i)).filter((p, i, all) => !i || !samePoint(p, all[i - 1])));
   }
 
-  /** True when vertex `index` can go: the path keeps two distinct points,
-   * and an arrow keeps its two-cell minimum length. */
   canRemoveVertex(index) {
-    if (!['arrow', 'line'].includes(this.kind) || !Number.isInteger(index) || index < 0 || index >= this.points.length) return false;
-    const rest = this.points.filter((_, i) => i !== index);
-    if (rest.length < 2 || rest.every((p) => p.x === rest[0].x && p.y === rest[0].y)) return false;
-    if (this.kind !== 'arrow') return true;
-    return rest.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - rest[i - 1].x, p.y - rest[i - 1].y) : 0), 0) >= GRID * 2;
+    return this.canRemoveVertices([index]);
   }
 
-  /** Drop vertex `index`; its neighbors join with one straight segment. */
   removeVertex(index) {
-    if (!this.canRemoveVertex(index)) return false;
-    this.points = this.points.filter((_, i) => i !== index)
-      .filter((p, i, all) => !i || p.x !== all[i - 1].x || p.y !== all[i - 1].y);
-    this.anchor = { ...this.points[0] };
-    this.end = { ...this.points.at(-1) };
-    this.circuit.invalidateRoutingCache();
-    return true;
+    return this.removeVertices([index]);
   }
 
   toJSON() {
@@ -2540,11 +2403,10 @@ export class LabelInstance {
       parent: this.parent,
       netId: this.netId,
       netSide: this.netSide,
-      ...(this.connectorId ? { connectorId: this.connectorId, connectorT: this.connectorT } : {}),
       offset: this.offset ? { ...this.offset } : null,
       anchor: this.owner ? null : { ...this.anchor },
       end: this.kind === 'label' ? null : { ...this.end },
-      points: ['arrow', 'line'].includes(this.kind) ? this.points.map((point) => ({ ...point })) : null,
+      points: this.points?.map((point) => ({ ...point })) || null,
       ...(this.curve ? { curve: true } : {}),
       ...(this.isBent() ? { bent: true } : {}),
       textAnchor: this.kind === 'label' ? null : { ...this.textAnchor },
@@ -2607,7 +2469,7 @@ export class ComponentInstance {
       .filter((terminal) => terminal.signalRole === 'input')
       .map((terminal) => terminal.name));
     this.negativeInputs = new Set(
-      (Array.isArray(opts.negativeInputs) ? opts.negativeInputs : [])
+      listOf(opts.negativeInputs)
         .map((name) => String(name))
         .filter((name) => signalInputNames.has(name)),
     );
@@ -2661,8 +2523,7 @@ export class ComponentInstance {
       parasitics: opts.analysis?.parasitics || null,
     };
     this.transform = {
-      x: snapPoint(opts.x || 0, opts.y || 0).x,
-      y: snapPoint(opts.x || 0, opts.y || 0).y,
+      ...snapPoint(opts.x || 0, opts.y || 0),
       rotation: quarterTurns(opts.rotation),
       mirrorX: opts.mirrorX !== undefined ? !!opts.mirrorX : !!(this.def && this.def.defaultMirrorX),
       mirrorY: opts.mirrorY !== undefined ? !!opts.mirrorY : !!(this.def && this.def.defaultMirrorY),
@@ -2741,12 +2602,7 @@ export class ComponentInstance {
       h: blockSpan(size.h ?? old.h),
     };
     if (![next.w, next.h].every(Number.isFinite)) throw new Error('block size must be finite');
-    const connected = new Set();
-    for (const net of this.circuit.nets.values()) {
-      for (const terminal of net.terminals || []) if (terminal.comp === this.refdes) connected.add(terminal.term);
-    }
-    const sideMax = (side) => side === 'top' || side === 'bottom' ? next.w : next.h;
-    const preserveSlots = options.preserveSlots instanceof Map ? options.preserveSlots : new Map();
+    const connected = new Set([...this.circuit.nets.values()].flatMap((net) => net.terminals.filter((t) => t.comp === this.refdes).map((t) => t.term)));
     const slots = [];
     // Keep perimeter behavior consistent: each grid slot one cell away
     // from a corner is a valid attachment, including the exact edge midpoint.
@@ -2754,49 +2610,31 @@ export class ComponentInstance {
     for (let offset = GRID; offset <= next.h - GRID; offset += GRID) slots.push({ side: 'right', offset });
     for (let offset = next.w - GRID; offset >= GRID; offset -= GRID) slots.push({ side: 'bottom', offset });
     for (let offset = next.h - GRID; offset >= GRID; offset -= GRID) slots.push({ side: 'left', offset });
+    const keyOf = (slot) => `${slot.side}:${slot.offset}`;
+    const valid = new Set(slots.map(keyOf));
     const used = new Set();
-    const valid = new Set(slots.map((slot) => `${slot.side}:${slot.offset}`));
-    const keep = [];
-    const addExplicit = (item) => {
-      const requested = preserveSlots.get(item.name);
-      const side = requested?.side || item.side;
-      const nextLength = sideMax(side);
-      const offset = Math.max(0, Math.min(nextLength, snap(requested?.offset ?? item.offset)));
-      const saved = { ...item, side, offset };
-      keep.push(saved);
-      const key = `${saved.side}:${saved.offset}`;
-      if (valid.has(key)) used.add(key);
-    };
     // Explicit terminals and connected generated terminals are persistent.
     // Unconnected generated terminals are disposable perimeter affordances,
     // exactly like perimeter terminals during a resize.
-    for (const item of this.blockTerminals.filter((candidate) => !/^T\d+$/.test(candidate.name))) addExplicit(item);
-    for (const item of this.blockTerminals.filter((candidate) => /^T\d+$/.test(candidate.name) && connected.has(candidate.name))) {
-      const requested = preserveSlots.get(item.name);
-      const side = requested?.side || item.side;
-      const nextLength = sideMax(side);
-      const offset = Math.max(0, Math.min(nextLength, snap(requested?.offset ?? item.offset)));
-      const key = `${side}:${offset}`;
-      if (!valid.has(key) || used.has(key)) {
-        const replacement = slots.find((candidate) => !used.has(`${candidate.side}:${candidate.offset}`));
-        if (!replacement) throw new Error(`${this.refdes} has too many connected pins for this size. Make it larger, or disconnect a pin.`);
-        used.add(`${replacement.side}:${replacement.offset}`);
-        keep.push({ ...item, side: replacement.side, offset: replacement.offset });
-      } else {
-        used.add(key);
-        keep.push({ ...item, side, offset });
-      }
-    }
+    const generated = (item) => /^T\d+$/.test(item.name);
+    const keep = [...this.blockTerminals.filter((item) => !generated(item)),
+      ...this.blockTerminals.filter((item) => generated(item) && connected.has(item.name))].map((item) => {
+      const requested = options.preserveSlots?.get(item.name) || item;
+      const length = requested.side === 'top' || requested.side === 'bottom' ? next.w : next.h;
+      let slot = { side: requested.side, offset: Math.max(0, Math.min(length, snap(requested.offset))) };
+      if (generated(item) && (!valid.has(keyOf(slot)) || used.has(keyOf(slot)))) slot = slots.find((candidate) => !used.has(keyOf(candidate)));
+      if (!slot) throw new Error(`${this.refdes} has too many connected pins for this size. Make it larger, or disconnect a pin.`);
+      used.add(keyOf(slot));
+      return { ...item, ...slot };
+    });
     let nextGenerated = 1;
     // Each remaining non-corner grid slot receives a generated terminal.
     // Growing a block therefore creates new wireable T<n> terminals, and
     // shrinking removes only the unconnected generated affordances.
     for (const slot of slots) {
-      const key = `${slot.side}:${slot.offset}`;
-      if (used.has(key)) continue;
+      if (used.has(keyOf(slot))) continue;
       while (keep.some((item) => item.name === `T${nextGenerated}`)) nextGenerated++;
-      used.add(key);
-      keep.push({ name: `T${nextGenerated++}`, side: slot.side, offset: slot.offset });
+      keep.push({ name: `T${nextGenerated++}`, ...slot });
     }
     this.blockSize = next;
     this.blockTerminals = keep;
@@ -2841,7 +2679,7 @@ export class ComponentInstance {
   }
 
   /** Whether `rect` (world) touches the drawn symbol: one of its strokes or
-   * shapes (symbolInkParts), not just the empty corners of its outline. */
+   * shapes (symbolInk), not just the empty corners of its outline. */
   inkTouches(rect) {
     if (!rectsOverlap(rect, this.inkRectWorld())) return false;
     if (this.type === 'block') return true;
@@ -2853,13 +2691,13 @@ export class ComponentInstance {
         { x: b.x - t, y: b.y - t, w: 2 * t, h: b.h + 2 * t }, { x: b.x + b.w - t, y: b.y - t, w: 2 * t, h: b.h + 2 * t }]
         .some((edge) => rectsOverlap(rect, edge));
     }
-    return symbolInkParts(this.def).some((part) => rectsOverlap(rect, transformRect(this.transform, part)));
+    return symbolInk(this.def).parts.some((part) => rectsOverlap(rect, transformRect(this.transform, part)));
   }
 
-  /** The rectangle the symbol is drawn in (symbolInkRect), in world space. */
+  /** The rectangle the symbol is drawn in (symbolInk), in world space. */
   inkRectWorld() {
     if (this.bodySize) return this.bboxWorld();
-    return transformRect(this.transform, symbolInkRect(this.def) || this.def.bbox);
+    return transformRect(this.transform, symbolInk(this.def).rect || this.def.bbox);
   }
 
   bboxWorld() {
@@ -3903,104 +3741,46 @@ export class Circuit {
     if (component.transform.rotation % 360 !== 0 || component.transform.mirrorX || component.transform.mirrorY) {
       throw new Error('resizing a rotated or mirrored schematic block is not supported');
     }
-    const beforeTransform = { ...component.transform };
-    const beforeSize = { ...component.blockSize };
-    const beforeTerminals = component.blockTerminals.map((terminal) => ({ ...terminal }));
-    const oldRect = {
-      x: beforeTransform.x - beforeSize.w / 2,
-      y: beforeTransform.y - beforeSize.h / 2,
-      w: beforeSize.w,
-      h: beforeSize.h,
-    };
-    const topology = this._snapshotNetTopology();
-    const touched = new Set([...this.nets.values()].filter((net) => net.terminals.some((t) => t.comp === refdes)).map((net) => net.id));
-    const connectedNames = new Set([...this.nets.values()].flatMap((net) =>
-      (net.terminals || []).filter((terminal) => terminal.comp === refdes).map((terminal) => terminal.term)));
-    const beforePoints = new Map(component.blockTerminals
-      .filter((terminal) => connectedNames.has(terminal.name))
-      .map((terminal) => [terminal.name, component.terminalWorld(terminal.name)]));
-    let x = snap(Number(rect.x)); let y = snap(Number(rect.y));
-    let w = Math.max(2 * GRID, snap(Number(rect.w)));
-    let h = Math.max(2 * GRID, snap(Number(rect.h)));
-    if (![x, y, w, h].every(Number.isFinite)) throw new Error('block rectangle must contain finite coordinates');
-
-    // A shrinking edge possibly does not pass an occupied terminal. Top/bottom
-    // terminals constrain horizontal edges with one-cell corner clearance;
-    // left/right terminals constrain the corresponding side directly. This
-    // lets growing a block preserve connected terminals when preventing a
-    // shrink from silently relocating a wire endpoint.
-    const limits = {
-      left: Infinity,
-      right: -Infinity,
-      top: Infinity,
-      bottom: -Infinity,
-    };
-    for (const terminal of beforeTerminals) {
-      if (!beforePoints.has(terminal.name)) continue;
-      const point = beforePoints.get(terminal.name);
-      if (terminal.side === 'left') limits.left = Math.min(limits.left, point.x);
-      if (terminal.side === 'right') limits.right = Math.max(limits.right, point.x);
-      if (terminal.side === 'top' || terminal.side === 'bottom') {
-        limits.left = Math.min(limits.left, point.x - GRID);
-        limits.right = Math.max(limits.right, point.x + GRID);
+    const old = component.bboxWorld();
+    const connected = this.netsByPin();
+    const pins = component.blockTerminals.filter(({ name }) => connected.has(`${refdes}.${name}`))
+      .map(({ name, side }) => ({ name, side, point: component.terminalWorld(name) }));
+    // A shrinking edge possibly does not pass an occupied terminal: one on
+    // this edge stops it, and one on a side across keeps a cell from the
+    // corner. This lets growing a block preserve connected terminals when
+    // preventing a shrink from silently relocating a wire endpoint.
+    const fit = (axis, size, near, far) => {
+      const [first, last] = [old[axis], old[axis] + old[size]];
+      let lo = snap(Number(rect[axis]));
+      let hi = lo + Math.max(2 * GRID, snap(Number(rect[size])));
+      if (![lo, hi].every(Number.isFinite)) throw new Error('block rectangle must contain finite coordinates');
+      const across = pins.filter(({ side }) => side !== near && side !== far).map(({ point }) => point[axis]);
+      const on = (edge) => pins.filter(({ side }) => side === edge).map(({ point }) => point[axis]);
+      if (lo > first) lo = Math.min(lo, ...on(near), ...across.map((at) => at - GRID));
+      if (hi < last) hi = Math.max(hi, ...on(far), ...across.map((at) => at + GRID));
+      if (hi - lo < 2 * GRID) {
+        if (lo > first && hi >= last) lo = hi - 2 * GRID;
+        else if (hi < last && lo <= first) hi = lo + 2 * GRID;
+        else [lo, hi] = [first, last];
       }
-      if (terminal.side === 'top') limits.top = Math.min(limits.top, point.y);
-      if (terminal.side === 'bottom') limits.bottom = Math.max(limits.bottom, point.y);
-      if (terminal.side === 'left' || terminal.side === 'right') {
-        limits.top = Math.min(limits.top, point.y - GRID);
-        limits.bottom = Math.max(limits.bottom, point.y + GRID);
+      // Round an odd span up by one cell on the side that moved; growing never
+      // crosses an occupied terminal.
+      if ((hi - lo) % (2 * GRID)) {
+        if (lo !== first) lo -= GRID;
+        else hi += GRID;
       }
-    }
-    let right = x + w;
-    let bottom = y + h;
-    if (x > oldRect.x && Number.isFinite(limits.left)) x = Math.min(x, limits.left);
-    if (right < oldRect.x + oldRect.w && Number.isFinite(limits.right)) right = Math.max(right, limits.right);
-    if (y > oldRect.y && Number.isFinite(limits.top)) y = Math.min(y, limits.top);
-    if (bottom < oldRect.y + oldRect.h && Number.isFinite(limits.bottom)) bottom = Math.max(bottom, limits.bottom);
-    if (right - x < 2 * GRID) {
-      if (x > oldRect.x && right >= oldRect.x + oldRect.w) x = right - 2 * GRID;
-      else if (right < oldRect.x + oldRect.w && x <= oldRect.x) right = x + 2 * GRID;
-      else { x = oldRect.x; right = oldRect.x + oldRect.w; }
-    }
-    if (bottom - y < 2 * GRID) {
-      if (y > oldRect.y && bottom >= oldRect.y + oldRect.h) y = bottom - 2 * GRID;
-      else if (bottom < oldRect.y + oldRect.h && y <= oldRect.y) bottom = y + 2 * GRID;
-      else { y = oldRect.y; bottom = oldRect.y + oldRect.h; }
-    }
-    // Round an odd span up by one cell on the side that moved; growing never
-    // crosses an occupied terminal.
-    if ((right - x) % (2 * GRID)) {
-      if (x !== oldRect.x) x -= GRID;
-      else right += GRID;
-    }
-    if ((bottom - y) % (2 * GRID)) {
-      if (y !== oldRect.y) y -= GRID;
-      else bottom += GRID;
-    }
-    w = right - x;
-    h = bottom - y;
-    const preserveSlots = new Map();
-    for (const terminal of beforeTerminals) {
-      const point = beforePoints.get(terminal.name);
-      if (!point) continue;
-      const offset = terminal.side === 'top' || terminal.side === 'bottom'
-        ? point.x - x
-        : point.y - y;
-      preserveSlots.set(terminal.name, { side: terminal.side, offset });
-    }
-    try {
-      component.setBlockSize({ w, h }, { preserveSlots });
-      component.transform.x = x + w / 2;
-      component.transform.y = y + h / 2;
-      this._rerouteResized(component, beforePoints, touched);
-      return component;
-    } catch (error) {
-      component.transform = beforeTransform;
-      component.blockSize = beforeSize;
-      component.blockTerminals = beforeTerminals;
-      this._restoreNetTopology(topology);
-      throw error;
-    }
+      return { lo, length: hi - lo };
+    };
+    const x = fit('x', 'w', 'left', 'right');
+    const y = fit('y', 'h', 'top', 'bottom');
+    const preserveSlots = new Map(pins.map(({ name, side, point }) => [name, {
+      side, offset: side === 'top' || side === 'bottom' ? point.x - x.lo : point.y - y.lo,
+    }]));
+    return this._reshape(component, pins.map(({ name }) => name), () => {
+      component.setBlockSize({ w: x.length, h: y.length }, { preserveSlots });
+      component.transform.x = x.lo + x.length / 2;
+      component.transform.y = y.lo + y.length / 2;
+    });
   }
 
   /** Give a multiplexer `count` inputs (2 to 8). The output stays put and
@@ -4011,44 +3791,29 @@ export class Circuit {
     const component = this.getComponent(refdes);
     if (component.type !== 'mux') throw new Error(`${component.refdes} is not a multiplexer. Only multiplexers have an input count.`);
     const next = muxSymbol(muxInputCount(count));
-    if (next === component.def) return component;
-    const kept = new Set(next.terminals.map((t) => t.name));
-    const touched = new Set();
-    for (const net of this.nets.values()) {
-      for (const t of net.terminals) {
-        if (t.comp !== component.refdes) continue;
-        if (!kept.has(t.term)) throw new Error(`${component.refdes}.${t.term} is wired: disconnect it before leaving ${next.terminals.length - 2} inputs`);
-        touched.add(net.id);
-      }
-    }
     const before = component.def;
-    const topology = this._snapshotNetTopology();
-    const beforePoints = new Map(component.terminalDefs.filter((t) => kept.has(t.name)).map((t) => [t.name, component.terminalWorld(t.name)]));
-    const label = this.labelOf(component.refdes);
-    const labelOffset = label?.offset ? { ...label.offset } : null;
-    try {
+    if (next === before) return component;
+    const connected = this.netsByPin();
+    const kept = before.terminals.map((t) => t.name).filter((name) => {
+      const stays = next.terminals.some((t) => t.name === name);
+      if (!stays && connected.has(`${component.refdes}.${name}`)) throw new Error(`${component.refdes}.${name} is wired: disconnect it before leaving ${next.terminals.length - 2} inputs`);
+      return stays;
+    });
+    return this._reshape(component, kept, () => {
       component.def = next;
       // The name stays above the body unless it was moved.
-      if (label && labelOffset && before.labelOffset && labelOffset.x === before.labelOffset.x && labelOffset.y === before.labelOffset.y) {
+      const label = this.labelOf(component.refdes);
+      if (label?.offset && before.labelOffset && samePoint(label.offset, before.labelOffset)) {
         label.offset = { ...next.labelOffset };
         label.clearRenderedTextBounds();
       }
-      this._rerouteResized(component, beforePoints, touched);
-      return component;
-    } catch (error) {
-      component.def = before;
-      if (label && labelOffset) { label.offset = labelOffset; label.clearRenderedTextBounds(); }
-      this._restoreNetTopology(topology);
-      this.invalidateRoutingCache();
-      throw error;
-    }
+    });
   }
 
   /** Resize a chopper from a world-space rectangle, turned or mirrored as it
    * can be. On each axis the edge that did not move holds; its pins move with
    * the edges. */
   _resizeChopper(component, rect) {
-    const refdes = component.refdes;
     const old = component.bboxWorld();
     const turned = component.transform.rotation % 180 !== 0;
     // Even cell counts keep the center, and so the pins, on the grid.
@@ -4063,21 +3828,29 @@ export class Circuit {
     };
     const across = fit('x', 'w', turned ? blockSpan : chopperSpan);
     const down = fit('y', 'h', turned ? chopperSpan : blockSpan);
-    const beforeTransform = { ...component.transform };
-    const beforeSize = { ...component.blockSize };
-    const topology = this._snapshotNetTopology();
-    const touched = new Set([...this.nets.values()].filter((net) => net.terminals.some((t) => t.comp === refdes)).map((net) => net.id));
-    const beforePoints = new Map(component.terminalDefs.map((t) => [t.name, component.terminalWorld(t.name)]));
-    try {
+    return this._reshape(component, component.terminalDefs.map((t) => t.name), () => {
       component.setChopperSize(turned ? { w: down.length, h: across.length } : { w: across.length, h: down.length });
       component.transform.x = across.center;
       component.transform.y = down.center;
+    });
+  }
+
+  /** Change a part's shape (`change`) and reroute its nets, or leave all as it
+   *  was. `names`: the pins it keeps, which can move. */
+  _reshape(component, names, change) {
+    const { transform, def, blockSize, blockTerminals } = component;
+    const topology = this._snapshotNetTopology();
+    const beforePoints = new Map(names.map((name) => [name, component.terminalWorld(name)]));
+    const touched = [...this.nets.values()].filter((net) => net.terminals.some((t) => t.comp === component.refdes)).map((net) => net.id);
+    component.transform = { ...transform };
+    try {
+      change();
       this._rerouteResized(component, beforePoints, touched);
       return component;
     } catch (error) {
-      component.transform = beforeTransform;
-      component.setChopperSize(beforeSize);
+      Object.assign(component, { transform, def, blockSize, blockTerminals });
       this._restoreNetTopology(topology);
+      this.invalidateRoutingCache();
       throw error;
     }
   }
@@ -4424,16 +4197,9 @@ export class Circuit {
         } else {
           // Place an arrow caption against the first authored segment. For an
           // orthogonal route this keeps the caption aligned with the shaft,
-          // instead of hanging diagonally from the first corner. Preserve the
-          // Preserve quadrant placement for diagonal arrows.
+          // instead of hanging diagonally from the first corner.
           const first = points?.[1] || b;
-          const dx = Math.sign(first.x - a.x);
-          const dy = Math.sign(first.y - a.y);
-          const orthogonal = (dx === 0) !== (dy === 0);
-          child.anchor = {
-            x: snap(orthogonal && dx !== 0 ? (dx > 0 ? a.x - w / 2 : a.x + w / 2) : (dx > 0 ? a.x - w / 2 : dx < 0 ? a.x + w / 2 : a.x)),
-            y: snap(orthogonal && dy !== 0 ? (dy > 0 ? a.y - h / 2 : a.y + h / 2) : (dy > 0 ? a.y - h / 2 : dy < 0 ? a.y + h / 2 : a.y)),
-          };
+          child.anchor = snapPoint(a.x - Math.sign(first.x - a.x) * w / 2, a.y - Math.sign(first.y - a.y) * h / 2);
         }
       }
     }
@@ -8146,17 +7912,11 @@ export class Circuit {
     return added;
   }
 
-  countTerminals() {
-    let n = 0;
-    for (const c of this.components.values()) n += c.terminalDefs.length;
-    return n;
-  }
-
   // ----- queries used by renderer / agent ----------------------------
 
   /** The drawing's visible extent: parts by their drawn symbols, wires, and
    * labels by their text rather than their grid-rounded boxes
-   * (symbolInkRect, LabelInstance#inkRect). Used
+   * (symbolInk, LabelInstance#inkRect). Used
    * to frame exports and fit the view, so a label at the edge adds no
    * empty cells. `labels` picks the labels that count (all by default). */
   inkBounds(margin = 0, { labels = null } = {}) {
@@ -8267,45 +8027,21 @@ export class Circuit {
       const sineDither = c.type === 'dither' && /^\s*(sine|sin|tone)\s+\S/i.test(String(c.value ?? ''));
       // The multiplexer was `mux2` before it took an input count.
       circuit.addComponent(sineDither ? 'tone' : c.type === 'mux2' ? 'mux' : c.type, {
-        refdes: c.refdes,
-        value: sineDither ? String(c.value).trim().replace(/^(sine|sin|tone)\s*/i, '') : c.value,
-        x: c.transform.x,
-        y: c.transform.y,
-        rotation: c.transform.rotation,
-        mirrorX: c.transform.mirrorX,
-        mirrorY: c.transform.mirrorY,
-        blockSize: c.blockSize,
-        blockTerminals: c.blockTerminals,
-        inputs: c.inputs,
-        negativeInputs: c.negativeInputs,
-        joinBar: c.joinBar,
-        link: c.link,
-        size: c.size,
-        valueLabel: c.valueLabel,
-        waveform: c.waveform,
-        style: c.style,
-        analysis: c.analysis,
-        drawOrder: c.drawOrder,
-        drawingOnly: c.drawingOnly,
-        figure: c.figure,
+        ...c,
+        ...c.transform,
+        ...(sineDither ? { value: String(c.value).trim().replace(/^(sine|sin|tone)\s*/i, '') } : {}),
         noLabel: true,
       });
     }
     let maxNetId = 0;
     for (const n of data.nets) {
       const net = new Net(circuit, {
-        name: n.name,
-        style: n.style,
-        analysis: n.analysis,
-        drawOrder: n.drawOrder,
-        wireStyles: n.wireStyles,
-        busCount: n.busCount,
-        busSlashHidden: n.busSlashHidden,
-        fans: n.fans,
-        allowDiagonal: n.allowDiagonal === true,
+        ...n,
         preserveEmpty: !!n.preserveEmpty || !n.terminals?.length,
+        route: null,
+        branches: null,
+        junctions: null,
       });
-      net.id = n.id;
       for (const t of n.terminals) {
         net.terminals.push({ ...t });
       }
@@ -8341,41 +8077,7 @@ export class Circuit {
       }
       let label;
       try {
-        label = circuit.addLabel({
-          id: l.id,
-          kind: l.kind,
-          text: l.text,
-          align: l.align,
-          owner: l.owner || null,
-          role: l.role || null,
-          signalTerminal: l.signalTerminal || null,
-          selectable: l.selectable,
-          referenceLocal: l.referenceLocal,
-          parent: l.parent || null,
-          netId: l.netId || null,
-          math: !!l.math,
-          tabular: l.tabular === true,
-          mathBox: l.mathBox,
-          netSide: l.netSide,
-          offset: l.offset || null,
-          x: l.anchor ? l.anchor.x : 0,
-          y: l.anchor ? l.anchor.y : 0,
-          end: l.end || null,
-          points: l.points || null,
-          curve: l.curve === true,
-          bent: l.bent === true,
-          textAnchor: l.textAnchor || null,
-          plot: l.plot || null,
-          image: l.image || null,
-          table: l.table || null,
-          stack: l.stack || null,
-          shape: l.shape || null,
-          timing: l.timing || null,
-          figure: l.figure || null,
-          columns: l.columns || null,
-          style: l.style || null,
-          drawOrder: l.drawOrder,
-        });
+        label = circuit.addLabel({ ...l, x: l.anchor?.x, y: l.anchor?.y });
       } catch (err) {
         continue;
       }
