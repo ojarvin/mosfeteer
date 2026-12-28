@@ -49,6 +49,50 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     await h.key('Escape');
   });
 
+  test('the count of a design check stays clear of the buttons in its heading', async () => {
+    await h.open('amplifier');
+    await h.click('#btn-check');
+    await h.until(`!document.getElementById('btn-clear-check').hidden`);
+    try {
+      for (const width of [1500, 1280, 1000]) {
+        await h.send('Emulation.setDeviceMetricsOverride', { width, height: 950, deviceScaleFactor: 1, mobile: false });
+        await h.settle();
+        const clear = await h.evaluate(`(() => {
+          const count = document.getElementById('check-count').getBoundingClientRect();
+          const again = document.getElementById('btn-check').getBoundingClientRect();
+          return count.width > 0 && (count.right <= again.left || count.bottom <= again.top);
+        })()`);
+        assert.ok(clear, `a window ${width} px wide`);
+      }
+    } finally {
+      await h.send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+      await h.click('#btn-clear-check');
+      await h.settle();
+    }
+  });
+
+  test('the card of a tutorial shows over an open window', async () => {
+    await h.open('amplifier');
+    await h.evaluate(`document.getElementById('btn-window-plots').click()`);
+    await h.until(`document.querySelector('.plots-window:not([hidden])')`);
+    const front = await h.evaluate(`(() => {
+      const card = document.getElementById('tutorial-card');
+      const hidden = card.hidden;
+      card.hidden = false;
+      const r = document.querySelector('.plots-window').getBoundingClientRect();
+      const pane = document.querySelector('.canvas-pane').getBoundingClientRect();
+      card.style.left = (r.left - pane.left + 20) + 'px';
+      const c = card.getBoundingClientRect();
+      const on = document.elementFromPoint(c.left + c.width / 2, c.top + 4);
+      const ok = card.contains(on);
+      card.style.left = '';
+      card.hidden = hidden;
+      return ok;
+    })()`);
+    assert.ok(front);
+    await h.click('.plots-window .floating-window-close');
+  });
+
   test('the components list puts the rails and ports after the parts, under their own heading', async () => {
     await h.open('amplifier');
     const list = await h.evaluate(`[...document.getElementById('components-list').children].map((n) => n.classList.contains('list-subhead') ? '|' + n.textContent : n.dataset.type)`);

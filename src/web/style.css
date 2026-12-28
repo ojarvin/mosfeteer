@@ -2328,6 +2328,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .help-link {
+  min-height: 0;
   padding: 0;
   border: 0;
   color: var(--accent);
@@ -4146,6 +4147,7 @@ button.app-mark-button:active {
 }
 
 .panel-count {
+  flex: none;
   padding: 0 var(--space-3);
   color: var(--text-dim);
   background: var(--bg-elevated);
@@ -4162,6 +4164,23 @@ button.app-mark-button:active {
 .panel-count.issue {
   color: var(--on-accent);
   background: var(--danger);
+}
+
+/* With a result, the count beside the heading says that a check ran. The
+   icon of Re-check then gives its room to that count. */
+.panel-heading:has(#btn-clear-check:not([hidden])) #btn-check .button-icon {
+  display: none;
+}
+
+/* In a narrow panel the two buttons go below the heading, not over it. */
+.panel-heading:has(#btn-clear-check:not([hidden])) {
+  flex-wrap: wrap;
+  row-gap: 0;
+  padding-bottom: var(--space-2);
+}
+
+.panel-heading:has(#btn-clear-check:not([hidden])) > .panel-toggle {
+  min-width: max-content;
 }
 
 /* Clear is an icon beside Re-check, so the heading keeps room for its count. */
@@ -6795,7 +6814,8 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 /* First-drawing tutorial: a small checklist card beside the tool rail. */
 .tutorial-card {
   position: absolute;
-  z-index: 6;
+  /* Over an open window: the steps say what to do in it. */
+  z-index: 22;
   left: 68px;
   bottom: 12px;
   width: min(21rem, calc(100% - 84px));
@@ -6953,6 +6973,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 }
 
 :root[data-layout] .tutorial-card {
+  z-index: 6;
   top: var(--space-3);
   bottom: auto;
   left: var(--float-inset);
@@ -11145,6 +11166,11 @@ html.dark[data-accent] {
   font-size: var(--touch-text);
 }
 
+/* The names drawn over a field are as large as the text of the field. */
+:root[data-touch] .name-field {
+  --field-font: var(--touch-text);
+}
+
 :root[data-touch] :is(input[type="checkbox"], input[type="radio"]) {
   flex: none;
   width: 20px;
@@ -11215,8 +11241,20 @@ html.dark[data-accent] {
 }
 
 :root[data-touch] :is(.check-clear, .detail-properties .detail-field, .detail-properties .detail-attributes,
-  .detail-properties .detail-attributes button, .hint-more, .sizing-sort) {
+  .detail-properties .detail-attributes button, .sizing-sort) {
   min-height: var(--touch-h-sm);
+}
+
+/* A link in a sentence keeps the height of its line. The area that takes
+   the press reaches out past it. */
+:root[data-touch] :is(.hint-more, .help-panel-lead .help-link) {
+  position: relative;
+}
+
+:root[data-touch] :is(.hint-more, .help-panel-lead .help-link)::after {
+  content: "";
+  position: absolute;
+  inset: -10px -8px;
 }
 
 :root[data-touch] summary {
