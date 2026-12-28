@@ -279,3 +279,18 @@ test('an input with no inverter stands level with its gate, and the inputs are i
     assert.deepEqual(rows, [...rows].sort((p, q) => p - q));
   }
 });
+
+test('only layouts that can differ are compared: with a complement of each input there is one', () => {
+  const layouts = (outputs, inputs) => {
+    let made = -1; // The drawing itself is no layout to compare.
+    class Counted extends Circuit { constructor(...args) { super(...args); made += 1; } }
+    const result = synthesizeLogic({ inputs, outputs }, { style: 'nand' });
+    assert.ok(result.ok, result.error);
+    drawSynthesis(new Counted(), result);
+    return made;
+  };
+  // A full adder: each input and its complement are rails.
+  assert.equal(layouts([{ name: 'S', values: '01101001' }, { name: 'CO', values: '00010111' }], ['A', 'B', 'CI']), 0);
+  // No complement: the inputs stand in the three orders.
+  assert.equal(layouts([{ name: 'Y', values: '1110' }], ['A', 'B']), 3);
+});
