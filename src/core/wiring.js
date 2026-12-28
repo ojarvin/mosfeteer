@@ -640,3 +640,19 @@ export function unitEdges(paths) {
   }
   return out;
 }
+
+/** Whether the drawn wire of `paths` has a loop: a step whose two ends the
+ *  other steps connect. Paths with a diagonal have no steps to look at. */
+export function hasLoop(paths) {
+  const piece = new Map();
+  const find = (point) => {
+    while (piece.has(point)) point = piece.get(point);
+    return point;
+  };
+  for (const edge of unitEdges(paths) ?? []) {
+    const [a, b] = edge.split('|').map(find);
+    if (a === b) return true;
+    piece.set(a, b);
+  }
+  return false;
+}

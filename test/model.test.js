@@ -6,7 +6,7 @@ import { segThroughInterior, smartRoute } from '../src/core/router.js';
 import { svgString } from '../src/core/render.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
 import { moveWireRun } from '../src/core/wireedit.js';
-import { pointOnPath, unitEdges } from '../src/core/wiring.js';
+import { hasLoop, pointOnPath, unitEdges } from '../src/core/wiring.js';
 
 test('parseTermRef parses REFDES.TERM and rejects malformed', () => {
   assert.deepEqual(parseTermRef('R1.a'), { comp: 'R1', term: 'a' });
@@ -3797,9 +3797,7 @@ test('connect starts the wire at the pin that it names, and the net gets no loop
   for (const line of ['add nmos M2 --at 480 0 --mirrorX', 'add pmos M4 --at 480 -400', 'add pmos M6 --at 960 -400',
     'add capacitor C1 --at 760 -120', 'add resistor R1 --at 640 -240 --rot 90', 'connect M2.d M4.d', 'connect M4.d M6.g', 'connect R1.a M2.d']) runCommand(c, line);
   const net = c.netOfTerminal('M4.d');
-  const drawn = unitEdges(net.paths());
-  const points = new Set([...drawn].flatMap((edge) => edge.split('|')));
-  assert.equal(drawn.size, points.size - 1, 'a tree has one more point than it has steps');
+  assert.equal(hasLoop(net.paths()), false);
 
   // The input is far away: the short wire goes from the named gate.
   const far = new Circuit();
@@ -3807,4 +3805,15 @@ test('connect starts the wire at the pin that it names, and the net gets no loop
   const before = far.netOfTerminal('M1.g').length();
   runCommand(far, 'connect M1.g C1.a');
   assert.ok(far.netOfTerminal('C1.a').length() - before < 1200, `${far.netOfTerminal('C1.a').length() - before}`);
+});
+
+test('a part that turns leaves no loop in its net', () => {
+  // The compensation capacitor of an OTA beside its output, with an input port below it.
+  const drawn = new Circuit();
+  for (const line of ['add pmos M6 --at 960 -400', 'add nmos M7 --at 960 320', 'add capacitor C1 --at 760 -120',
+    'add input VIN --at 840 0 --mirrorX', 'connect M6.d M7.d', 'connect C1.b M6.d']) runCommand(drawn, line);
+  const c = Circuit.fromJSON(JSON.parse(JSON.stringify(drawn.toJSON())));
+  assert.equal(hasLoop(c.netOfTerminal('C1.b').paths()), false);
+  runCommand(c, 'rotate C1');
+  assert.equal(hasLoop(c.netOfTerminal('C1.b').paths()), false);
 });
