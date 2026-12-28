@@ -9,6 +9,7 @@ import { componentsListEl, netsListEl } from './elements.js';
 import { updateAlignHover } from './align-tool.js';
 import { editor } from './editor-state.js';
 import { syncNetBeams } from './net-beams.js';
+import { usingTouch } from './touch-bar.js';
 import { isAnnotationTarget, namedGroupNets, nearestTerminal, pickAt, pickLabel, pickWire, removableVertexAt, scheduleInteractionRender, targetAt } from './main.js';
 
 let hoverMove = false; // pointer rests where a press moves a block or box
@@ -50,7 +51,8 @@ export function setHoverTarget(next, fromPanel = false) {
 }
 
 export function bindHoverPreview(row, target) {
-  row.addEventListener('mouseenter', () => setHoverTarget(target(), true));
+  // A tap also sends a mouse that enters, but none that leaves.
+  row.addEventListener('mouseenter', () => { if (!usingTouch()) setHoverTarget(target(), true); });
   row.addEventListener('mouseleave', () => { if (editor.hoverFromPanel) setHoverTarget(null); });
 }
 

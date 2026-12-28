@@ -625,6 +625,31 @@ test('on a phone a pinch in the middle of a wire takes the loupe and the glow of
   }
 });
 
+test('on a phone a net or a part tapped in Parts and nets glows only as long as it is selected', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tap, tapAt } = helpers(h);
+    const glow = () => h.evaluate(`document.querySelectorAll('.gesture-hover-net, .gesture-hover-comp').length`);
+    for (const list of ['nets', 'components']) {
+      await tap('#btn-document-menu');
+      await tap('#document-menu [data-proxy-for="btn-side-panel"]');
+      await h.passTime(400);
+      await h.evaluate(`[...document.querySelectorAll('.side-panel button')].find((b) => b.textContent.startsWith('${list === 'nets' ? 'Nets' : 'Parts'}')).click()`);
+      await h.settle();
+      await tap(`#${list}-list .row`);
+      const picked = await h.evaluate(`document.querySelectorAll('#${list}-list .row.selected').length`);
+      assert.equal(picked, 1);
+      await tapAt({ x: 60, y: 200 });
+      assert.equal(await h.evaluate(`document.body.classList.contains('side-panel-open')`), false, 'the tap closes the panel');
+      assert.equal(await glow(), 0, list);
+    }
+  } finally {
+    await h.stop();
+  }
+});
+
 test('on a phone a tap near a pin at a small zoom starts a wire from the pin', async () => {
   const h = await start({ docs: { amp: amplifier() }, ...PHONE });
   try {
