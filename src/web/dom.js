@@ -27,6 +27,30 @@ export function element(tag, props = {}, children = []) {
   return node;
 }
 
+/** Show a dialog made for one use: its keys stay in it, and it leaves the
+ *  page when it closes, which resolves the promise. */
+export function showDialog(dialog) {
+  dialog.addEventListener('keydown', (ev) => ev.stopPropagation());
+  document.body.append(dialog);
+  dialog.showModal();
+  return new Promise((resolve) => { dialog.addEventListener('close', () => { dialog.remove(); resolve(); }, { once: true }); });
+}
+
+/** Follow a pressed pointer on `target` (captured there with `press`, the
+ *  event of the press): `move` runs as it moves, and `end` when it goes up or is
+ *  canceled. Returns a function that ends it. */
+export function followPointer(target, press, move, end) {
+  if (press) target.setPointerCapture(press.pointerId);
+  const stop = (ev) => {
+    target.removeEventListener('pointermove', move);
+    for (const type of ['pointerup', 'pointercancel']) target.removeEventListener(type, stop);
+    end(ev);
+  };
+  target.addEventListener('pointermove', move);
+  for (const type of ['pointerup', 'pointercancel']) target.addEventListener(type, stop);
+  return stop;
+}
+
 /** The tags of the form fields. A field has an id or a name: the browser
  *  reports one without. */
 const FORM_FIELDS = new Set(['input', 'select', 'textarea']);

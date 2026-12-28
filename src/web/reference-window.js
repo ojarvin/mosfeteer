@@ -37,7 +37,7 @@ import { logLine } from './status-bar-ui.js';
 import { markSettingsChanged, onDocumentShown } from './main.js';
 import { MAX_WINDOW_PICTURE } from '../core/window-state.js';
 import { pngDataUrlBlob, writeDrawingToClipboard } from './clipboard.js';
-import { darkTheme } from './dom.js';
+import { darkTheme, element, followPointer } from './dom.js';
 
 /** How often a shown window asks whether its design's file changed. */
 const POLL_MS = 2000;
@@ -54,12 +54,16 @@ let pollTimer = null;
 
 let restoring = false;
 
+/** What the windows show as the design keeps it, `docOf` giving a window's design. */
+const savedItems = (docOf = (win) => win.doc) => windows.map((win) => {
+  const doc = docOf(win);
+  return doc ? { ...doc } : win.pasted && win.pasted.src.length <= MAX_WINDOW_PICTURE ? { picture: win.pasted } : null;
+}).filter(Boolean);
+
 /** Keep what the windows show in the design, a settings change when it is new. */
 function remember() {
   if (restoring) return;
-  const entry = (win) => (win.doc ? { path: win.doc.path, name: win.doc.name }
-    : win.pasted && win.pasted.src.length <= MAX_WINDOW_PICTURE ? { picture: win.pasted } : null);
-  const items = windows.map(entry).filter(Boolean);
+  const items = savedItems();
   const next = items.length || hidden ? { items, ...(hidden ? { hidden: true } : {}) } : null;
   const state = editor.circuit.windows;
   if (JSON.stringify(next) === JSON.stringify(state.references || null)) return;
@@ -77,11 +81,11 @@ function restoreWindows() {
     hidden = !!saved?.hidden;
     for (const entry of saved?.items || []) {
       if (entry.picture) {
-        const win = createWindow();
-        if (win) setPicture(win, entry.picture);
+        setPicture(createWindow(), entry.picture);
       } else {
         // A design moved with the workspace is found again by its name.
-        const found = workspaceDesigns().find((doc) => doc.path === entry.path) || workspaceDesigns().find((doc) => doc.name === entry.name);
+        const designs = workspaceDesigns();
+        const found = designs.find((doc) => doc.path === entry.path) || designs.find((doc) => doc.name === entry.name);
         createWindow(found ? { path: found.path, name: found.name } : entry);
       }
     }
@@ -99,6 +103,16 @@ function showMessage(win, text) {
   win.image.hidden = !!text || !win.picture;
 }
 
+/** Show a drawing's `picture`, or that `name` is empty: fitted, but for a
+ *  window on one the reader has moved in. */
+function showPicture(win, picture, name) {
+  const first = !win.picture;
+  win.picture = picture;
+  showMessage(win, picture ? '' : `${name} is empty`);
+  if (first || win.fitted) fit(win);
+  else draw(win);
+}
+
 /** Read the window's design from its file (or, unchanged, keep it). */
 async function loadInto(win, { force = false } = {}) {
   const doc = win.doc;
@@ -114,15 +128,7 @@ async function loadInto(win, { force = false } = {}) {
     if (win.doc !== doc) return;
     win.etag = data.etag || null;
     win.revision = data.revision || null;
-    const first = !win.picture;
-    win.picture = picture;
-    if (!picture) {
-      showMessage(win, `${doc.name} is empty`);
-      return;
-    }
-    showMessage(win, '');
-    if (first || win.fitted) fit(win);
-    else draw(win);
+    showPicture(win, picture, doc.name);
   } catch (err) {
     if (win.doc !== doc) return;
     win.picture = null;
@@ -170,6 +176,13 @@ function minScale(win, rect) {
   return Math.min(rect.width / box.w, rect.height / box.h) / 4;
 }
 
+/** The view the reader chose: no longer the fitted one. */
+function lookAt(win, view) {
+  win.view = view;
+  win.fitted = false;
+  draw(win);
+}
+
 function zoomAbout(win, factor, clientX, clientY) {
   if (!win.view || !win.picture) return;
   const rect = win.viewport.getBoundingClientRect();
@@ -177,20 +190,17 @@ function zoomAbout(win, factor, clientX, clientY) {
   const py = clientY - rect.top;
   const { s, x, y } = win.view;
   const next = Math.min(MAX_SCALE, Math.max(minScale(win, rect), s * factor));
-  win.view = { s: next, x: x + px / s - px / next, y: y + py / s - py / next };
-  win.fitted = false;
-  draw(win);
+  lookAt(win, { s: next, x: x + px / s - px / next, y: y + py / s - py / next });
 }
 
 /** Right-drag: a box to zoom to, as on the drawing. */
 function startZoomBox(win, ev) {
   const { viewport, zoomBox } = win;
   ev.preventDefault();
-  viewport.setPointerCapture(ev.pointerId);
   const rect = viewport.getBoundingClientRect();
   const from = { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
   let to = null;
-  const move = (e) => {
+  followPointer(viewport, ev, (e) => {
     const at = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     to = Math.hypot(at.x - from.x, at.y - from.y) >= 4 ? at : null;
     zoomBox.hidden = !to;
@@ -199,21 +209,14 @@ function startZoomBox(win, ev) {
       left: `${Math.min(from.x, to.x)}px`, top: `${Math.min(from.y, to.y)}px`,
       width: `${Math.abs(to.x - from.x)}px`, height: `${Math.abs(to.y - from.y)}px`,
     });
-  };
-  const end = () => {
-    viewport.removeEventListener('pointermove', move);
+  }, () => {
     zoomBox.hidden = true;
     if (!to || !win.view) return;
     const { s, x, y } = win.view;
     const box = { x: x + Math.min(from.x, to.x) / s, y: y + Math.min(from.y, to.y) / s, w: Math.abs(to.x - from.x) / s, h: Math.abs(to.y - from.y) / s };
     const next = Math.min(MAX_SCALE, Math.min(rect.width / box.w, rect.height / box.h));
-    win.view = { s: next, x: box.x + box.w / 2 - rect.width / 2 / next, y: box.y + box.h / 2 - rect.height / 2 / next };
-    win.fitted = false;
-    draw(win);
-  };
-  viewport.addEventListener('pointermove', move);
-  viewport.addEventListener('pointerup', end, { once: true });
-  viewport.addEventListener('pointercancel', end, { once: true });
+    lookAt(win, { s: next, x: box.x + box.w / 2 - rect.width / 2 / next, y: box.y + box.h / 2 - rect.height / 2 / next });
+  });
 }
 
 function installViewport(win) {
@@ -231,9 +234,7 @@ function installViewport(win) {
       if (!pinch || !win.picture) return;
       const rect = viewport.getBoundingClientRect();
       const next = pinchedView(pinch, points, rect, { min: rect.width / MAX_SCALE, max: rect.width / minScale(win, rect) });
-      win.view = { s: rect.width / next.w, x: next.x, y: next.y };
-      win.fitted = false;
-      draw(win);
+      lookAt(win, { s: rect.width / next.w, x: next.x, y: next.y });
     },
     end() { pinch = null; },
     doubleTap: () => fit(win),
@@ -243,9 +244,7 @@ function installViewport(win) {
     if (!win.view) return;
     const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? 400 : 1;
     if (wheelIntent(ev, editor.scrollScheme) === 'pan') {
-      win.view = { ...win.view, x: win.view.x + (ev.deltaX * unit) / win.view.s, y: win.view.y + (ev.deltaY * unit) / win.view.s };
-      win.fitted = false;
-      draw(win);
+      lookAt(win, { ...win.view, x: win.view.x + (ev.deltaX * unit) / win.view.s, y: win.view.y + (ev.deltaY * unit) / win.view.s });
       return;
     }
     // The editor's zoom rates: pinch arrives as a ctrl-wheel with small deltas.
@@ -259,53 +258,36 @@ function installViewport(win) {
     }
     if ((ev.button !== 0 && ev.button !== 1) || !win.view) return;
     ev.preventDefault();
-    viewport.setPointerCapture(ev.pointerId);
     viewport.classList.add('panning');
     const start = { x: ev.clientX, y: ev.clientY, view: { ...win.view } };
-    const move = (e) => {
+    stopPan = followPointer(viewport, ev, (e) => {
       win.view = { ...start.view, x: start.view.x - (e.clientX - start.x) / start.view.s, y: start.view.y - (e.clientY - start.y) / start.view.s };
       if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 2) win.fitted = false;
       draw(win);
-    };
-    const end = () => {
+    }, () => {
       stopPan = null;
-      viewport.removeEventListener('pointermove', move);
-      viewport.removeEventListener('pointerup', end);
-      viewport.removeEventListener('pointercancel', end);
       viewport.classList.remove('panning');
-    };
-    stopPan = end;
-    viewport.addEventListener('pointermove', move);
-    viewport.addEventListener('pointerup', end);
-    viewport.addEventListener('pointercancel', end);
+    });
   });
   // Double-click fits the whole design again.
   viewport.addEventListener('dblclick', () => fit(win));
   // A resized window keeps a fitted design fitted, else its center.
-  if (typeof ResizeObserver === 'function') {
-    let last = null;
-    new ResizeObserver(() => {
-      const size = viewportSize(win);
-      if (win.fitted) fit(win);
-      else if (last && win.view) {
-        win.view = { ...win.view, x: win.view.x + (last.w - size.w) / 2 / win.view.s, y: win.view.y + (last.h - size.h) / 2 / win.view.s };
-        draw(win);
-      }
-      last = size;
-    }).observe(viewport);
-  }
+  let last = null;
+  new ResizeObserver(() => {
+    const size = viewportSize(win);
+    if (win.fitted) fit(win);
+    else if (last && win.view) {
+      win.view = { ...win.view, x: win.view.x + (last.w - size.w) / 2 / win.view.s, y: win.view.y + (last.h - size.h) / 2 / win.view.s };
+      draw(win);
+    }
+    last = size;
+  }).observe(viewport);
 }
 
 // ----- windows ----------------------------------------------------------------------
 
-function headerButton(className, icon, label, title) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = `reference-button ${className}`;
-  button.setAttribute('aria-label', label);
-  button.title = title;
-  button.append(buttonIcon(icon));
-  return button;
+function footerButton(name, icon, label, title, onclick) {
+  return element('button', { type: 'button', class: `reference-button reference-${name}`, 'aria-label': label, title, onclick }, [buttonIcon(icon)]);
 }
 
 function freeSlot() {
@@ -317,67 +299,42 @@ function freeSlot() {
 /** A window on a design, a pasted picture, or (`model`) the small-signal
  *  model of the analysis, which follows each derive and is never saved. */
 function createWindow(doc = null, { model = false } = {}) {
-  const pane = document.querySelector('.canvas-pane');
-  if (!pane) return null;
   const slot = freeSlot();
-  const el = document.createElement('section');
-  el.className = `floating-window reference-window${model ? ' model-window' : ''}`;
-  el.dataset.editorEdge = 'right';
-  el.setAttribute('aria-label', model ? 'Small-signal model' : 'Reference design');
-  const header = document.createElement('header');
-  header.className = 'floating-window-header';
-  const title = document.createElement('button');
-  title.type = 'button';
-  title.className = 'reference-title floating-window-title';
-  title.title = 'Pick a design';
-  const fitButton = headerButton('reference-fit', 'fit', 'Fit', 'Fit (f)');
-  const swap = headerButton('reference-swap', 'repeat', 'Swap with the editor', 'Swap with the editor');
-  const copy = headerButton('reference-copy', 'copy', 'Copy the picture', 'Copy as picture (Ctrl/Cmd+C)');
-  const another = headerButton('reference-new', 'plus', 'Another reference window', 'New reference window');
-  const clear = document.createElement('button');
-  clear.type = 'button';
-  clear.className = 'window-clear window-action';
-  clear.textContent = 'Clear';
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'floating-window-close';
-  close.setAttribute('aria-label', 'Close the reference window');
-  close.title = 'Close';
-  close.textContent = '×';
-  if (model) {
-    title.textContent = 'Small-signal model';
-    title.removeAttribute('title');
-    title.tabIndex = -1;
-    close.setAttribute('aria-label', 'Close the small-signal model');
-    header.append(title, close);
-  } else header.append(title, close);
-  const footer = document.createElement('footer');
-  footer.className = 'window-footer';
-  const spacer = document.createElement('span');
-  spacer.className = 'window-footer-spacer';
-  if (model) footer.append(fitButton, copy);
-  else footer.append(fitButton, copy, swap, another, spacer, clear);
-  const viewport = document.createElement('div');
-  viewport.className = 'reference-viewport';
-  const image = document.createElement('img');
-  image.className = 'reference-picture';
-  image.alt = '';
-  image.draggable = false;
-  image.hidden = true;
-  const message = document.createElement('p');
-  message.className = 'reference-message';
-  const zoomBox = document.createElement('div');
-  zoomBox.className = 'reference-zoom-box';
-  zoomBox.hidden = true;
-  viewport.append(image, message, zoomBox);
-  el.append(header, viewport, footer);
-  el.hidden = hidden;
-  pane.appendChild(el);
-
-  const win = { el, slot, doc: null, model, picture: null, view: null, fitted: true, etag: null, revision: null, title, viewport, image, message, zoomBox, swap, clear };
+  // Its buttons act on it, and none is pressed before it is made.
+  const win = { slot, doc: null, model, picture: null, view: null, fitted: true, etag: null, revision: null };
+  win.title = element('button', {
+    type: 'button', class: 'reference-title floating-window-title', title: model ? null : 'Pick a design', tabindex: model ? '-1' : null,
+    text: model ? 'Small-signal model' : '', onclick: () => { if (!model) openPicker(win); },
+  });
+  const close = element('button', { type: 'button', class: 'floating-window-close', 'aria-label': model ? 'Close the small-signal model' : 'Close the reference window', title: 'Close', text: '×' });
+  win.swap = footerButton('swap', 'repeat', 'Swap with the editor', 'Swap with the editor', () => void swapWithEditor(win));
+  // Clear: nothing shown, as a new window, ready to pick a design or paste.
+  win.clear = element('button', { type: 'button', class: 'window-clear window-action', text: 'Clear', onclick: () => setDocument(win, null) });
+  win.image = element('img', { class: 'reference-picture', alt: '', draggable: 'false', hidden: true });
+  win.message = element('p', { class: 'reference-message' });
+  win.zoomBox = element('div', { class: 'reference-zoom-box', hidden: true });
+  win.viewport = element('div', { class: 'reference-viewport' }, [win.image, win.message, win.zoomBox]);
+  win.el = element('section', {
+    class: `floating-window reference-window${model ? ' model-window' : ''}`, 'data-editor-edge': 'right',
+    'aria-label': model ? 'Small-signal model' : 'Reference design', hidden,
+  }, [
+    element('header', { class: 'floating-window-header' }, [win.title, close]),
+    win.viewport,
+    element('footer', { class: 'window-footer' }, [
+      footerButton('fit', 'fit', 'Fit', 'Fit (f)', () => fit(win)),
+      footerButton('copy', 'copy', 'Copy the picture', 'Copy as picture (Ctrl/Cmd+C)', () => copyPicture(win)),
+      ...(model ? [] : [
+        win.swap,
+        footerButton('new', 'plus', 'Another reference window', 'New reference window', () => openPicker(createWindow())),
+        element('span', { class: 'window-footer-spacer' }),
+        win.clear,
+      ]),
+    ]),
+  ]);
+  const { el } = win;
+  document.querySelector('.canvas-pane').append(el);
   win.chrome = floatingWindow(el, {
     key: `reference-${slot}`,
-    resizable: true,
     // The last one shown hides, keeping what it shows for Shift+V; another
     // goes.
     onClose: () => (model || windows.filter((other) => !other.model).length > 1 ? closeWindow(win) : setHidden(true)),
@@ -385,16 +342,6 @@ function createWindow(doc = null, { model = false } = {}) {
     place: () => ({ x: 8 + (slot - 1) * 36, y: 8 + (slot - 1) * 36 }),
     help: 'reference',
   });
-  title.addEventListener('click', () => { if (!model) openPicker(win); });
-  another.addEventListener('click', () => {
-    const next = createWindow();
-    if (next) openPicker(next);
-  });
-  fitButton.addEventListener('click', () => fit(win));
-  // Clear: nothing shown, as a new window, ready to pick a design or paste.
-  clear.addEventListener('click', () => setDocument(win, null));
-  copy.addEventListener('click', () => copyPicture(win));
-  swap.addEventListener('click', () => void swapWithEditor(win));
   installViewport(win);
   // With the keyboard here, its keys are the window's: f fits it, Ctrl+C
   // copies its picture, Shift+V hides the windows.
@@ -405,7 +352,7 @@ function createWindow(doc = null, { model = false } = {}) {
       : mod && !ev.shiftKey && ev.key.toLowerCase() === 'c' ? () => copyPicture(win)
         : !mod && ev.key === 'V' ? () => {
           setHidden(true);
-          document.getElementById('canvas')?.focus({ preventScroll: true });
+          document.getElementById('canvas').focus({ preventScroll: true });
         } : null;
     if (!act) return;
     ev.preventDefault();
@@ -423,19 +370,24 @@ function createWindow(doc = null, { model = false } = {}) {
   return win;
 }
 
+/** Show something else: the design `doc`, the picture `pasted`, or neither,
+ *  under `title` (null: nothing at all), with `message` until it is drawn. */
+function setContents(win, title, { doc = null, pasted = null, message = '' }) {
+  Object.assign(win, { doc, pasted, picture: null, etag: null, revision: null, fitted: true });
+  win.swap.disabled = !doc;
+  win.clear.disabled = title === null;
+  win.title.textContent = `${title ?? 'Pick a design…'} ▾`;
+  showMessage(win, message);
+}
+
+/** What a window that shows nothing says. */
+const PICK_HINT = 'Pick a design from the title, or paste a picture';
+
 /** Show a pasted picture ({ src, aspect, width }) in the window. */
-function setPicture(win, image) {
-  win.doc = null;
-  win.pasted = { src: image.src, aspect: image.aspect, width: image.width };
-  const w = image.width || 800;
-  win.picture = { box: { x: 0, y: 0, w, h: w / image.aspect }, href: { light: image.src, dark: image.src } };
-  win.etag = null;
-  win.revision = null;
-  win.title.textContent = 'Pasted picture ▾';
-  win.swap.disabled = true;
-  win.clear.disabled = false;
-  showMessage(win, '');
-  fit(win);
+function setPicture(win, { src, aspect, width }) {
+  setContents(win, 'Pasted picture', { pasted: { src, aspect, width } });
+  const w = width || 800;
+  showPicture(win, { box: { x: 0, y: 0, w, h: w / aspect }, href: { light: src, dark: src } });
   remember();
 }
 
@@ -443,27 +395,11 @@ function setPicture(win, image) {
  *  history-window.js), titled `title`: read-only, never followed or saved
  *  with the windows. */
 async function setState(win, title, state) {
-  win.doc = null;
-  win.pasted = null;
-  win.picture = null;
-  win.etag = null;
-  win.revision = null;
-  win.fitted = true;
-  win.swap.disabled = true;
-  win.clear.disabled = false;
-  win.title.textContent = `${title} ▾`;
-  showMessage(win, 'Loading…');
+  setContents(win, title, { message: 'Loading…' });
   remember();
   try {
     const picture = await designPicture(loadDocument(state));
-    if (!windows.includes(win) || win.doc || win.pasted) return;
-    win.picture = picture;
-    if (!picture) {
-      showMessage(win, `${title} is empty`);
-      return;
-    }
-    showMessage(win, '');
-    fit(win);
+    if (windows.includes(win) && !win.doc && !win.pasted) showPicture(win, picture, title);
   } catch (err) {
     showMessage(win, `${title} cannot be drawn: ${err.message}`);
   }
@@ -481,12 +417,7 @@ async function setModel(win, circuit) {
   }
   const picture = await designPicture(circuit);
   if (!windows.includes(win)) return;
-  const first = !win.picture;
-  win.picture = picture;
-  showMessage(win, picture ? '' : 'The model is empty');
-  if (!picture) return;
-  if (first || win.fitted) fit(win);
-  else draw(win);
+  showPicture(win, picture, 'The model');
 }
 
 /** Show the small-signal model drawing (a Circuit) in its own window,
@@ -494,11 +425,9 @@ async function setModel(win, circuit) {
 export function showModelWindow(circuit) {
   if (hidden) setHidden(false);
   if (!modelWindow) modelWindow = createWindow(null, { model: true });
-  if (!modelWindow) return false;
   void setModel(modelWindow, circuit);
   bringToFront(modelWindow.el);
   modelWindow.el.focus({ preventScroll: true });
-  return true;
 }
 
 /** A new derive redraws an open model window; without a model it says so. */
@@ -514,40 +443,23 @@ export function showDesignInReference(doc) {
   const designs = windows.filter((win) => !win.model);
   let win = designs.find((other) => other.doc?.path === doc.path)
     || designs.find((other) => !other.doc && !other.picture && !other.pasted);
-  if (win) {
-    if (win.doc?.path !== doc.path) setDocument(win, doc);
-  } else {
-    win = createWindow(doc);
-  }
-  if (!win) return false;
+  if (!win) win = createWindow(doc);
+  else if (win.doc?.path !== doc.path) setDocument(win, doc);
   win.el.hidden = false;
   bringToFront(win.el);
   win.el.focus?.({ preventScroll: true });
   remember();
   syncButton();
-  return true;
 }
 
 /** Open a reference window on `state` (a save point), titled `title`. */
 export function showStateInReference(title, state) {
   if (hidden) toggleReferenceWindows();
-  const win = createWindow();
-  if (win) void setState(win, title, state);
-  return !!win;
+  void setState(createWindow(), title, state);
 }
 
 function setDocument(win, doc) {
-  win.pasted = null;
-  win.swap.disabled = !doc;
-  win.clear.disabled = !doc;
-  win.doc = doc ? { path: doc.path, name: doc.name } : null;
-  win.picture = null;
-  win.etag = null;
-  win.revision = null;
-  win.fitted = true;
-  win.title.textContent = doc ? doc.name : 'Pick a design…';
-  win.title.append(document.createTextNode(' ▾'));
-  showMessage(win, doc ? 'Loading…' : 'Pick a design from the title, or paste a picture');
+  setContents(win, doc ? doc.name : null, { doc: doc && { path: doc.path, name: doc.name }, message: doc ? 'Loading…' : PICK_HINT });
   if (doc) void loadInto(win, { force: true });
   remember();
 }
@@ -569,10 +481,7 @@ async function swapWithEditor(win) {
   const current = { path, name: editor.currentCircuitName };
   // The windows come along: the same ones, this one now showing the design
   // that was open (opening another design can show its own windows).
-  const index = windows.indexOf(win);
-  const carried = windows.map((other, i) => (i === index ? { ...current }
-    : other.doc ? { path: other.doc.path, name: other.doc.name }
-      : other.pasted && other.pasted.src.length <= MAX_WINDOW_PICTURE ? { picture: other.pasted } : null)).filter(Boolean);
+  const carried = savedItems((other) => (other === win ? current : other.doc));
   if (!await openDocumentPath(shown.path)) return;
   editor.circuit.windows.references = { items: carried };
   markSettingsChanged();
@@ -618,12 +527,15 @@ function copyPicture(win) {
   write.then(() => logLine(`Copied ${what} as a picture`), (err) => logLine(`Cannot copy ${what}: ${err.message}`, 'error'));
 }
 
-/** Ctrl+C over a reference window copies its picture. Returns whether it did. */
-export function copyHoveredReference() {
-  if (!hovered || hidden || !windows.includes(hovered) || !hovered.picture) return false;
-  copyPicture(hovered);
+/** Run `act` on the window under the pointer that shows a picture: whether there was one. */
+function onHovered(act) {
+  if (!hovered?.picture) return false;
+  act(hovered);
   return true;
 }
+
+/** Ctrl+C over a reference window copies its picture. Returns whether it did. */
+export const copyHoveredReference = () => onHovered(copyPicture);
 
 /** A window that goes takes its design picker with it. */
 function closePicker() {
@@ -647,9 +559,7 @@ function closeWindow(win) {
 function openPicker(win) {
   const rect = win.title.getBoundingClientRect();
   const menu = openMenuAt(rect.left, rect.bottom + 4, 'Show in this window', { above: rect.top - 4 });
-  if (!menu) return;
-  const group = document.createElement('div');
-  group.className = 'context-menu-group reference-picker';
+  const group = element('div', { class: 'context-menu-group reference-picker' });
   const search = appendDesignChoices(group, workspaceDesigns(), {
     current: win.doc?.name,
     label: 'Find a design to show',
@@ -687,11 +597,7 @@ let hovered = null;
 
 /** `f` over a reference window fits its design, not the drawing. Returns
  *  whether it did. */
-export function fitHoveredReference() {
-  if (!hovered || hidden || !windows.includes(hovered) || !hovered.picture) return false;
-  fit(hovered);
-  return true;
-}
+export const fitHoveredReference = () => onHovered(fit);
 
 /** Whether reference windows are open and shown. */
 export function referenceWindowsShown() {
@@ -703,8 +609,7 @@ export function referenceWindowsShown() {
 export function toggleReferenceWindows() {
   if (!windows.some((win) => !win.model)) {
     hidden = false;
-    const win = createWindow();
-    if (win) openPicker(win);
+    openPicker(createWindow());
     remember();
     return;
   }
@@ -724,25 +629,25 @@ function setHidden(on) {
       void loadInto(win);
     }
   }
-  if (hidden && windows.includes(hovered)) hovered = null;
-  if (!hidden) for (const win of windows) if (win.fitted) fit(win);
+  if (hidden) hovered = null;
+  else for (const win of windows) if (win.fitted) fit(win);
   remember();
   syncButton();
   logLine(hidden ? 'Reference windows hidden (Shift+V shows them)' : 'Reference windows shown');
 }
 
 export function installReferenceWindows() {
-  document.getElementById('btn-window-reference')?.addEventListener('click', () => toggleReferenceWindows());
+  document.getElementById('btn-window-reference').addEventListener('click', () => toggleReferenceWindows());
   // Ctrl+V with the pointer over a window puts the picture there.
   takePastedPictures((file) => {
-    const win = hovered && !hidden && windows.includes(hovered) ? hovered : null;
+    const win = hovered;
     if (!win) return false;
     showMessage(win, 'Pasting…');
     storedImage(file).then((image) => {
       if (windows.includes(win)) setPicture(win, image);
       logLine('Picture pasted into the reference window');
     }, (err) => {
-      if (windows.includes(win)) showMessage(win, win.picture ? '' : 'Pick a design from the title, or paste a picture');
+      if (windows.includes(win)) showMessage(win, win.picture ? '' : PICK_HINT);
       logLine(`Cannot paste the picture: ${err.message}`, 'error');
     });
     return true;
