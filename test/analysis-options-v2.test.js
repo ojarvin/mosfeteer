@@ -28,82 +28,21 @@ test('defaults select the concise textbook presentation', () => {
   assert.notEqual(analysisOptionDefaults(), ANALYSIS_OPTION_DEFAULTS);
 });
 
-test('normalization accepts only canonical option names and device regions', () => {
-  assert.deepEqual(normalizeAnalysisOptions({
-    neglectBodyEffect: false,
-    highIntrinsicGain: false,
-    neglectChannelLengthModulation: false,
-    dominantPole: true,
-    transferFunctions: ['Av'],
-    ignoreBodyEffect: true,
-    millerApproximation: false,
-    cascodeReduction: true,
-    dcOnly: true,
-    context: 'obsolete',
-    devices: { M1: { model: 'triode', highIntrinsicGain: false } },
-    deviceRegions: { M2: { region: 'triode' }, M3: { region: 'saturation' } },
-  }), {
-    neglectBodyEffect: false,
-    highIntrinsicGain: false,
-    neglectChannelLengthModulation: false,
-    millerApproximation: false,
-    parasitics: false,
-    dominantPole: true,
-    timeConstants: false,
-    nameSubexpressions: true,
-    transferFunctions: ['Av'],
-    noiseThermal: false,
-    noiseFlicker: false,
-    noiseOutput: false,
-    noiseSources: null,
-    deviceRegions: { M2: { region: 'triode' } },
-  });
-});
+/** The defaults with the options of a case. */
+const optionsWith = (changes) => ({ ...analysisOptionDefaults(), ...changes });
 
-test('channel-length omission supersedes high intrinsic gain', () => {
-  assert.deepEqual(normalizeAnalysisOptions({
-    highIntrinsicGain: true,
-    neglectChannelLengthModulation: true,
-  }), {
-    neglectBodyEffect: true,
-    highIntrinsicGain: false,
-    neglectChannelLengthModulation: true,
-    millerApproximation: true,
-    parasitics: false,
-    dominantPole: true,
-    timeConstants: false,
-    nameSubexpressions: true,
-    transferFunctions: ['Av'],
-    noiseThermal: false,
-    noiseFlicker: false,
-    noiseOutput: false,
-    noiseSources: null,
-  });
-});
-
-test('canonical nested form state remains canonical during normalization', () => {
-  assert.deepEqual(normalizeAnalysisOptions({
-    options: {
-      neglectBodyEffect: false,
-      deviceRegions: { M1: { region: 'triode' } },
-      millerApproximation: true,
-    },
-  }), {
-    neglectBodyEffect: false,
-    highIntrinsicGain: true,
-    neglectChannelLengthModulation: false,
-    millerApproximation: true,
-    parasitics: false,
-    dominantPole: true,
-    timeConstants: false,
-    nameSubexpressions: true,
-    transferFunctions: ['Av'],
-    noiseThermal: false,
-    noiseFlicker: false,
-    noiseOutput: false,
-    noiseSources: null,
-    deviceRegions: { M1: { region: 'triode' } },
-  });
+test('normalization keeps the canonical options and device regions, flat or in a form', () => {
+  for (const [name, given, changes] of [
+    ['unknown names and other settings of a device are left out', {
+      neglectBodyEffect: false, highIntrinsicGain: false, ignoreBodyEffect: true, millerApproximation: false, cascodeReduction: true, dcOnly: true, context: 'obsolete',
+      devices: { M1: { model: 'triode', highIntrinsicGain: false } },
+      deviceRegions: { M2: { region: 'triode' }, M3: { region: 'saturation' } },
+    }, { neglectBodyEffect: false, highIntrinsicGain: false, millerApproximation: false, deviceRegions: { M2: { region: 'triode' } } }],
+    ['channel-length omission supersedes high intrinsic gain', { highIntrinsicGain: true, neglectChannelLengthModulation: true },
+      { highIntrinsicGain: false, neglectChannelLengthModulation: true }],
+    ['a form holds them under options', { options: { neglectBodyEffect: false, deviceRegions: { M1: { region: 'triode' } }, millerApproximation: true } },
+      { neglectBodyEffect: false, deviceRegions: { M1: { region: 'triode' } } }],
+  ]) assert.deepEqual(normalizeAnalysisOptions(given), optionsWith(changes), name);
 });
 
 test('a saved form reads back normalized, its canonical fields only', () => {
@@ -123,21 +62,7 @@ test('a saved form reads back normalized, its canonical fields only', () => {
     output: 'N2',
     acGrounds: 'VBN VCASCN',
     deviceRegions: { M1: { region: 'triode' } },
-    options: {
-      neglectBodyEffect: false,
-      highIntrinsicGain: true,
-      neglectChannelLengthModulation: false,
-      millerApproximation: true,
-      parasitics: false,
-      dominantPole: true,
-      timeConstants: false,
-      nameSubexpressions: true,
-      transferFunctions: ['Av'],
-      noiseThermal: false,
-      noiseFlicker: false,
-      noiseOutput: false,
-      noiseSources: null,
-    },
+    options: optionsWith({ neglectBodyEffect: false }),
     annotationExcluded: [],
     collapsedGroups: [],
   });

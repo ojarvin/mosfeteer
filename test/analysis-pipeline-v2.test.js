@@ -62,7 +62,6 @@ test('evaluates an RC transfer at the supplied s value', () => {
   const report = analyze(circuit, { R1: 1000, C1: 1e-6 }, { s: 1000 });
   assert.equal(report.ok, true, report.error);
   assert.ok(Math.abs(report.queries.transfer.value - (1 / 2)) < 1e-12);
-  assert.equal(report.primitives.find(({ id }) => id === 'C1.capacitor').admittance, 0.001);
 });
 
 function commonSource() {
@@ -88,9 +87,9 @@ test('carries a structured triode region through the full pipeline', () => {
     deviceRegions: { M1: { region: 'triode' } },
   });
   assert.equal(report.ok, true, report.error);
-  assert.deepEqual(report.exactPrimitives.filter(({ id }) => id.startsWith('M1.')).map(({ id }) => id), ['M1.rds']);
+  assert.deepEqual(report.primitives.filter(({ id }) => id.startsWith('M1.')).map(({ id }) => id), ['M1.rds']);
   assert.equal(report.selectedMna.some(({ id }) => id === 'M1.gm'), false);
-  assert.equal(report.context.deviceRegions.get('M1').region, 'triode');
+  assert.equal(report.context.deviceRegions.M1.region, 'triode');
   assert.equal(report.queries.transfer.value, 0);
   assert.equal(report.queries.outputImpedance.value, 500);
 });

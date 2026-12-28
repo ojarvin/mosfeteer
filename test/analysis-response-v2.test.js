@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { add, formatExpression, integer, multiply, rationalFunction, symbol } from '../src/core/analysis/rational.js';
-import { analyzeResponse, processResponses } from '../src/core/analysis/response.js';
+import { analyzeResponse } from '../src/core/analysis/response.js';
 import { renderRootEquation } from '../src/core/analysis/present.js';
 
 const s = symbol('s');
@@ -130,16 +130,4 @@ test('hides AC metadata after s cancels from the final response', () => {
   assert.equal(response.dc.kind, 'finite');
   assert.equal(formatExpression(response.expression.numerator), '1');
   assert.equal(formatExpression(response.expression.denominator), '1');
-});
-
-test('processes the response trio with the same canonical contract', () => {
-  const result = processResponses({
-    Av: rationalFunction(integer(1), add(integer(1), s)),
-    Zin: integer(10),
-    Zout: rationalFunction(s, add(integer(1), s)),
-  });
-
-  assert.deepEqual(Object.keys(result), ['Av', 'Zin', 'Zout']);
-  assert.equal(result.Zin.hasFrequency, false);
-  assert.equal(result.Zout.dc.kind, 'zero');
 });

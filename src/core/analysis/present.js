@@ -633,18 +633,6 @@ export function renderExpressionWithProvenance(value, options = {}) {
   return { tex, nodes: provenance.resolve(tex) };
 }
 
-/** `renderEquation` with provenance markers, for the same reason. */
-export function renderEquationWithProvenance(label, value, options = {}) {
-  const { tex, nodes } = renderExpressionWithProvenance(value, options);
-  return { tex: `${label} = ${tex}`, nodes };
-}
-
-/** `renderRootEquation` with provenance markers, for the same reason. */
-export function renderRootEquationWithProvenance(kind, index, value, options = {}) {
-  const prefix = String(kind).toLowerCase().startsWith('z') ? 'z' : 'p';
-  return renderEquationWithProvenance(`${prefix}_{${index}}`, value, options);
-}
-
 /**
  * Join several provenance renders into one, renumbering so node ids stay
  * unique across the result. A pole or zero row is several root equations shown
@@ -671,25 +659,22 @@ export function renderEquation(label, value, options = {}) {
 }
 
 const QUANTITY_LABELS = Object.freeze({
-  zin: 'Z_{in}',
-  zout: 'Z_{out}',
-  av: 'A_v',
-  gain: 'A_v',
-  zm: 'Z_m',
-  gm: 'G_m',
-  ai: 'A_i',
-  t: 'T',
+  Zin: 'Z_{in}',
+  Zout: 'Z_{out}',
+  Av: 'A_v',
+  Zm: 'Z_m',
+  Gm: 'G_m',
+  Ai: 'A_i',
   beta: '\\beta',
   // The asymptotic gain model's ideal gain and direct feedthrough (loop-gain.js).
-  avideal: 'A_{v\\infty}',
-  avdirect: 'A_{v0}',
+  Avideal: 'A_{v\\infty}',
+  Avdirect: 'A_{v0}',
 });
 
-/** Return the standard analysis label for AC or DC quantities. */
-export function quantityLabel(quantity, argument = undefined) {
-  const key = String(quantity).replace(/[^A-Za-z]/g, '').toLowerCase();
-  const base = QUANTITY_LABELS[key] || String(quantity);
-  return argument === undefined || argument === null ? base : `${base}(${argument})`;
+/** The label of a quantity at DC (`argument` 0) or over frequency ('s'). */
+export function quantityLabel(quantity, argument = null) {
+  const base = QUANTITY_LABELS[quantity] || String(quantity);
+  return argument === null ? base : `${base}(${argument})`;
 }
 
 /** Render `Z_in(s)`, `Z_out(0)`, or `A_v(s)` with its expression. */

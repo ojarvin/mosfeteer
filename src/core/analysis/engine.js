@@ -1,4 +1,4 @@
-import { MOS_TYPES, asList, firstDefined } from './shared.js';
+import { MOS_TYPES, asList } from './shared.js';
 import { labelMarkupTex } from '../tex-markup.js';
 import { analyzedCircuit, canonicalNetName } from '../model.js';
 import { feedbackParts, outputParts, resolveLoopBreak, returnRatio } from './loop-gain.js';
@@ -6,6 +6,7 @@ import { poleTimeConstants } from './time-constants.js';
 import { applyApproximations } from './approximation.js';
 import { cancelCommonPolynomialFactor } from './polynomial-gcd.js';
 import { createRationalOps } from './algebra-ops.js';
+import { numberOps } from './mna.js';
 import { symbolProvenance } from './provenance.js';
 import { evaluateExpression, sketchParameters, sketchValues } from './bode.js';
 import { numericQuantities } from './numeric-response.js';
@@ -40,19 +41,6 @@ import {
 /** Report keys of the transfer functions derived beside `transfer` (A_v). */
 const DERIVED_TRANSFERS = Object.freeze({ Zm: 'transimpedance', Gm: 'transconductance', Ai: 'currentGain' });
 
-const DEFAULTS = Object.freeze({
-  ignoreBodyEffect: true,
-  gmroLarge: true,
-  ignoreChannelLengthModulation: false,
-  dominantPoleApproximation: true,
-});
-
-function lookup(values, key) {
-  if (!values || key == null) return undefined;
-  if (typeof values.get === 'function') return values.get(key);
-  return Object.hasOwn(values, key) ? values[key] : undefined;
-}
-
 function decimalValue(value) {
   if (typeof value === 'bigint') return integer(value);
   if (typeof value === 'number' && Number.isSafeInteger(value)) return integer(value);
@@ -70,113 +58,38 @@ function decimalValue(value) {
   return rational(numerator, 10n ** BigInt(scale));
 }
 
-function mapObject(values) {
-  if (!values) return {};
-  if (values instanceof Map) return Object.fromEntries(values);
-  return { ...values };
-}
-
-function modelRegions(options) {
-  if (options.deviceRegions !== undefined) return options.deviceRegions;
-  const source = options.devices;
-  if (!source || typeof source === 'string') return source;
-  const entries = (source instanceof Map ? [...source.entries()] : Object.entries(source))
-    .filter(([, value]) => typeof value === 'string'
-      || (value && typeof value === 'object' && (value.model !== undefined || value.region !== undefined)));
-  return entries.length ? Object.fromEntries(entries) : undefined;
-}
-
 function symbolicValue(value, primitive, options, ops) {
   if (value?.kind) return value;
-  const supplied = lookup(options.values || options.parameters || options.params, primitive?.parameter || value);
+  const supplied = options.values?.[value];
   const resolved = supplied === undefined ? value : supplied;
   if (resolved === undefined || resolved === null || resolved === '') return ops.zero;
-  if (typeof resolved === 'string') {
-    const exact = decimalValue(resolved);
-    return exact || ops.symbol(resolved);
-  }
-  const exact = decimalValue(resolved);
-  if (exact) return exact;
-  return ops.symbol(String(resolved));
+  return decimalValue(resolved) || ops.symbol(String(resolved));
 }
 
-function normalizeOptions(options, circuit, symbolic, ops) {
-  const assumptions = options.assumptions && typeof options.assumptions === 'object'
-    ? options.assumptions
-    : {};
-  const body = firstDefined(
-    options.ignoreBodyEffect,
-    options.neglectBodyEffect,
-    options.gmb0,
-    assumptions.ignoreBodyEffect,
-    assumptions.neglectBodyEffect,
-    assumptions.gmb0,
-    DEFAULTS.ignoreBodyEffect,
-  );
-  const intrinsic = firstDefined(
-    options.gmroLarge,
-    options.highIntrinsicGain,
-    assumptions.gmroLarge,
-    assumptions.highIntrinsicGain,
-    DEFAULTS.gmroLarge,
-  );
-  const output = firstDefined(
-    options.ignoreChannelLengthModulation,
-    options.neglectChannelLengthModulation,
-    options.roInfinity,
-    assumptions.ignoreChannelLengthModulation,
-    assumptions.neglectChannelLengthModulation,
-    assumptions.roInfinity,
-    DEFAULTS.ignoreChannelLengthModulation,
-  );
-  const dominantPole = firstDefined(
-    options.dominantPoleApproximation,
-    options.dominantPole,
-    assumptions.dominantPoleApproximation,
-    assumptions.dominantPole,
-    DEFAULTS.dominantPoleApproximation,
-  );
-
-  const devices = mapObject(options.devices);
-  for (const component of circuit.components.values()) {
-    if (!MOS_TYPES.has(component.type)) continue;
-    const suffix = String(component.refdes).replace(/^M(?=[A-Za-z0-9_])/, '').replace(/[^A-Za-z0-9]/g, '_');
-    // Per-device overrides can use the canonical request names
-    // (neglectBodyEffect, highIntrinsicGain, neglectChannelLengthModulation);
-    // resolve them here so the engine's own flags never shadow them.
-    const override = devices[component.refdes] || {};
-    devices[component.refdes] = {
-      id: component.refdes,
-      gm: `gm${suffix}`,
-      gmb: `gmb${suffix}`,
-      ro: `ro${suffix}`,
-      highIntrinsicGain: Boolean(firstDefined(override.highIntrinsicGain, override.gmroLarge, intrinsic)),
-      gmb0: Boolean(firstDefined(override.gmb0, override.ignoreBodyEffect, override.neglectBodyEffect, body)),
-      roInfinity: Boolean(firstDefined(override.roInfinity, override.ignoreChannelLengthModulation, override.neglectChannelLengthModulation, output)),
-      // A large gm*ro product does not license gm*RS >> 1 or an active
-      // branch's impedance >> RD. Preserve those independent dependencies.
-      intrinsicProduct: true,
-      ...(devices[component.refdes] || {}),
+/** The request with each assumption stated (`options.js` names them), and
+ *  `devices`: each transistor's symbols, and its own assumptions. */
+function normalizeOptions(options, circuit, ops) {
+  const {
+    neglectBodyEffect = true, highIntrinsicGain = true, neglectChannelLengthModulation = false, dominantPole = true,
+  } = options;
+  const assumptions = { neglectBodyEffect, highIntrinsicGain, neglectChannelLengthModulation };
+  const devices = {};
+  for (const { type, refdes } of circuit.components.values()) {
+    if (!MOS_TYPES.has(type)) continue;
+    const suffix = String(refdes).replace(/^M(?=[A-Za-z0-9_])/, '').replace(/[^A-Za-z0-9]/g, '_');
+    devices[refdes] = {
+      id: refdes, gm: `gm${suffix}`, gmb: `gmb${suffix}`, ro: `ro${suffix}`, ...assumptions, ...options.devices?.[refdes],
     };
   }
   return {
-    ...options,
-    ...(!Object.hasOwn(options, 'ignoreBodyEffect') ? { ignoreBodyEffect: Boolean(body) } : {}),
-    ...(!Object.hasOwn(options, 'gmroLarge') ? { gmroLarge: Boolean(intrinsic) } : {}),
-    ...(!Object.hasOwn(options, 'ignoreChannelLengthModulation') ? { ignoreChannelLengthModulation: Boolean(output) } : {}),
-    ...(!Object.hasOwn(options, 'dominantPoleApproximation') ? { dominantPoleApproximation: Boolean(dominantPole) } : {}),
-    assumptions: { ...assumptions, gmb0: Boolean(body), gmroLarge: Boolean(intrinsic), dominantPole: Boolean(dominantPole) },
-    devices,
-    ...(symbolic ? { valueOf: (value, primitive) => symbolicValue(value, primitive, options, ops) } : {}),
+    ...options, ...assumptions, dominantPole, devices,
+    valueOf: (value, primitive) => symbolicValue(value, primitive, options, ops),
   };
 }
 
-function makeEngineOps(options) {
-  const base = options.ops || createRationalOps({
-      variable: options.variable || 's',
-      maxOperations: options.maxOperations,
-    });
-  const ops = {
+function makeEngineOps({ variable, maxOperations }) {
+  const base = createRationalOps({ variable, maxOperations });
+  return {
     ...base,
     div: (left, right) => {
       try {
@@ -187,7 +100,6 @@ function makeEngineOps(options) {
       }
     },
   };
-  return { ops, symbolic: !options.ops };
 }
 
 function responseOptions(options) {
@@ -418,7 +330,7 @@ function withCanceledRoots(response, value, options, approximationOptions) {
 function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, mainOptions, mainApproximationOptions, rawOptions = {}) {
   let target = { kind: 'element', element: request.element };
   if (request.at !== undefined) {
-    const parasitics = pipelineOptions.parasitics === true || pipelineOptions.deviceCapacitances === true || pipelineOptions.includeParasitics === true;
+    const parasitics = pipelineOptions.parasitics === true;
     target = resolveLoopBreak(circuit, request.at, { parasitics });
     if (!target.ok) return { ok: false, at: String(request.at), error: target.error };
     // A rail is no part of a loop: naming it as a port can lift it off AC ground.
@@ -600,14 +512,14 @@ function brokenLoopReport(target, pipelineOptions, ops, options, approximationOp
     return { ok: false, at, error: `the loop broken at ${at} does not solve: ${model.error}` };
   }
   const gain = model.queries?.transfer?.value;
-  if (ops.budget?.exceeded) return tooLarge();
+  if (ops.budget.exceeded) return tooLarge();
   if (!gain) return { ok: false, at, error: `the loop broken at ${at} does not solve` };
   if (ops.isZero(gain)) return { ok: false, at, error: `nothing comes back around a loop broken at ${at}: its loop gain is zero` };
   const tidy = loopTidy(approximationOptions.variable || 's');
   const exact = canonicalResponseValue(tidy(ops.neg(gain)), options);
   const approximation = applyApproximations(exact.expression, approximationOptions);
   const displayed = displayResponse('T', exact.expression, approximation, options, approximationOptions);
-  if (ops.budget?.exceeded) return tooLarge();
+  if (ops.budget.exceeded) return tooLarge();
   return {
     ok: true,
     at,
@@ -629,7 +541,7 @@ function elementLoopReport(circuit, pipeline, pipelineOptions, element, ops, opt
   const result = returnRatio(loopPipeline, element, ops);
   if (!result.ok) return { ok: false, element, error: result.error, tooLarge: /budget/i.test(result.error || '') };
   const tooLarge = () => ({ ok: false, element, tooLarge: true, error: `the loop gain at ${element} is too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances), or break the loop at a smaller part of it.` });
-  if (ops.budget?.exceeded) return tooLarge();
+  if (ops.budget.exceeded) return tooLarge();
   // No loop through it: its return ratio is exactly zero.
   if (ops.isZero(result.loop ?? result.beta)) return { ok: false, element, error: `${element} is in no feedback loop: its return ratio is zero` };
   const tidy = loopTidy(approximationOptions.variable || 's');
@@ -642,7 +554,7 @@ function elementLoopReport(circuit, pipeline, pipelineOptions, element, ops, opt
     const betaValue = canonicalResponseValue(tidy(result.beta), options);
     beta = { expression: betaValue.expression, equation: renderQuantityEquation('beta', betaValue.hasFrequency ? 's' : null, betaValue.expression, options) };
   }
-  if (ops.budget?.exceeded) return tooLarge();
+  if (ops.budget.exceeded) return tooLarge();
   const split = result.loop ? asymptoticGain(loopPipeline, element, ops, options, approximationOptions, tidy) : null;
   return {
     ok: true,
@@ -667,14 +579,14 @@ function elementLoopReport(circuit, pipeline, pipelineOptions, element, ops, opt
 function asymptoticGain(loopPipeline, element, ops, options, approximationOptions, tidy) {
   try {
     const parts = feedbackParts(loopPipeline, element, ops);
-    if (!parts.ok || ops.budget?.exceeded) return null;
+    if (!parts.ok || ops.budget.exceeded) return null;
     const part = (name, value) => {
       const exact = canonicalResponseValue(tidy(value), options);
       return displayResponse(name, exact.expression, applyApproximations(exact.expression, approximationOptions), options, approximationOptions);
     };
     const ideal = part('Avideal', parts.ideal);
     const direct = ops.isZero(parts.direct) ? null : part('Avdirect', parts.direct);
-    if (ops.budget?.exceeded) return null;
+    if (ops.budget.exceeded) return null;
     const rows = (shown) => [shown.ac?.equation, shown.dc?.equation].filter(Boolean);
     const identity = direct
       ? 'A_v = A_{v\\infty} \\frac{T}{1 + T} + \\frac{A_{v0}}{1 + T}'
@@ -934,18 +846,6 @@ function budgetFailureReport(stage, budget, options) {
   }, options);
 }
 
-/** Plain floating-point arithmetic for the numeric model. */
-const FLOAT_OPS = Object.freeze({
-  zero: 0,
-  one: 1,
-  add: (a, b) => a + b,
-  sub: (a, b) => a - b,
-  mul: (a, b) => a * b,
-  div: (a, b) => a / b,
-  neg: (a) => -a,
-  isZero: (value) => value === 0,
-});
-
 /** A primitive's value as a number: its parameter's value, a number as it
  *  is, an expression (an opamp's inverse gain, say) evaluated. */
 function floatValue(value, primitive, values) {
@@ -953,12 +853,11 @@ function floatValue(value, primitive, values) {
   if (typeof value === 'bigint') return Number(value);
   if (value?.kind === 'number') return Number(value.numerator) / Number(value.denominator);
   if (value?.kind) return evaluateExpression(value, values);
-  const key = primitive?.parameter ?? value;
-  const number = values[key];
+  const number = values[value];
   if (number === undefined) {
-    const decimal = Number(key);
-    if (key !== '' && Number.isFinite(decimal)) return decimal;
-    throw new Error(`no value for ${key}`);
+    const decimal = Number(value);
+    if (value !== '' && Number.isFinite(decimal)) return decimal;
+    throw new Error(`no value for ${value}`);
   }
   return number;
 }
@@ -977,15 +876,11 @@ function floatValue(value, primitive, values) {
 export function numericSmallSignal(circuit, options = {}) {
   if (!circuit) throw new TypeError('circuit is required');
   circuit = analyzedCircuit(circuit);
-  const { ops } = makeEngineOps({});
+  const ops = makeEngineOps({});
   const openInput = openLoopInput(circuit, options);
-  const normalized = normalizeOptions(openInput ? { ...options, acGrounds: [...asList(options.acGrounds), openInput] } : options, circuit, true, ops);
-  const regions = modelRegions(options);
+  const normalized = normalizeOptions(openInput ? { ...options, acGrounds: [...asList(options.acGrounds), openInput] } : options, circuit, ops);
   const base = {
     ...normalized,
-    devices: regions,
-    deviceRegions: regions,
-    deviceAssumptions: normalized.devices,
     millerApproximation: false,
     noise: null,
     solve: false,
@@ -1008,7 +903,7 @@ export function numericSmallSignal(circuit, options = {}) {
   const systemAt = (s, values) => {
     const model = buildExactAnalysisPipeline(circuit, {
       ...base,
-      ops: FLOAT_OPS,
+      ops: numberOps(),
       s,
       valueOf: (value, primitive) => floatValue(value, primitive, values),
     });
@@ -1056,7 +951,7 @@ export function numericSmallSignal(circuit, options = {}) {
  */
 export function numericLoopGain(circuit, options = {}) {
   circuit = analyzedCircuit(circuit);
-  const parasitics = options.parasitics === true || options.deviceCapacitances === true || options.includeParasitics === true;
+  const parasitics = options.parasitics === true;
   const target = resolveLoopBreak(circuit, options.loopGain?.at, { parasitics });
   if (!target.ok) return { ok: false, error: target.error };
   if (target.kind !== 'break') return { ok: false, error: 'an opamp\'s loop gain is a return ratio' };
@@ -1082,7 +977,7 @@ export function numericLoopGain(circuit, options = {}) {
 /** The model's derived symbols: `{ name, value, component, device, side }`
  *  per Miller capacitance, in the order the model has them. */
 function derivedSymbols(pipeline) {
-  return (pipeline.exactPrimitives || []).filter((primitive) => primitive.metadata?.millerSymbol).map(({ id, metadata }) => ({
+  return (pipeline.primitives || []).filter((primitive) => primitive.metadata?.millerSymbol).map(({ id, metadata }) => ({
     name: metadata.millerSymbol,
     value: metadata.millerCapacitance,
     component: metadata.feedbackComponents?.[0] || metadata.component,
@@ -1180,7 +1075,7 @@ function describeStages(stages, portName, analysisOptions, millerSubstitutions =
     const source = coupled ? stage.gain : stage.impedance;
     const response = withCanceledRoots(canonicalResponseValue(source, options), source, options, null);
     // The dominant-pole approximation: poles far apart, each a ratio of two coefficients.
-    const split = analysisOptions.dominantPoleApproximation ? splitPoles(response, variable) : null;
+    const split = analysisOptions.dominantPole ? splitPoles(response, variable) : null;
     let zeros = response.zeros.filter((root) => !(root.root?.kind && bridgeZeros.some((zero) => same(root.root, zero))));
     let bridged = false;
     for (const entry of millerSubstitutions) {
@@ -1216,7 +1111,7 @@ function describeStages(stages, portName, analysisOptions, millerSubstitutions =
  * loop is no cascade or the solve is too large.
  */
 function loopStageDetails(circuit, pipelineOptions, request, approximationOptions, analysisOptions, rawOptions) {
-  const parasitics = pipelineOptions.parasitics === true || pipelineOptions.deviceCapacitances === true || pipelineOptions.includeParasitics === true;
+  const parasitics = pipelineOptions.parasitics === true;
   const target = resolveLoopBreak(circuit, request.at, { parasitics });
   if (!target.ok || target.kind !== 'break') return null;
   const ops = createRationalOps({ variable: analysisOptions.variable || 's', maxOperations: sideBudget(LOOP_GAIN_OPERATIONS, rawOptions) });
@@ -1251,20 +1146,10 @@ function openLoopInput(circuit, options) {
 export function analyzeSmallSignalV2(circuit, options = {}) {
   if (!circuit) throw new TypeError('circuit is required');
   circuit = analyzedCircuit(circuit);
-  const { ops, symbolic } = makeEngineOps(options);
-  const normalized = normalizeOptions(options, circuit, symbolic, ops);
-  const analysisOptions = { ...normalized, ...(ops.budget ? { budget: ops.budget } : {}) };
-  const regions = modelRegions(options);
-  const pipelineOptions = {
-    ...normalized,
-    ops,
-    devices: regions,
-    deviceRegions: regions,
-    deviceAssumptions: normalized.devices,
-    s: options.s === undefined
-      ? (symbolic ? ops.s() : (typeof ops.s === 'function' ? ops.s() : ops.one))
-      : (symbolic ? symbolicValue(options.s, {}, options, ops) : options.s),
-  };
+  const ops = makeEngineOps(options);
+  const normalized = normalizeOptions(options, circuit, ops);
+  const analysisOptions = { ...normalized, budget: ops.budget };
+  const pipelineOptions = { ...normalized, ops, s: ops.s() };
   const openInput = openLoopInput(circuit, options);
   if (openInput) pipelineOptions.acGrounds = [...asList(pipelineOptions.acGrounds), openInput];
   const openInputAssumptions = openInput ? [`${openInput} at AC ground: the loop's open input`] : [];
@@ -1273,8 +1158,8 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
   // Leaving r_o out can float a node driven only by current sources (an
   // inverter's output). Then fall back to the exact model and take the
   // post-solve r_o -> infinity limit, which shows how the result grows.
-  if (!pipeline.ok && pipeline.stage === 'solve' && Object.values(normalized.devices || {}).some((device) => device.roInfinity)) {
-    const retained = buildExactAnalysisPipeline(circuit, { ...pipelineOptions, deviceAssumptions: null });
+  if (!pipeline.ok && pipeline.stage === 'solve' && Object.values(normalized.devices || {}).some((device) => device.neglectChannelLengthModulation)) {
+    const retained = buildExactAnalysisPipeline(circuit, { ...pipelineOptions, devices: null });
     if (retained.ok) {
       pipeline = retained;
       retainedOutputResistance = true;
@@ -1285,16 +1170,16 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
   const withLoop = (report) => {
     // An element loop builds its own model with its own budget: a main model out of budget does not stop it.
     if (options.loopGain?.at || (options.loopGain?.element && (pipeline.selectedMna || pipeline.stage === 'budget'))) {
-      const loopOptions = { ...analysisOptions, parameters: analysisOptions.parameters || {}, rational: { maxOperations: options.maxOperations } };
+      const loopOptions = { ...analysisOptions, rational: { maxOperations: options.maxOperations } };
       report.loop = analyzeLoopGain(circuit, pipeline, pipelineOptions, options.loopGain, ops, responseOptions(loopOptions), loopOptions, options);
     }
     return report;
   };
   if (!pipeline.ok) return withLoop(failureReport(pipeline, normalized));
-  if (ops.budget?.exceeded) return withLoop(budgetFailureReport('exact solve', ops.budget, analysisOptions));
+  if (ops.budget.exceeded) return withLoop(budgetFailureReport('exact solve', ops.budget, analysisOptions));
 
   const queries = pipeline.queries;
-  if (ops.budget?.exceeded) return withLoop(budgetFailureReport('query extraction', ops.budget, analysisOptions));
+  if (ops.budget.exceeded) return withLoop(budgetFailureReport('query extraction', ops.budget, analysisOptions));
   const transferFunctions = transferFunctionList(options.transferFunctions);
   const values = {
     Av: queries?.transfer?.value,
@@ -1313,11 +1198,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
 
   const approximationOptions = {
     ...analysisOptions,
-    parameters: analysisOptions.parameters || {},
-    rational: {
-      maxOperations: options.maxOperations,
-      ...(ops.budget ? { budget: ops.budget } : {}),
-    },
+    rational: { maxOperations: options.maxOperations, budget: ops.budget },
   };
 
   const equivalences = equivalenceTable(buildParallelEquivalenceProofs(pipeline.networkReductionProofs, approximationOptions, ops));
@@ -1336,15 +1217,15 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
       maxWork: EXACT_CANCELLATION_WORK,
     });
     exact[name] = canonicalResponseValue(reduced, withEquivalences(responseOptions(analysisOptions)));
-    if (ops.budget?.exceeded) return withLoop(budgetFailureReport(`${name} response normalization`, ops.budget, analysisOptions));
+    if (ops.budget.exceeded) return withLoop(budgetFailureReport(`${name} response normalization`, ops.budget, analysisOptions));
   }
-  if (ops.budget?.exceeded) return withLoop(budgetFailureReport('response normalization', ops.budget, analysisOptions));
+  if (ops.budget.exceeded) return withLoop(budgetFailureReport('response normalization', ops.budget, analysisOptions));
   const approximations = {};
   for (const [name, response] of Object.entries(exact)) {
     approximations[name] = response.expression?.kind === 'infinity'
       ? { exact: response.expression, selected: response.expression, changed: false, assumptions: [] }
       : applyApproximations(response.expression, approximationOptions);
-    if (ops.budget?.exceeded) return withLoop(budgetFailureReport(`${name} approximation`, ops.budget, analysisOptions));
+    if (ops.budget.exceeded) return withLoop(budgetFailureReport(`${name} approximation`, ops.budget, analysisOptions));
   }
   const topology = buildTopologyIdentities(pipeline, analysisOptions);
   const topologicalApproximation = approximateTopology(topology, queries, approximationOptions);
@@ -1373,26 +1254,19 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     equivalences.set(key, proof);
   }
   const derived = derivedDefinitions(pipeline, equivalences, withEquivalences(responseOptions(analysisOptions)), approximationOptions);
+  const show = (name, equivalence) => displayResponse(name, exact[name].expression, approximations[name], withEquivalences({
+    ...responseOptions(analysisOptions), ...(equivalence ? { equivalence } : {}),
+  }), approximationOptions);
   const displayed = {
-    transfer: displayResponse('Av', exact.Av.expression, approximations.Av, withEquivalences(responseOptions(analysisOptions)), approximationOptions),
-    input: displayResponse('Zin', exact.Zin.expression, approximations.Zin, withEquivalences({
-      ...responseOptions(analysisOptions),
-      ...(queries.inputImpedance.equivalence ? { equivalence: queries.inputImpedance.equivalence } : {}),
-    }), approximationOptions),
-    output: displayResponse('Zout', exact.Zout.expression, approximations.Zout, withEquivalences({
-      ...responseOptions(analysisOptions),
-      ...(queries.outputImpedance.equivalence ? { equivalence: queries.outputImpedance.equivalence } : {}),
-    }), approximationOptions),
+    transfer: show('Av'),
+    input: show('Zin', queries.inputImpedance.equivalence),
+    output: show('Zout', queries.outputImpedance.equivalence),
+    ...Object.fromEntries(transferFunctions.filter((name) => name !== 'Av').map((name) => [DERIVED_TRANSFERS[name], show(name)])),
   };
-  for (const name of transferFunctions) {
-    if (name === 'Av') continue;
-    displayed[DERIVED_TRANSFERS[name]] = displayResponse(name, exact[name].expression, approximations[name],
-      withEquivalences(responseOptions(analysisOptions)), approximationOptions);
-  }
   // Only what the report shows lends it assumptions: an unselected A_v is
   // still solved, but its reductions say nothing about the rows displayed.
   const shown = ['Zin', 'Zout', ...transferFunctions];
-  if (ops.budget?.exceeded) return withLoop(budgetFailureReport('report formatting', ops.budget, analysisOptions));
+  if (ops.budget.exceeded) return withLoop(budgetFailureReport('report formatting', ops.budget, analysisOptions));
   const millerAssumptions = (pipeline.millerSubstitutions || []).map(({ device }) => `Miller approximation${device ? ` (${device})` : ''}`);
   const outputResistanceAssumptions = (pipeline.omittedOutputResistances || []).map((device) => `r_o -> infinity (${device})`);
   // One global statement when the option is global: the model dropped each
@@ -1400,7 +1274,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
   // nothing the single rule does not.
   const omittedBody = pipeline.omittedBodyEffect || [];
   const bodyEffectAssumptions = omittedBody.length
-    ? (analysisOptions.assumptions?.gmb0 ? ['g_mb = 0'] : omittedBody.map((device) => `g_mb = 0 (${device})`))
+    ? (analysisOptions.neglectBodyEffect ? ['g_mb = 0'] : omittedBody.map((device) => `g_mb = 0 (${device})`))
     : [];
   const noise = analyzeNoise(queries, values.Av, noiseRequest(options.noise), approximationOptions, options);
   const loop = options.loopGain?.element || options.loopGain?.at
@@ -1423,21 +1297,18 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
   ]);
   const transfer = displayed.transfer.response;
   const roots = rootRows(transfer, responseOptions(analysisOptions));
-  if (ops.budget?.exceeded) return withLoop(budgetFailureReport('pole and zero extraction', ops.budget, analysisOptions));
+  if (ops.budget.exceeded) return withLoop(budgetFailureReport('pole and zero extraction', ops.budget, analysisOptions));
+  const names = nodeNames(circuit);
   const netlist = describeSmallSignalNetlist(pipeline.selected, {
     ...normalized,
     equivalences,
     acGroundIds: pipeline.context.acGroundIds,
-    nodeAliases: pipeline.context.nodeAliases,
-    nodeNames: nodeNames(circuit),
+    nodeNames: names,
   });
   const diagnostics = presentDiagnostics({
     context: pipeline.context,
     conversion: pipeline.conversion,
-    graph: pipeline.coupled,
-    queries,
   });
-  const names = nodeNames(circuit);
   const portName = (variable) => {
     const node = variable.slice(2, -1);
     return names.get(node) || node;
@@ -1473,16 +1344,11 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
       output: displayed.output.dcLimit,
       transfer: displayed.transfer.dcLimit,
     },
-    dcLimits: {
-      input: displayed.input.dcLimit,
-      output: displayed.output.dcLimit,
-      transfer: displayed.transfer.dcLimit,
-    },
     poles: transfer.poles,
     zeros: transfer.zeros,
     roots,
     ...(stages.length ? { stages } : {}),
-    separatedPoles: Boolean(analysisOptions.dominantPoleApproximation),
+    separatedPoles: Boolean(analysisOptions.dominantPole),
     assumptions,
     portDefinitions: portDefinitions(pipeline.context, transferFunctions),
     equations: [
@@ -1508,7 +1374,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     // in symbols whose own primitive left the model but whose name survived
     // into an equation — a Miller-absorbed feedback capacitor, or an r_o the
     // engine had to keep. See `provenance.js`.
-    symbolProvenance: withDerivedProvenance(symbolProvenance(pipeline.exactPrimitives, pipeline.conversion?.primitives,
+    symbolProvenance: withDerivedProvenance(symbolProvenance(pipeline.primitives, pipeline.conversion?.primitives,
       noiseProvenancePrimitives(pipeline.noiseSources)), derivedSymbols(pipeline)),
     // Symbols the model stands in for an expression with: a Miller
     // capacitance, `C_{M1,in}`, as the model figure names it. Listed under

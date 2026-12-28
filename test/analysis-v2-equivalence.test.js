@@ -80,58 +80,33 @@ function nodeName(value) {
 }
 
 function endpoint(primitive, positive) {
-  if (primitive.kind === 'vccs') {
-    return nodeName(positive ? primitive.outPlus : primitive.outMinus);
-  }
-  return nodeName(positive ? primitive.a : primitive.b);
+  return nodeName(positive ? primitive.terminals.a : primitive.terminals.b);
 }
 
-function numericPrimitive(primitive) {
-  const positive = endpoint(primitive, true);
-  const negative = endpoint(primitive, false);
-  if (primitive.kind === 'conductance') {
-    return {
-      id: primitive.id,
-      type: 'resistor',
-      positive,
-      negative,
-      resistance: 1 / primitive.value,
-    };
+function numericPrimitive(primitive, values) {
+  const { id, kind } = primitive;
+  const value = typeof primitive.value === 'string' ? values[primitive.value] : primitive.value;
+  const shape = { id, type: kind, positive: endpoint(primitive, true), negative: endpoint(primitive, false) };
+  if (kind === 'resistor') return { ...shape, resistance: value };
+  if (kind === 'capacitor') return { ...shape, capacitance: value };
+  if (kind === 'inductor') return { ...shape, inductance: value };
+  if (kind === 'vccs') {
+    return { ...shape, controlPositive: nodeName(primitive.control.a), controlNegative: nodeName(primitive.control.b), transconductance: value };
   }
-  if (primitive.kind === 'resistor') {
-    return { id: primitive.id, type: 'resistor', positive, negative, resistance: primitive.value };
-  }
-  if (primitive.kind === 'capacitor') {
-    return { id: primitive.id, type: 'capacitor', positive, negative, capacitance: primitive.value };
-  }
-  if (primitive.kind === 'inductor') {
-    return { id: primitive.id, type: 'inductor', positive, negative, inductance: primitive.value };
-  }
-  if (primitive.kind === 'vccs') {
-    return {
-      id: primitive.id,
-      type: 'vccs',
-      positive,
-      negative,
-      controlPositive: nodeName(primitive.controlPlus),
-      controlNegative: nodeName(primitive.controlMinus),
-      transconductance: primitive.gm,
-    };
-  }
-  throw new TypeError(`unsupported pipeline primitive in equivalence test: ${primitive.kind}`);
+  throw new TypeError(`unsupported pipeline primitive in equivalence test: ${kind}`);
 }
 
-function numericElements(report, fixture) {
+function numericElements(report, fixture, values) {
   const disconnected = fixture.id === 'disconnected-reactive-island';
   return report.primitives
-    .filter((primitive) => !(disconnected && primitive.component === 'CISO'))
-    .map(numericPrimitive);
+    .filter((primitive) => !(disconnected && primitive.metadata.component === 'CISO'))
+    .map((primitive) => numericPrimitive(primitive, values));
 }
 
 function numericQueries(report, fixture, sample) {
   const input = nodeName(report.context.input.node);
   const output = nodeName(report.context.output.node);
-  const numeric = solveNumericMna(numericElements(report, fixture), sample.s, {
+  const numeric = solveNumericMna(numericElements(report, fixture, sampleValues(sample)), sample.s, {
     excitations: [
       [{ type: 'voltage-source', id: '@analysis-input', positive: input, negative: '0', value: 1 }],
       [{ type: 'current-source', id: '@analysis-output', positive: '0', negative: output, value: 1 }],

@@ -251,18 +251,6 @@ export function analyzeResponse(value, options = {}) {
   return responseRecord(value, options);
 }
 
-/** Process the Av/Zin/Zout response set through one topology-independent path. */
-export function processResponses(responses = {}, options = {}) {
-  const variable = options.variable || DEFAULT_VARIABLE;
-  const result = {};
-  for (const name of ['Av', 'Zin', 'Zout']) {
-    if (responses[name] !== undefined && responses[name] !== null) {
-      result[name] = responseRecord(responses[name], { ...options, variable });
-    }
-  }
-  return Object.freeze(result);
-}
-
 /**
  * The poles of a response split one from the next: p_k is about
  * -a_k/a_{k+1} for a denominator a_0 + a_1 s + a_2 s^2 + .... A textbook

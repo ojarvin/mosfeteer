@@ -1,4 +1,3 @@
-import { firstDefined } from './shared.js';
 import { formatExpression } from './rational.js';
 import { renderExpression } from './present.js';
 import { compareNames } from '../compare-names.js';
@@ -11,79 +10,14 @@ const KIND_ORDER = new Map([
   ['inductor', 30],
   ['voltage-source', 40],
   ['current-source', 50],
-  ['conductance', 60],
   ['admittance', 65],
-  ['triode-resistance', 70],
   ['vccs', 80],
   ['opamp', 90],
   ['opamp-cm', 95],
 ]);
 
-function lookup(map, key) {
-  if (!map || key == null) return undefined;
-  if (typeof map === 'function') return map(key);
-  if (typeof map.get === 'function') return map.get(key);
-  return Object.hasOwn(map, key) ? map[key] : undefined;
-}
-
-function nodeOf(primitive, role) {
-  if (role === 'a' || role === 'positive') return primitive.terminals.a;
-  if (role === 'b' || role === 'negative') return primitive.terminals.b;
-  if (role === 'controlPlus') return primitive.control?.a;
-  if (role === 'controlMinus') return primitive.control?.b;
-  if (role === 'source') return primitive.metadata?.source ?? primitive.terminals.b;
-  if (role === 'bulk') return primitive.metadata?.bulk?.node;
-  return undefined;
-}
-
-function normalizedKind(primitive) {
-  return String(primitive?.kind || '').toLowerCase();
-}
-
 function primitiveName(primitive) {
-  return String(firstDefined(primitive.metadata?.component, primitive.id, primitive.kind, 'primitive'));
-}
-
-function primitiveId(primitive) {
-  return String(primitive.id || primitive.kind || 'primitive');
-}
-
-/** Normalize legacy report descriptors at this output boundary only. */
-function normalizePrimitive(primitive) {
-  if (!primitive || typeof primitive !== 'object') throw new TypeError('small-signal primitives must be objects');
-  if (primitive.terminals?.a !== undefined && primitive.terminals?.b !== undefined && primitive.id && primitive.value !== undefined) {
-    return primitive;
-  }
-  const nodes = primitive.nodes || {};
-  const output = primitive.output || {};
-  const control = primitive.control || {};
-  const kind = normalizedKind({ kind: primitive.kind || primitive.type });
-  const terminals = {
-    a: firstDefined(primitive.a, primitive.outPlus, nodes.a, nodes.positive, output.a, output.positive, primitive.positive),
-    b: firstDefined(primitive.b, primitive.outMinus, nodes.b, nodes.negative, output.b, output.negative, primitive.negative),
-  };
-  const controlTerminals = kind === 'vccs' || kind === 'opamp' ? {
-    a: firstDefined(primitive.controlPlus, control.a, control.plus, control.positive),
-    b: firstDefined(primitive.controlMinus, control.b, control.minus, control.negative),
-  } : null;
-  const metadata = {
-    ...(primitive.metadata || {}),
-    ...(primitive.component || primitive.refdes ? { component: primitive.component || primitive.refdes } : {}),
-    ...(primitive.model ? { model: primitive.model } : {}),
-    ...(primitive.bulk ? { bulk: primitive.bulk } : {}),
-    ...(nodes.source ? { source: nodes.source } : {}),
-  };
-  let value = firstDefined(primitive.value, primitive.resistance, primitive.capacitance, primitive.inductance, primitive.conductance, primitive.transconductance, primitive.gm);
-  if (kind === 'voltage-source' || kind === 'current-source') value = firstDefined(primitive.acValue, value, 0);
-  const canonicalKind = kind === 'rds' || kind === 'triode-resistance' ? 'resistor' : kind;
-  return {
-    kind: canonicalKind,
-    id: String(primitive.id || primitive.component || primitive.refdes || kind || 'primitive'),
-    terminals,
-    value,
-    ...(controlTerminals ? { control: controlTerminals } : {}),
-    ...(Object.keys(metadata).length ? { metadata } : {}),
-  };
+  return String(primitive.metadata?.component ?? primitive.id);
 }
 
 function stableCompare(left, right) {
@@ -93,11 +27,9 @@ function stableCompare(left, right) {
 
 function sortedPrimitives(primitives) {
   return [...primitives].sort((left, right) => {
-    const leftKind = normalizedKind(left);
-    const rightKind = normalizedKind(right);
-    return (KIND_ORDER.get(leftKind) ?? 900) - (KIND_ORDER.get(rightKind) ?? 900)
+    return (KIND_ORDER.get(left.kind) ?? 900) - (KIND_ORDER.get(right.kind) ?? 900)
       || stableCompare(primitiveName(left), primitiveName(right))
-      || stableCompare(primitiveId(left), primitiveId(right));
+      || stableCompare(left.id, right.id);
   });
 }
 
@@ -131,195 +63,84 @@ function textbookName(value) {
   return raw;
 }
 
-function nodeResolver(options) {
-  const groundNodes = new Set([
-    ...AC_GROUND_NAMES,
-    ...(options.groundNodes || []),
-    ...(options.acGroundNodes || []),
-    ...(options.acGroundIds || []),
-  ].map(String));
-  const maps = [options.nodeNames, options.nodeLabels, options.netNames, options.nodeAliases];
-  return (value) => {
-    if (value === undefined || value === null || value === '') return '0';
-    const raw = String(value);
-    if (groundNodes.has(raw)) return '0';
-    const mapped = firstDefined(...maps.map((map) => lookup(map, value) ?? lookup(map, raw)));
-    if (mapped !== undefined && mapped !== null && String(mapped) !== raw) {
-      // Only the node decides, never its name: a rail chosen as the port under
-      // test is a live node that still happens to be called VDD.
-      return textbookName(String(mapped));
-    }
-    return textbookName(raw);
-  };
+/** How a node reads in the netlist: AC ground is `0`, a net has its name. */
+function nodeResolver({ acGroundIds, nodeNames }) {
+  return (node) => (AC_GROUND_NAMES.has(node) || acGroundIds.has(node) ? '0' : textbookName(nodeNames.get(node) ?? node));
 }
 
-function parameterOf(primitive, fallback) {
-  return firstDefined(primitive.parameter, primitive.value, fallback);
-}
-
-function lineName(prefix, primitive, suffix = '') {
-  return `${prefix}_${primitiveName(primitive)}${suffix}`;
-}
-
-function branchLine(prefix, primitive, positive, negative, value) {
-  return `${lineName(prefix, primitive)} ${positive} ${negative} ${textbookName(value)}`;
-}
-
-function vccsData(primitive, resolveNode) {
-  const outputPlus = resolveNode(nodeOf(primitive, 'positive'));
-  const outputMinus = resolveNode(nodeOf(primitive, 'negative'));
-  const controlPlus = resolveNode(nodeOf(primitive, 'controlPlus'));
-  const controlMinus = resolveNode(nodeOf(primitive, 'controlMinus'));
-  const value = textbookName(parameterOf(primitive, 'gm'));
-  return {
-    outputPlus,
-    outputMinus,
-    controlPlus,
-    controlMinus,
-    value,
-    controlExpression: `${value}(${controlPlus}-${controlMinus})`,
-  };
+function branchLine(prefix, primitive, a, b) {
+  return `${prefix}_${primitiveName(primitive)} ${a} ${b} ${textbookName(primitive.value)}`;
 }
 
 function bulkNote(primitive, resolveNode) {
   const bulk = primitive.metadata?.bulk;
   if (!bulk?.implicit) return null;
-  const source = nodeOf(primitive, 'source');
-  const bulkNode = resolveNode(firstDefined(bulk.node, bulk.reference, '@AC_GROUND'));
-  const sourceNode = resolveNode(source);
+  const bulkNode = resolveNode(bulk.node);
+  const sourceNode = resolveNode(primitive.terminals.b);
   if (bulkNode === sourceNode) return null;
-  const reference = textbookName(firstDefined(bulk.reference, 'VSS'));
-  return `* ${primitiveName(primitive)} bulk: implicit ${reference} is AC ground; v_{bs} = ${bulkNode}-${sourceNode}`;
+  return `* ${primitiveName(primitive)} bulk: implicit ${textbookName(bulk.reference)} is AC ground; v_{bs} = ${bulkNode}-${sourceNode}`;
 }
 
-function describePrimitive(primitive, resolveNode, options = {}) {
-  const kind = normalizedKind(primitive);
+/** The letters a two-terminal line starts with: a resistor's say what it stands for. */
+const LINE_PREFIXES = { capacitor: 'C', inductor: 'L', 'voltage-source': 'V', 'current-source': 'I' };
+function linePrefix({ kind, metadata }) {
+  if (kind !== 'resistor') return LINE_PREFIXES[kind];
+  if (metadata?.model === 'triode') return 'RDS';
+  return { diode: 'RD', mos: 'RO' }[metadata?.device] || 'R';
+}
+
+function describePrimitive(primitive, resolveNode, options) {
+  const { kind, id, metadata = {} } = primitive;
   const name = primitiveName(primitive);
-  const a = resolveNode(nodeOf(primitive, 'a'));
-  const b = resolveNode(nodeOf(primitive, 'b'));
-  if (kind === 'resistor' && primitive.metadata?.model === 'triode') {
-    return { kind: 'triode-resistance', id: primitiveId(primitive), line: branchLine('RDS', primitive, a, b, parameterOf(primitive, 'rds')), notes: [] };
-  }
-  if (kind === 'resistor' && primitive.metadata?.device === 'diode') {
-    return { kind, id: primitiveId(primitive), line: branchLine('RD', primitive, a, b, parameterOf(primitive, 'rd')), notes: [] };
-  }
-  if (kind === 'resistor' && primitive.metadata?.device === 'mos') {
-    return { kind, id: primitiveId(primitive), line: branchLine('RO', primitive, a, b, parameterOf(primitive, 'ro')), notes: [] };
-  }
-  if (kind === 'resistor') {
-    return { kind, id: primitiveId(primitive), line: branchLine('R', primitive, a, b, parameterOf(primitive, 'R')), notes: [] };
-  }
-  if (kind === 'capacitor') {
-    return { kind, id: primitiveId(primitive), line: branchLine('C', primitive, a, b, parameterOf(primitive, 'C')), notes: [] };
-  }
-  if (kind === 'inductor') {
-    return { kind, id: primitiveId(primitive), line: branchLine('L', primitive, a, b, parameterOf(primitive, 'L')), notes: [] };
-  }
-  if (kind === 'voltage-source') {
-    return { kind: 'voltage-source', id: primitiveId(primitive), line: branchLine('V', primitive, resolveNode(nodeOf(primitive, 'positive')), resolveNode(nodeOf(primitive, 'negative')), firstDefined(primitive.acValue, primitive.value, 0)), notes: [] };
-  }
-  if (kind === 'current-source') {
-    return { kind: 'current-source', id: primitiveId(primitive), line: branchLine('I', primitive, resolveNode(nodeOf(primitive, 'positive')), resolveNode(nodeOf(primitive, 'negative')), firstDefined(primitive.acValue, primitive.value, 0)), notes: [] };
-  }
-  if (kind === 'conductance') {
-    const value = textbookName(parameterOf(primitive, 'go'));
-    return {
-      kind,
-      id: primitiveId(primitive),
-      line: branchLine('GO', primitive, a, b, value),
-      notes: [],
-    };
-  }
+  const a = resolveNode(primitive.terminals.a);
+  const b = resolveNode(primitive.terminals.b);
+  const prefix = linePrefix(primitive);
+  if (prefix) return { kind: prefix === 'RDS' ? 'triode-resistance' : kind, id, line: branchLine(prefix, primitive, a, b), notes: [] };
   if (kind === 'admittance') {
-    const metadata = primitive.metadata || {};
     const format = (value) => value?.kind ? renderExpression(value, options) : textbookName(value);
     const notes = metadata.millerBridge ? [
-      `* Miller bridge ${(metadata.feedbackComponents || [name]).join(', ')} replaced by two shunts: ${resolveNode(metadata.gate)} -> ${resolveNode(metadata.drain)}; Z_fb = ${format(metadata.feedbackImpedance)}; A_v0 = ${format(metadata.gain)} (bridge removed)`,
-      `* ${primitiveId(primitive)}: ${metadata.millerSide} shunt admittance from the Miller approximation`,
+      `* Miller bridge ${metadata.feedbackComponents.join(', ')} replaced by two shunts: ${resolveNode(metadata.gate)} -> ${resolveNode(metadata.drain)}; Z_fb = ${format(metadata.feedbackImpedance)}; A_v0 = ${format(metadata.gain)} (bridge removed)`,
+      `* ${id}: ${metadata.millerSide} shunt admittance from the Miller approximation`,
       ...(metadata.millerSymbol ? [`* ${metadata.millerSymbol} = ${format(metadata.millerCapacitance)}`] : []),
     ] : [];
-    return { kind, id: primitiveId(primitive), line: `Y_${primitiveId(primitive)} ${a} ${b} ${format(primitive.value)}`, notes };
-  }
-  if (kind === 'opamp') {
-    // A VCVS: E out ref in+ in- gain (an ideal opamp's gain is infinite).
-    const plus = resolveNode(nodeOf(primitive, 'controlPlus'));
-    const minus = resolveNode(nodeOf(primitive, 'controlMinus'));
-    const model = primitive.metadata?.opampModel || 'ideal';
-    const parameter = primitive.metadata?.opampParameter;
-    const gain = model === 'finite-gain' ? textbookName(parameter) : model === 'gbw' ? `${textbookName(parameter)}/s` : '\\infty';
-    const describe = { ideal: 'ideal (inputs held equal)', 'finite-gain': 'finite gain', gbw: 'single pole, A = omega_t/s' }[model];
-    return { kind, id: primitiveId(primitive), line: `E_${name} ${a} ${b} ${plus} ${minus} ${gain}`, notes: [`* ${name}: opamp, ${describe}`] };
+    return { kind, id, line: `Y_${id} ${a} ${b} ${format(primitive.value)}`, notes };
   }
   if (kind === 'opamp-cm') {
-    return { kind, id: primitiveId(primitive), line: `* ${name}: output common mode (${a}+${b})/2 held at AC ground`, notes: [] };
+    return { kind, id, line: `* ${name}: output common mode (${a}+${b})/2 held at AC ground`, notes: [] };
   }
-  if (kind === 'vccs') {
-    const data = vccsData(primitive, resolveNode);
-    const notes = [`* G_${name} current: ${data.controlExpression}`];
-    const note = bulkNote(primitive, resolveNode);
-    if (note) notes.unshift(note);
-    return {
-      kind,
-      id: primitiveId(primitive),
-      line: `G_${name} ${data.outputPlus} ${data.outputMinus} ${data.controlPlus} ${data.controlMinus} ${data.value}`,
-      annotation: data.controlExpression,
-      notes,
-    };
+  const plus = resolveNode(primitive.control.a);
+  const minus = resolveNode(primitive.control.b);
+  if (kind === 'opamp') {
+    // A VCVS: E out ref in+ in- gain (an ideal opamp's gain is infinite).
+    const model = metadata.opampModel;
+    const parameter = textbookName(metadata.opampParameter);
+    const gain = model === 'finite-gain' ? parameter : model === 'gbw' ? `${parameter}/s` : '\\infty';
+    const describe = { ideal: 'ideal (inputs held equal)', 'finite-gain': 'finite gain', gbw: 'single pole, A = omega_t/s' }[model];
+    return { kind, id, line: `E_${name} ${a} ${b} ${plus} ${minus} ${gain}`, notes: [`* ${name}: opamp, ${describe}`] };
   }
+  const value = textbookName(primitive.value);
+  const annotation = `${value}(${plus}-${minus})`;
   return {
     kind,
-    id: primitiveId(primitive),
-    line: `* UNSUPPORTED ${name}: ${kind || 'unknown primitive'}`,
-    notes: [],
+    id,
+    line: `G_${name} ${a} ${b} ${plus} ${minus} ${value}`,
+    annotation,
+    notes: [bulkNote(primitive, resolveNode), `* G_${name} current: ${annotation}`].filter(Boolean),
   };
 }
 
-function zeroedInputNote(options) {
-  const query = options.query || {};
-  const zeroed = firstDefined(options.zeroedInput, options.inputZeroed, query.zeroedInput, query.inputZeroed);
-  if (!zeroed) return null;
-  const value = typeof zeroed === 'object' ? firstDefined(zeroed.node, zeroed.name) : zeroed === true ? firstDefined(options.inputNode, options.inputName, query.inputNode, query.inputName) : zeroed;
-  const name = firstDefined(
-    options.zeroedInputName,
-    query.zeroedInputName,
-    typeof zeroed === 'object' ? zeroed.name : undefined,
-    value,
-    options.inputName,
-    query.inputName,
-    'V_{IN}',
-  );
-  return `* ${textbookName(name)} = 0 (input source zeroed for output impedance)`;
-}
-
-function formatDetails(input, options = {}) {
-  const primitives = Array.isArray(input) ? input : input?.primitives || [];
-  if (!Array.isArray(primitives)) throw new TypeError('small-signal primitives must be an array');
-  const canonical = primitives.map(normalizePrimitive);
+/**
+ * The solved small-signal model as a deterministic text netlist, with its
+ * structured entries. `options`: `acGroundIds`, `nodeNames`, and the
+ * equations' own rendering options.
+ */
+export function describeSmallSignalNetlist(primitives, options = {}) {
   const resolveNode = nodeResolver(options);
-  const entries = sortedPrimitives(canonical).map((primitive) => describePrimitive(primitive, resolveNode, options));
+  const entries = sortedPrimitives(primitives).map((primitive) => describePrimitive(primitive, resolveNode, options));
   const notes = [...new Set(entries.flatMap((entry) => entry.notes))];
-  const lines = ['* Small-signal equivalent (symbolic; no numerical values)'];
-  const queryNote = zeroedInputNote(options);
-  if (queryNote) lines.push(queryNote);
-  const emittedNotes = new Set();
-  for (const entry of entries) {
-    for (const note of entry.notes) {
-      if (emittedNotes.has(note)) continue;
-      emittedNotes.add(note);
-      lines.push(note);
-    }
-    if (entry.line) lines.push(entry.line);
-  }
+  // A note stands one time, above the first line it tells about.
+  const body = new Set(entries.flatMap((entry) => [...entry.notes, entry.line]));
+  const lines = ['* Small-signal equivalent (symbolic; no numerical values)', ...body];
   if (entries.length === 0) lines.push('* (no small-signal primitives)');
   return { lines, entries, notes, text: lines.join('\n') };
-}
-
-/** Format exact v2 primitive descriptors without changing or evaluating them. */
-export function formatSmallSignalNetlist(primitives, options = {}) {
-  return formatDetails(primitives, options).text;
-}
-
-/** Return deterministic netlist text together with its structured entries. */
-export function describeSmallSignalNetlist(primitives, options = {}) {
-  return formatDetails(primitives, options);
 }

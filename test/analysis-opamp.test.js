@@ -150,7 +150,7 @@ test('loop gain as a return ratio: an opamp\'s T = A beta, a transistor\'s at it
     [['input', 'VIN'], ['output', 'VOUT'], ['nmos', 'M1'], ['resistor', 'RD'], ['resistor', 'RS'], ['ground', 'GND'], ['supply', 'VDD']],
     [['VIN', 'VIN.p', 'M1.g'], ['VOUT', 'M1.d', 'RD.a', 'VOUT.p'], ['S', 'M1.s', 'RS.a'], ['VSS', 'RS.b', 'GND.gnd'], ['VDD', 'RD.b', 'VDD.p']],
   );
-  const degenerated = loopOf(stage, 'M1', { ignoreBodyEffect: true });
+  const degenerated = loopOf(stage, 'M1', { neglectBodyEffect: true });
   assert.deepEqual(degenerated.loop.equations.slice(0, 1), ['T(0) = \\frac{g_{m1} \\, r_{o1} \\, R_{S}}{R_{D} + r_{o1} + R_{S}}']);
   // The adapted report lists it under Loop gain and hands the Bode tab its coefficients.
   const adapted = adaptCombinedReport(loopOf(inverting('gbw'), 'U1'));
@@ -166,7 +166,7 @@ test('a loop gain that does not apply says why, and never fails the port quantit
     [['VIN', 'VIN.p', 'M1.g'], ['VOUT', 'M1.d', 'RD.a', 'VOUT.p'], ['VSS', 'M1.s', 'GND.gnd'], ['VDD', 'RD.b', 'VDD.p']],
   );
   // A plain common-source stage has no feedback at M1: its return ratio is zero.
-  const report = analyzeSmallSignalV2(stage, { input: 'VIN', output: 'VOUT', loopGain: { element: 'M1' }, ignoreBodyEffect: true });
+  const report = analyzeSmallSignalV2(stage, { input: 'VIN', output: 'VOUT', loopGain: { element: 'M1' }, neglectBodyEffect: true });
   assert.equal(report.ok, true, report.error);
   assert.match(report.transfer.equations[0], /A_v/);
   assert.equal(report.loop.ok, false);
@@ -192,7 +192,7 @@ test('the closed loop splits at the loop\'s element: A_v = A_v_inf T/(1+T) + A_v
   const { buildExactAnalysisPipeline } = await import('../src/core/analysis/pipeline.js');
   const { createRationalOps } = await import('../src/core/analysis/algebra-ops.js');
   const { feedbackParts, returnRatio } = await import('../src/core/analysis/loop-gain.js');
-  const loopOf = (circuit, element) => analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', loopGain: { element }, ignoreBodyEffect: true });
+  const loopOf = (circuit, element) => analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', loopGain: { element }, neglectBodyEffect: true });
   // Series feedback: the ideal gain is -R_D/R_S, and nothing gets through with g_m gone.
   const degenerated = build(
     [['input', 'VIN'], ['output', 'VOUT'], ['nmos', 'M1'], ['resistor', 'RD'], ['resistor', 'RS'], ['ground', 'GND'], ['supply', 'VDD']],

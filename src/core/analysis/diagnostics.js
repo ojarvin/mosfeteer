@@ -1,7 +1,6 @@
-import { asList, firstDefined } from './shared.js';
-const STAGES = Object.freeze([
-  'context', 'primitive', 'primitives', 'conversion', 'devices', 'graph', 'mna', 'solver', 'solve',
-]);
+import { asList } from './shared.js';
+/** The stages an analysis reports, in the order it runs them. */
+const STAGES = Object.freeze(['context', 'conversion', 'solve']);
 
 const CODE_ORDER = Object.freeze([
   'missing-port',
@@ -15,8 +14,6 @@ const CODE_ORDER = Object.freeze([
   'unsupported-component',
   'missing-analysis-roots',
   'missing-reference',
-  'floating-coupled-node',
-  'contradictory-voltage-constraints',
   'inconsistent-system',
   'singular-system',
   'mna-error',
@@ -24,18 +21,9 @@ const CODE_ORDER = Object.freeze([
 ]);
 
 const CODE_ALIASES = new Map([
-  ['ambiguous', 'ambiguous-port'],
   ['missing-roots', 'missing-analysis-roots'],
   ['singular', 'singular-system'],
   ['inconsistent', 'inconsistent-system'],
-  ['contradictory-voltage-source', 'contradictory-voltage-constraints'],
-  ['contradictory-voltage-sources', 'contradictory-voltage-constraints'],
-  ['floating-node', 'floating-coupled-node'],
-  ['floating-nodes', 'floating-coupled-node'],
-  ['missing-ground', 'missing-reference'],
-  ['missing-reference-node', 'missing-reference'],
-  ['legacy-current-source', 'legacy-mos-current-source'],
-  ['legacy-mos-current-source-override', 'legacy-mos-current-source'],
 ]);
 
 const SEVERITY_ORDER = Object.freeze({ error: 0, warning: 1, info: 2 });
@@ -79,76 +67,6 @@ function roleName(value) {
   return role === 'input' || role === 'output' ? role : '';
 }
 
-function metadataOf(item, source) {
-  const values = [
-    item?.metadata,
-    item?.metadata?.singularity,
-    item?.details,
-    item?.details?.singularity,
-    item?.cause,
-    item?.causes,
-    source?.metadata,
-    source?.metadata?.singularity,
-    source?.singularity,
-    source?.causes,
-  ];
-  return values.filter((value) => value && typeof value === 'object')
-    .reduce((result, value) => ({ ...result, ...value }), {});
-}
-
-function singularCauseEntries(source, stage) {
-  const metadata = metadataOf(source, source);
-  const entries = [];
-  const add = (code, values, extra = {}) => {
-    for (const value of asList(values)) {
-      const detail = typeof value === 'object' ? value : { value };
-      const supplied = Object.entries(detail)
-        .filter(([key]) => !['message', 'detail', 'code', 'severity'].includes(key))
-        .map(([key, item]) => `${key}=${stableValue(item)}`)
-        .join(', ');
-      entries.push({
-        code,
-        severity: 'error',
-        stage,
-        ...detail,
-        ...extra,
-        ...(supplied ? { detail: supplied } : {}),
-        metadata: { cause: code },
-      });
-    }
-  };
-
-  const missing = firstDefined(
-    metadata.missingReference,
-    metadata.missingReferences,
-    metadata.referenceMissing,
-    metadata.missingReferenceNode,
-    metadata.referenceRequired,
-  );
-  if (missing === true) add('missing-reference', [{ reference: metadata.reference }]);
-  else if (missing) add('missing-reference', missing);
-
-  const floating = firstDefined(
-    metadata.floatingNode,
-    metadata.floatingNodes,
-    metadata.floatingCoupledNode,
-    metadata.floatingCoupledNodes,
-  );
-  if (floating) add('floating-coupled-node', floating);
-
-  const contradictory = firstDefined(
-    metadata.contradictoryVoltageSource,
-    metadata.contradictoryVoltageSources,
-    metadata.contradictoryVoltageConstraints,
-    metadata.voltageConstraintConflict,
-    metadata.contradictorySources,
-    metadata.voltageConflicts,
-    metadata.idealVoltageConflicts,
-  );
-  if (contradictory) add('contradictory-voltage-constraints', contradictory);
-  return entries;
-}
-
 function sourceItems(source, stage = 'analysis') {
   if (!source) return [];
   if (Array.isArray(source)) return source.flatMap((item) => sourceItems(item, stage));
@@ -172,11 +90,6 @@ function sourceItems(source, stage = 'analysis') {
     || (source.message && !source.diagnostics && !source.errors && !source.warnings && source.ok === undefined && !source.log);
   if (isDiagnostic) {
     add(source, source.severity || 'error', stage);
-    const singular = ['singular', 'singular-system', 'inconsistent', 'inconsistent-system']
-      .includes(cleanCode(source.code));
-    if (stage === 'solve' || stage === 'solver' || stage === 'mna' || source.singularity || singular) {
-      items.push(...singularCauseEntries(source, stage));
-    }
     return items;
   }
 
@@ -199,11 +112,6 @@ function sourceItems(source, stage = 'analysis') {
     ...source,
   }, 'error', stage);
 
-  const causeSource = source.solve || source.mna || source.singularity
-    || stage === 'solve' || stage === 'solver' || stage === 'mna'
-    ? source
-    : null;
-  if (causeSource) items.push(...singularCauseEntries(causeSource, stage));
   return items;
 }
 
@@ -238,8 +146,6 @@ function defaultMessage(item, code) {
     case 'unsupported-component': return `${component || item.type || 'Component'} has no small-signal model.`;
     case 'missing-analysis-roots': return 'An input or output analysis node is required.';
     case 'missing-reference': return `Analysis needs an AC reference${node ? ` (${node})` : ''}.`;
-    case 'floating-coupled-node': return `Coupled node${node ? ` ${node}` : ''} is floating; add a reference or return path.`;
-    case 'contradictory-voltage-constraints': return 'Ideal voltage sources impose contradictory voltages.';
     case 'inconsistent-system': return 'The small-signal equations are inconsistent.';
     case 'singular-system': return 'The small-signal equations are singular.';
     case 'mna-error': return 'The small-signal matrix cannot be built.';
@@ -299,8 +205,12 @@ function sortDiagnostics(a, b) {
     || a._index - b._index;
 }
 
-/** Convert producer results into stable, deduplicated diagnostics. */
-export function normalizeDiagnostics(source) {
+/**
+ * Turn the results of the analysis stages into stable, deduplicated
+ * diagnostics, their short display messages, and a log that names the stage
+ * of each.
+ */
+export function presentDiagnostics(source) {
   const normalized = stageEntries(source).map(normalizeEntry);
   const unique = new Map();
   for (const item of normalized) {
@@ -319,24 +229,9 @@ export function normalizeDiagnostics(source) {
     diagnostics,
     errors,
     warnings,
+    messages: diagnostics.map((item) => item.message),
     message: errors.concat(warnings).map((item) => item.message).join(' '),
     log,
     logText: log.join('\n'),
   };
-}
-
-/** Return concise display messages and a stage/source-oriented diagnostic log. */
-export function presentDiagnostics(source) {
-  const result = normalizeDiagnostics(source);
-  const log = result.log;
-  return {
-    ...result,
-    messages: result.diagnostics.map((item) => item.message),
-    log,
-    logText: log.join('\n'),
-  };
-}
-
-export function formatDiagnosticLog(source) {
-  return presentDiagnostics(source).logText;
 }

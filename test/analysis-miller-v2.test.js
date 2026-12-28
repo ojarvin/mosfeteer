@@ -58,7 +58,7 @@ function close(actual, expected, message) {
 
 test('retains conducting feedback and matches exact port equations even for a small feedback resistor', () => {
   const circuit = resistiveFeedbackInverter();
-  const report = analyzeSmallSignalV2(circuit, { input: 'VIN.p', output: 'VOUT.p', gmroLarge: false });
+  const report = analyzeSmallSignalV2(circuit, { input: 'VIN.p', output: 'VOUT.p', highIntrinsicGain: false });
   assert.equal(report.ok, true, report.error);
   assert.deepEqual(report.details.pipeline.millerSubstitutions, []);
   assert.equal(report.details.pipeline.retainedFeedbackNetworks.length, 1, 'shared NMOS/PMOS bridge is handled once');
@@ -90,12 +90,12 @@ test('shows proven feedback relations and reduces the factored high-gain sum in 
   const G = values.gm1 + values.gm2;
   const Ro = values.ro1 * values.ro2 / (values.ro1 + values.ro2);
   close(evaluate(report.input.expression, values), (values.R1 + Ro) / (G * Ro), 'selected Zin');
-  const exactGui = adaptCombinedReport(analyzeSmallSignalV2(circuit, { input: 'VIN.p', output: 'VOUT.p', gmroLarge: false }));
+  const exactGui = adaptCombinedReport(analyzeSmallSignalV2(circuit, { input: 'VIN.p', output: 'VOUT.p', highIntrinsicGain: false }));
   assert.match(exactGui.dcInputImpedance.equation, /\\frac.*\}\{1 \+/);
 });
 
 test('keeps a parallel RC feedback bridge coupled when it conducts at DC', () => {
-  const report = analyzeSmallSignalV2(resistiveFeedbackInverter({ capacitor: true }), { input: 'VIN.p', output: 'VOUT.p', gmroLarge: false });
+  const report = analyzeSmallSignalV2(resistiveFeedbackInverter({ capacitor: true }), { input: 'VIN.p', output: 'VOUT.p', highIntrinsicGain: false });
   assert.equal(report.ok, true, report.error);
   assert.deepEqual(report.details.pipeline.millerSubstitutions, []);
   assert.match(report.smallSignalNetlist, /R_R1 V_\{IN\} V_\{OUT\}/);
@@ -110,7 +110,7 @@ test('keeps a parallel RC feedback bridge coupled when it conducts at DC', () =>
 });
 
 test('netlist identifies the reactive feedback element and both supported Miller shunts', () => {
-  const report = analyzeSmallSignalV2(commonSourceWithFeedback(), { input: 'VIN.p', output: 'VOUT.p', gmroLarge: false });
+  const report = analyzeSmallSignalV2(commonSourceWithFeedback(), { input: 'VIN.p', output: 'VOUT.p', highIntrinsicGain: false });
   assert.equal(report.ok, true, report.error);
   assert.match(report.smallSignalNetlist, /Miller bridge CGD replaced by two shunts/);
   assert.match(report.smallSignalNetlist, /Y_M1\.miller-gate V_\{IN\} 0/);
@@ -303,7 +303,7 @@ function drivenInverter() {
 }
 
 test('a gate driven through a resistor is still Miller-split, its definitions and poles in textbook form', () => {
-  const report = analyzeSmallSignalV2(drivenInverter(), { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true });
+  const report = analyzeSmallSignalV2(drivenInverter(), { input: 'VIN', output: 'VOUT', neglectBodyEffect: true });
   assert.equal(report.ok, true, report.error);
   assert.ok(report.assumptions.includes('Miller approximation (M1)'), JSON.stringify(report.assumptions));
   const definitions = report.derivedSymbols.map((symbol) => `${symbol.name} = ${symbol.tex}`);

@@ -60,7 +60,7 @@ test('each grouped value equals the value as solved', () => {
     reports.push(analyzeSmallSignalV2(buildSmallSignalGolden(fixture.id), { input: 'VIN.p', output: 'VOUT.p' }));
   }
   reports.push(analyzeSmallSignalV2(twoStage(), { input: 'VIN', output: 'VOUT' }));
-  reports.push(analyzeSmallSignalV2(twoStage(), { input: 'VIN', output: 'VOUT', gmroLarge: false }));
+  reports.push(analyzeSmallSignalV2(twoStage(), { input: 'VIN', output: 'VOUT', highIntrinsicGain: false }));
   let grouped = 0;
   for (const report of reports.filter((r) => r.ok)) {
     for (const value of shownValues(report)) {

@@ -13,10 +13,10 @@ import { Circuit } from '../../src/core/model.js';
 export const SMALL_SIGNAL_GOLDEN_SCHEMA_VERSION = 1;
 
 const TEXTBOOK_DEFAULTS = Object.freeze({
-  ignoreBodyEffect: true,
-  gmroLarge: true,
-  ignoreChannelLengthModulation: false,
-  dominantPoleApproximation: false,
+  neglectBodyEffect: true,
+  highIntrinsicGain: true,
+  neglectChannelLengthModulation: false,
+  dominantPole: false,
 });
 
 function net(circuit, terminal, name) {
@@ -389,7 +389,7 @@ export const smallSignalGoldenCorpus = Object.freeze([
   fixture('passive-divider', 'Two-resistor voltage divider.', passiveDivider, { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: 'R_{1} + R_{2}', outputImpedance: 'R_{1} \\|\\| R_{2}', transfer: '\\frac{R_{2}}{R_{1}+R_{2}}' },
     { inputImpedance: 'R_{1} + R_{2}', outputImpedance: 'R_{1} \\|\\| R_{2}', transfer: '\\frac{R_{2}}{R_{1}+R_{2}}' },
-    [{ id: 'ro-infinity', options: { ignoreChannelLengthModulation: true }, result: { unchanged: true } }], samples.divider, { focus: ['divider ratio', 'source/load resistance'] },
+    [{ id: 'ro-infinity', options: { neglectChannelLengthModulation: true }, result: { unchanged: true } }], samples.divider, { focus: ['divider ratio', 'source/load resistance'] },
   )),
   fixture('rlc-first-order', 'Series resistor with a shunt capacitor.', rlcFirstOrder, { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: 'R_{1} + \\frac{1}{s C_{1}}', outputImpedance: 'R_{1} \\|\\| \\frac{1}{s C_{1}}', transfer: '\\frac{1}{1+s R_{1} C_{1}}' },
@@ -399,72 +399,72 @@ export const smallSignalGoldenCorpus = Object.freeze([
   fixture('rlc-second-order', 'Series R-L path with a shunt capacitor.', rlcSecondOrder, { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: 'R_{1}+sL_{1}+\\frac{1}{sC_{1}}', outputImpedance: '(R_{1}+sL_{1}) \\|\\| \\frac{1}{sC_{1}}', transfer: '\\frac{1}{1+sR_{1}C_{1}+s^{2}L_{1}C_{1}}' },
     { inputImpedance: 'R_{1}+sL_{1}+\\frac{1}{sC_{1}}', outputImpedance: '(R_{1}+sL_{1}) \\|\\| \\frac{1}{sC_{1}}', transfer: '\\frac{1}{1+sR_{1}C_{1}+s^{2}L_{1}C_{1}}' },
-    [{ id: 'dominant-pole', options: { dominantPoleApproximation: true }, result: { denominatorDegree: 1 } }], samples.rlc, { focus: ['two poles', 'series inductance'] },
+    [{ id: 'dominant-pole', options: { dominantPole: true }, result: { denominatorDegree: 1 } }], samples.rlc, { focus: ['two poles', 'series inductance'] },
   )),
   fixture('nmos-common-source', 'NMOS common-source stage with resistive load.', () => nmosCommonSource(), { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '\\infty', outputImpedance: 'r_{o1} \\|\\| R_{D}', transfer: '-g_{m1}(r_{o1} \\|\\| R_{D})' },
     { inputImpedance: '\\infty', outputImpedance: 'r_{o1} \\|\\| R_{D}', transfer: '-g_{m1}(r_{o1} \\|\\| R_{D})' },
-    [{ id: 'ro-infinity', options: { ignoreChannelLengthModulation: true }, result: { outputImpedance: 'R_{D}', transfer: '-g_{m1}R_{D}' } }], samples.cs, { focus: ['inverting gain', 'drain loading'] },
+    [{ id: 'ro-infinity', options: { neglectChannelLengthModulation: true }, result: { outputImpedance: 'R_{D}', transfer: '-g_{m1}R_{D}' } }], samples.cs, { focus: ['inverting gain', 'drain loading'] },
   )),
   fixture('pmos-common-source', 'PMOS common-source stage with resistive load.', () => nmosCommonSource({ pmos: true }), { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '\\infty', outputImpedance: 'r_{o1} \\|\\| R_{D}', transfer: '-g_{m1}(r_{o1} \\|\\| R_{D})' },
     { inputImpedance: '\\infty', outputImpedance: 'r_{o1} \\|\\| R_{D}', transfer: '-g_{m1}(r_{o1} \\|\\| R_{D})' },
-    [{ id: 'ro-infinity', options: { ignoreChannelLengthModulation: true }, result: { outputImpedance: 'R_{D}', transfer: '-g_{m1}R_{D}' } }], samples.cs, { focus: ['inverting gain', 'source polarity'] },
+    [{ id: 'ro-infinity', options: { neglectChannelLengthModulation: true }, result: { outputImpedance: 'R_{D}', transfer: '-g_{m1}R_{D}' } }], samples.cs, { focus: ['inverting gain', 'source polarity'] },
   )),
   fixture('nmos-common-gate', 'NMOS common-gate stage with source input.', () => commonGate(), { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '1/(g_{m1}+(1-A_v)/r_{o1})', outputImpedance: 'r_{o1} \\|\\| R_{D}', transfer: '(1+g_{m1}r_{o1})R_{D}/(R_{D}+r_{o1})' },
     { inputImpedance: '1/g_{m1}', outputImpedance: 'r_{o1} \\|\\| R_{D}', transfer: 'g_{m1}(r_{o1} \\|\\| R_{D})' },
-    [{ id: 'ro-infinity', options: { ignoreChannelLengthModulation: true }, result: { inputImpedance: '1/g_{m1}', transfer: 'g_{m1}R_{D}' } }], samples.cg, { focus: ['low input resistance', 'non-inverting gain'] },
+    [{ id: 'ro-infinity', options: { neglectChannelLengthModulation: true }, result: { inputImpedance: '1/g_{m1}', transfer: 'g_{m1}R_{D}' } }], samples.cg, { focus: ['low input resistance', 'non-inverting gain'] },
   )),
   fixture('pmos-common-gate', 'PMOS common-gate stage with source input.', () => commonGate({ pmos: true }), { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '1/(g_{m1}+(1-A_v)/r_{o1})', outputImpedance: 'r_{o1} \\|\\| R_{D}', transfer: '(1+g_{m1}r_{o1})R_{D}/(R_{D}+r_{o1})' },
     { inputImpedance: '1/g_{m1}', outputImpedance: 'r_{o1} \\|\\| R_{D}', transfer: 'g_{m1}(r_{o1} \\|\\| R_{D})' },
-    [{ id: 'ro-infinity', options: { ignoreChannelLengthModulation: true }, result: { inputImpedance: '1/g_{m1}', transfer: 'g_{m1}R_{D}' } }], samples.cg, { focus: ['low input resistance', 'polarity symmetry'] },
+    [{ id: 'ro-infinity', options: { neglectChannelLengthModulation: true }, result: { inputImpedance: '1/g_{m1}', transfer: 'g_{m1}R_{D}' } }], samples.cg, { focus: ['low input resistance', 'polarity symmetry'] },
   )),
   fixture('nmos-common-drain', 'NMOS source follower.', () => commonDrain(), { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '\\infty', outputImpedance: '(R_{S} \\|\\| r_{o1})/(1+g_{m1}(R_{S} \\|\\| r_{o1}))', transfer: 'g_{m1}(R_{S} \\|\\| r_{o1})/(1+g_{m1}(R_{S} \\|\\| r_{o1}))' },
     { inputImpedance: '\\infty', outputImpedance: '(R_{S} \\|\\| r_{o1})/(1+g_{m1}(R_{S} \\|\\| r_{o1}))', transfer: 'g_{m1}(R_{S} \\|\\| r_{o1})/(1+g_{m1}(R_{S} \\|\\| r_{o1}))' },
-    [{ id: 'ro-infinity', options: { ignoreChannelLengthModulation: true }, result: { transfer: 'g_{m1}R_{S}/(1+g_{m1}R_{S})' } }], samples.cd, { focus: ['buffer gain', 'low output resistance'] },
+    [{ id: 'ro-infinity', options: { neglectChannelLengthModulation: true }, result: { transfer: 'g_{m1}R_{S}/(1+g_{m1}R_{S})' } }], samples.cd, { focus: ['buffer gain', 'low output resistance'] },
   )),
   fixture('pmos-common-drain', 'PMOS source follower with reversed rails.', () => commonDrain({ pmos: true }), { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '\\infty', outputImpedance: '(R_{S} \\|\\| r_{o1})/(1+g_{m1}(R_{S} \\|\\| r_{o1}))', transfer: 'g_{m1}(R_{S} \\|\\| r_{o1})/(1+g_{m1}(R_{S} \\|\\| r_{o1}))' },
     { inputImpedance: '\\infty', outputImpedance: '(R_{S} \\|\\| r_{o1})/(1+g_{m1}(R_{S} \\|\\| r_{o1}))', transfer: 'g_{m1}(R_{S} \\|\\| r_{o1})/(1+g_{m1}(R_{S} \\|\\| r_{o1}))' },
-    [{ id: 'ro-infinity', options: { ignoreChannelLengthModulation: true }, result: { transfer: 'g_{m1}R_{S}/(1+g_{m1}R_{S})' } }], samples.cd, { focus: ['buffer gain', 'polarity symmetry'] },
+    [{ id: 'ro-infinity', options: { neglectChannelLengthModulation: true }, result: { transfer: 'g_{m1}R_{S}/(1+g_{m1}R_{S})' } }], samples.cd, { focus: ['buffer gain', 'polarity symmetry'] },
   )),
   fixture('source-degeneration', 'NMOS common-source with source degeneration.', sourceDegeneration, { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '\\infty', outputImpedance: 'R_{D} \\|\\| (r_{o1}+R_{S}+g_{m1}r_{o1}R_{S})', transfer: '-g_{m1}R_{D}r_{o1}/(R_{D}+r_{o1}+R_{S}+g_{m1}r_{o1}R_{S})' },
     { inputImpedance: '\\infty', outputImpedance: 'R_{D} \\|\\| (r_{o1}+R_{S}+g_{m1}r_{o1}R_{S})', transfer: '-g_{m1}R_{D}r_{o1}/(R_{D}+r_{o1}+R_{S}+g_{m1}r_{o1}R_{S})' },
-    [{ id: 'ro-infinity', options: { ignoreChannelLengthModulation: true }, result: { transfer: '-g_{m1}R_{D}/(1+g_{m1}R_{S})', outputImpedance: 'R_{D} \\|\\| R_{S}' } }], samples.generic, { focus: ['degeneration feedback', 'gain reduction'] },
+    [{ id: 'ro-infinity', options: { neglectChannelLengthModulation: true }, result: { transfer: '-g_{m1}R_{D}/(1+g_{m1}R_{S})', outputImpedance: 'R_{D} \\|\\| R_{S}' } }], samples.generic, { focus: ['degeneration feedback', 'gain reduction'] },
   )),
   fixture('diode-connected-load', 'NMOS driver with diode-connected PMOS load.', diodeConnectedLoad, { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '\\infty', outputImpedance: '1/(g_{m2}+g_{mb2}+1/r_{o1}+1/r_{o2})', transfer: '-g_{m1}/(g_{m2}+g_{mb2}+1/r_{o1}+1/r_{o2})' },
     { inputImpedance: '\\infty', outputImpedance: '1/(g_{m2}+1/r_{o1}+1/r_{o2})', transfer: '-g_{m1}/(g_{m2}+1/r_{o1}+1/r_{o2})' },
-    [{ id: 'ignore-body-effect', options: { ignoreBodyEffect: true }, result: { outputImpedance: '1/(g_{m2}+1/r_{o1}+1/r_{o2})' } }], samples.diode, { focus: ['diode-connected conductance', 'active load'] },
+    [{ id: 'ignore-body-effect', options: { neglectBodyEffect: true }, result: { outputImpedance: '1/(g_{m2}+1/r_{o1}+1/r_{o2})' } }], samples.diode, { focus: ['diode-connected conductance', 'active load'] },
   )),
   fixture('cmos-inverter', 'Complementary MOS inverter at its small-signal operating point.', cmosInverter, { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '\\infty', outputImpedance: 'r_{o1} \\|\\| r_{o2}', transfer: '-(g_{m1}+g_{m2})(r_{o1} \\|\\| r_{o2})' },
     { inputImpedance: '\\infty', outputImpedance: 'r_{o1} \\|\\| r_{o2}', transfer: '-(g_{m1}+g_{m2})(r_{o1} \\|\\| r_{o2})' },
-    [{ id: 'ro-infinity', options: { ignoreChannelLengthModulation: true }, result: { outputImpedance: '0', transfer: '0' } }], samples.inverter, { focus: ['parallel transconductors', 'inverting gain'] },
+    [{ id: 'ro-infinity', options: { neglectChannelLengthModulation: true }, result: { outputImpedance: '0', transfer: '0' } }], samples.inverter, { focus: ['parallel transconductors', 'inverting gain'] },
   )),
   fixture('nmos-cascode', 'Two-device NMOS cascode with a grounded gate bias.', () => cascode(), { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '\\infty', outputImpedance: 'R_{D} \\|\\| (r_{o1}+r_{o2}+g_{m2}r_{o1}r_{o2})', transfer: '-g_{m1}(R_{D} \\|\\| (r_{o1}+r_{o2}+g_{m2}r_{o1}r_{o2}))' },
     { inputImpedance: '\\infty', outputImpedance: 'R_{D} \\|\\| (r_{o1}+r_{o2}+g_{m2}r_{o1}r_{o2})', transfer: '-g_{m1}(R_{D} \\|\\| (r_{o1}+r_{o2}+g_{m2}r_{o1}r_{o2}))' },
-    [{ id: 'ro-infinity', options: { ignoreChannelLengthModulation: true }, result: { outputImpedance: 'R_{D}', transfer: '-g_{m1}R_{D}' } }], samples.cascode, { focus: ['cascode output resistance', 'gain loading'] },
+    [{ id: 'ro-infinity', options: { neglectChannelLengthModulation: true }, result: { outputImpedance: 'R_{D}', transfer: '-g_{m1}R_{D}' } }], samples.cascode, { focus: ['cascode output resistance', 'gain loading'] },
   )),
   fixture('pmos-cascode', 'Two-device PMOS cascode with reversed rails.', () => cascode({ pmos: true }), { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '\\infty', outputImpedance: 'R_{D} \\|\\| (r_{o1}+r_{o2}+g_{m2}r_{o1}r_{o2})', transfer: '-g_{m1}(R_{D} \\|\\| (r_{o1}+r_{o2}+g_{m2}r_{o1}r_{o2}))' },
     { inputImpedance: '\\infty', outputImpedance: 'R_{D} \\|\\| (r_{o1}+r_{o2}+g_{m2}r_{o1}r_{o2})', transfer: '-g_{m1}(R_{D} \\|\\| (r_{o1}+r_{o2}+g_{m2}r_{o1}r_{o2}))' },
-    [{ id: 'ro-infinity', options: { ignoreChannelLengthModulation: true }, result: { outputImpedance: 'R_{D}', transfer: '-g_{m1}R_{D}' } }], samples.cascode, { focus: ['cascode output resistance', 'polarity symmetry'] },
+    [{ id: 'ro-infinity', options: { neglectChannelLengthModulation: true }, result: { outputImpedance: 'R_{D}', transfer: '-g_{m1}R_{D}' } }], samples.cascode, { focus: ['cascode output resistance', 'polarity symmetry'] },
   )),
   fixture('current-mirror-load', 'NMOS driver with a two-device PMOS current mirror load.', currentMirrorLoad, { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '\\infty', outputImpedance: 'r_{o2} \\|\\| r_{o3} \\|\\| r_{o1}', transfer: '-g_{m1}(r_{o1} \\|\\| r_{o2} \\|\\| r_{o3})' },
     { inputImpedance: '\\infty', outputImpedance: 'r_{o2} \\|\\| r_{o3} \\|\\| r_{o1}', transfer: '-g_{m1}(r_{o1} \\|\\| r_{o2} \\|\\| r_{o3})' },
-    [{ id: 'ignore-body-effect', options: { ignoreBodyEffect: true }, result: { unchanged: true } }], samples.mirror, { focus: ['mirror load', 'output resistance'] },
+    [{ id: 'ignore-body-effect', options: { neglectBodyEffect: true }, result: { unchanged: true } }], samples.mirror, { focus: ['mirror load', 'output resistance'] },
   )),
   fixture('explicit-bulk-moving-source', 'Four-terminal NMOS with grounded bulk and moving source.', explicitBulkMovingSource, { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '\\infty', outputImpedance: 'R_{D} \\|\\| (r_{o1}+R_{S}+(g_{m1}+g_{mb1})r_{o1}R_{S})', transfer: '-g_{m1}R_{D}r_{o1}/(R_{D}+r_{o1}+R_{S}+(g_{m1}+g_{mb1})r_{o1}R_{S})' },
     { inputImpedance: '\\infty', outputImpedance: 'R_{D} \\|\\| (r_{o1}+R_{S}+g_{m1}r_{o1}R_{S})', transfer: '-g_{m1}R_{D}r_{o1}/(R_{D}+r_{o1}+R_{S}+g_{m1}r_{o1}R_{S})' },
-    [{ id: 'ignore-body-effect', options: { ignoreBodyEffect: true }, result: { transfer: 'source-degeneration form with g_{mb1}=0' } }], samples.generic, { focus: ['body effect', 'moving source'] },
+    [{ id: 'ignore-body-effect', options: { neglectBodyEffect: true }, result: { transfer: 'source-degeneration form with g_{mb1}=0' } }], samples.generic, { focus: ['body effect', 'moving source'] },
   )),
   fixture('disconnected-reactive-island', 'Common-source stage with an electrically disconnected capacitor.', disconnectedReactiveIsland, { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '\\infty', outputImpedance: 'r_{o1} \\|\\| R_{D}', transfer: '-g_{m1}(r_{o1} \\|\\| R_{D})' },
@@ -474,7 +474,7 @@ export const smallSignalGoldenCorpus = Object.freeze([
   fixture('pivot-cross-coupled-pair', 'Cross-coupled two-NMOS network requiring a pivot row swap.', pivotCrossCoupledPair, { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: '1/(g_{m1}+g_{m2})', outputImpedance: '1/(g_{m1}+g_{m2})', transfer: 'undefined without a load' },
     { inputImpedance: '1/(g_{m1}+g_{m2})', outputImpedance: '1/(g_{m1}+g_{m2})', transfer: 'undefined without a load' },
-    [{ id: 'ignore-body-effect', options: { ignoreBodyEffect: true }, result: { unchanged: true } }], samples.inverter, { focus: ['pivot stability', 'cross-coupled controls'] },
+    [{ id: 'ignore-body-effect', options: { neglectBodyEffect: true }, result: { unchanged: true } }], samples.inverter, { focus: ['pivot stability', 'cross-coupled controls'] },
   )),
   fixture('singular-floating', 'Floating resistor with no AC reference.', singularFloatingCircuit, { input: 'VIN.p', output: 'VOUT.p' }, expected(
     { inputImpedance: 'singular', outputImpedance: 'singular', transfer: 'singular' },

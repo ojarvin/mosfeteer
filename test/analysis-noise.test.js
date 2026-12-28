@@ -187,7 +187,7 @@ test('a capacitor changes no noise density: the input referral is the ratio of t
     return circuit;
   };
   const rows = (circuit) => {
-    const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', acGrounds: ['VB'], noise: true, ignoreBodyEffect: true });
+    const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', acGrounds: ['VB'], noise: true, neglectBodyEffect: true });
     assert.equal(report.noise.ok, true, report.noise.error);
     return report.noise.rows.map((row) => [row.key, row.terms.map(({ component, exactExpression }) => [component, renderExpression(exactExpression)])]);
   };
@@ -205,7 +205,7 @@ test('a five-transistor OTA refers its noise to the input as in a textbook: no r
     ['pmos', 'M3'], ['pmos', 'M4'], ['nmos', 'M5'], ['capacitor', 'CL']]
     .forEach(([type, refdes], i) => circuit.addComponent(type, { refdes, x: i * 800, y: 0 }));
   for (const [name, refs] of Object.entries(nets)) circuit._createNet(name).terminals = refs.map((ref) => circuit.resolveTerm(ref));
-  const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true, gmroLarge: true, noise: { flicker: false, output: false } });
+  const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', neglectBodyEffect: true, highIntrinsicGain: true, noise: { flicker: false, output: false } });
   assert.ok(report.ok && report.noise.ok);
   const shared = 'g_{m1}^{2} \\, g_{m2}^{2} \\, \\left(g_{m3} + g_{m4}\\right)^{2}';
   const pair = '\\left(g_{m1} + g_{m2}\\right)^{2}';

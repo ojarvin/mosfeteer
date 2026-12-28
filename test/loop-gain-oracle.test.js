@@ -71,7 +71,7 @@ function oracleMargin(T) {
 
 /** The analysis's T at `values` against the oracle's, over frequency. */
 function checkBreak(parts, values, { input, output, at, lift, ret }) {
-  const model = numericLoopGain(drawing(parts), { input, output, ignoreBodyEffect: true, loopGain: { at } });
+  const model = numericLoopGain(drawing(parts), { input, output, neglectBodyEffect: true, loopGain: { at } });
   assert.equal(model.ok, true, `${at}: ${model.error}`);
   const result = model.at(values);
   assert.equal(result.ok, true, result.error);
@@ -144,7 +144,7 @@ test('a two-stage Miller OTA as a buffer: its global loop around the local one, 
   assert.ok(Math.abs(180 + phase - expected.margin) < 0.1, `PM ${180 + phase} vs ${expected.margin}`);
   assert.ok(expected.margin > 0 && expected.margin < 90, `a compensated buffer's margin: ${expected.margin}`);
   // The closed loop, from the same drawing, as the oracle's with the loop closed.
-  const closed = numericSmallSignal(drawing(parts), { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true });
+  const closed = numericSmallSignal(drawing(parts), { input: 'VIN', output: 'VOUT', neglectBodyEffect: true });
   assert.equal(closed.ok, true, closed.error);
   const gain = closed.at(values).quantities.transfer;
   for (const omega of OMEGAS) {

@@ -314,7 +314,7 @@ test('the input comes first: its shunt capacitance, then the gate-drain capacita
     'connect M2.s VDD.p', 'connect M2.g G2.gnd',
   ]) runCommand(circuit, line);
   // Without the Miller approximation, C_gd stays the bridge it is.
-  const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true, millerApproximation: false });
+  const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', neglectBodyEffect: true, millerApproximation: false });
   assert.equal(report.ok, true, report.error || '');
   const model = smallSignalSchematic(report, { circuit });
   const at = (refdes) => model.circuit.components.get(refdes).transform;
@@ -411,7 +411,7 @@ test('a branch lying along a row wears its label on its top edge, as a part\'s o
   net('VOUT', 'C1.b', 'M1.d', 'M2.d', 'VOUT.p');
   net('VDD', 'M2.s', 'VDD.p');
   net('VSS', 'M1.s', 'GND.gnd');
-  const model = smallSignalSchematic(analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true }));
+  const model = smallSignalSchematic(analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', neglectBodyEffect: true }));
   assert.equal(model.ok, true, model.error);
   const resistor = [...model.circuit.components.values()].find((c) => c.type === 'resistor' && /^R_\{?1\}?$/.test(model.circuit.labelOf(c.refdes)?.text));
   assert.ok(resistor, 'R1 in the model');

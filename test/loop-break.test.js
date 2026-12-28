@@ -30,7 +30,7 @@ function ota(closing) {
   return circuit;
 }
 
-const loopAt = (circuit, at) => analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', loopGain: { at }, ignoreBodyEffect: true });
+const loopAt = (circuit, at) => analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', loopGain: { at }, neglectBodyEffect: true });
 
 test('the loop breaks at a terminal, at the net that closes it, or between two nets, and each gives the same T', () => {
   const reference = loopAt(ota('wire'), 'M2.g').loop;
@@ -45,7 +45,7 @@ test('the loop breaks at a terminal, at the net that closes it, or between two n
   // T(0) close to g_m (r_o2 || r_o4) = 50 at g_m = 1, r_o = 100: exactly
   // 5025/101, r_o1 finite.
   const values = { gm1: 1, gm2: 1, gm3: 1, gm4: 1, ro1: 100, ro2: 100, ro3: 100, ro4: 100 };
-  const numeric = analyzeSmallSignalV2(ota('wire'), { input: 'VIN', output: 'VOUT', loopGain: { at: 'M2.g' }, ignoreBodyEffect: true, values }).loop;
+  const numeric = analyzeSmallSignalV2(ota('wire'), { input: 'VIN', output: 'VOUT', loopGain: { at: 'M2.g' }, neglectBodyEffect: true, values }).loop;
   assert.equal(numeric.equations[0], 'T(0) = \\frac{5025}{101}');
 });
 
@@ -126,7 +126,7 @@ test('in numbers, a broken loop gives the same T, at any size, and an open loop\
     return circuit;
   };
   for (const [closing, at] of [['wire', 'M2.g'], ['name', 'VOUT'], ['open', 'VOUT to VINN']]) {
-    const model = numericLoopGain(withLoad(closing), { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true, loopGain: { at } });
+    const model = numericLoopGain(withLoad(closing), { input: 'VIN', output: 'VOUT', neglectBodyEffect: true, loopGain: { at } });
     assert.equal(model.ok, true, model.error);
     const loop = model.at(values).quantities.loop;
     // DC: 5025/101, as the exact T(0); one pole from C_L.
@@ -134,7 +134,7 @@ test('in numbers, a broken loop gives the same T, at any size, and an open loop\
     assert.equal(loop.poles.length, 1);
   }
   // The open loop's own gain, its input held at AC ground, plots as well.
-  const open = numericSmallSignal(withLoad('open'), { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true, loopGain: { at: 'VOUT to VINN' } });
+  const open = numericSmallSignal(withLoad('open'), { input: 'VIN', output: 'VOUT', neglectBodyEffect: true, loopGain: { at: 'VOUT to VINN' } });
   assert.equal(open.ok, true, open.error);
   assert.equal(open.at(values).ok, true);
   // An opamp's break is a return ratio: not in numbers here.

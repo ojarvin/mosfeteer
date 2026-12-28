@@ -1,4 +1,3 @@
-import { firstDefined } from './shared.js';
 import { analyzedCircuit } from '../model.js';
 import { AC_GROUND, resolveAnalysisContext } from './context.js';
 import { convertCircuitToPrimitives } from './devices.js';
@@ -25,38 +24,17 @@ const INPUT_SOURCE = '@analysis-input';
 const OUTPUT_SOURCE = '@analysis-output';
 const NOISE_SOURCE = '@analysis-noise:';
 
-function lookupValue(values, key) {
-  if (!values || key == null) return undefined;
-  if (typeof values.get === 'function') return values.get(key);
-  return typeof values === 'object' && Object.hasOwn(values, key) ? values[key] : undefined;
-}
-
 function scalar(value, ops) {
   if (value === 0) return ops.zero;
   if (value === 1) return ops.one;
   return value;
 }
 
+/** A primitive's value in the request's algebra: the request's own `valueOf`
+ *  gives it (each object inherits one), or its table of `values`, by name. */
 export function resolveValue(value, primitive, options, ops) {
-  const resolver = Object.hasOwn(options, 'valueOf') ? options.valueOf : options.resolveValue;
-  if (typeof resolver === 'function') {
-    return scalar(resolver(value, primitive), ops);
-  }
-  const values = options.values || options.parameters || options.params;
-  const key = primitive.parameter || value;
-  const resolved = lookupValue(values, key);
-  return scalar(resolved === undefined ? value : resolved, ops);
-}
-
-function primitiveTerminals(primitive) {
-  const terminals = primitive.terminals || {};
-  const control = primitive.control || {};
-  return {
-    a: terminals.a,
-    b: terminals.b,
-    controlPlus: control.a,
-    controlMinus: control.b,
-  };
+  if (Object.hasOwn(options, 'valueOf')) return scalar(options.valueOf(value, primitive), ops);
+  return scalar(options.values?.[value] ?? value, ops);
 }
 
 function expressionFactors(value) {
@@ -149,109 +127,6 @@ function budgetFailure(ops, stage) {
   };
 }
 
-/**
- * Expose canonical descriptors in the flat shape used by legacy report and
- * numeric-oracle boundaries.
- */
-function adaptPrimitiveDescriptor(primitive, options = {}) {
-  if (!primitive || typeof primitive !== 'object') throw new TypeError('primitive is required');
-  const ops = validateMnaOps(options.ops || numberOps());
-  const terminals = primitiveTerminals(primitive);
-  const value = resolveValue(primitive.value, primitive, options, ops);
-  const s = scalar(firstDefined(options.s, options.sValue, options.frequency, ops.one), ops);
-  const base = { ...primitive };
-  if (!base.component && primitive.metadata?.component) base.component = primitive.metadata.component;
-  if (!base.parameter && typeof primitive.value === 'string') base.parameter = primitive.value;
-  if (!base.controlExpression && primitive.metadata?.controlExpression) {
-    base.controlExpression = primitive.metadata.controlExpression;
-  }
-  delete base.terminals;
-  if (primitive.kind === 'vccs') {
-    return {
-      ...base,
-      kind: 'vccs',
-      outPlus: terminals.a,
-      outMinus: terminals.b,
-      controlPlus: terminals.controlPlus,
-      controlMinus: terminals.controlMinus,
-      gm: value,
-      value,
-    };
-  }
-  if (primitive.kind === 'opamp') {
-    return {
-      ...base,
-      kind: 'opamp',
-      outPlus: terminals.a,
-      outMinus: terminals.b,
-      controlPlus: terminals.controlPlus,
-      controlMinus: terminals.controlMinus,
-      gain: primitive.metadata?.opampModel === 'ideal' ? Infinity : value,
-      value,
-    };
-  }
-  if (primitive.kind === 'voltage-source') {
-    return {
-      ...base,
-      kind: 'voltage-source',
-      a: terminals.a,
-      b: terminals.b,
-      voltage: value,
-      value,
-    };
-  }
-  if (primitive.kind === 'current-source') {
-    return {
-      ...base,
-      kind: 'current-source',
-      a: terminals.a,
-      b: terminals.b,
-      current: value,
-      value,
-    };
-  }
-  if (primitive.kind === 'inductor') {
-    const inductance = value;
-    return {
-      ...base,
-      kind: 'inductor',
-      a: terminals.a,
-      b: terminals.b,
-      inductance,
-      impedance: ops.mul(s, inductance),
-      value: inductance,
-    };
-  }
-  if (primitive.kind === 'capacitor') {
-    const capacitance = value;
-    return {
-      ...base,
-      kind: 'capacitor',
-      a: terminals.a,
-      b: terminals.b,
-      capacitance,
-      admittance: ops.mul(s, capacitance),
-      value: capacitance,
-    };
-  }
-  if (primitive.kind === 'resistor' || primitive.kind === 'conductance'
-      || primitive.kind === 'admittance' || primitive.kind === 'impedance') {
-    return {
-      ...base,
-      kind: primitive.kind,
-      a: terminals.a,
-      b: terminals.b,
-      value,
-      ...(primitive.kind === 'resistor' ? { resistance: value } : { admittance: value }),
-    };
-  }
-  return { ...base, a: terminals.a, b: terminals.b, value };
-}
-
-function adaptPrimitiveDescriptors(primitives = [], options = {}) {
-  return primitives.map((primitive) => adaptPrimitiveDescriptor(primitive, options));
-}
-
 function graphDescriptor(primitive) {
   if (primitive.kind !== 'voltage-source') return primitive;
   // A zero-valued independent voltage source is an AC short. graph.js keeps
@@ -263,44 +138,25 @@ function graphDescriptor(primitive) {
 /** Build the strict MNA view from the strict device primitive schema. */
 function toMnaPrimitive(primitive, options, ops) {
   const value = resolveValue(primitive.value, primitive, options, ops);
-  const terminals = primitive.terminals;
-  if (terminals?.a === undefined || terminals?.b === undefined) {
-    throw new TypeError(`${primitive.id} must have terminals.a and terminals.b`);
-  }
   const s = options.s ?? ops.one;
-  if (primitive.kind === 'capacitor') {
-    return { ...primitive, kind: 'capacitor', id: primitive.id, terminals, value: ops.mul(s, value) };
-  }
-  if (primitive.kind === 'inductor') {
-    return { ...primitive, kind: 'inductor', id: primitive.id, terminals, value: ops.mul(s, value) };
-  }
-  if (primitive.kind === 'vccs') {
-    if (primitive.control?.a === undefined || primitive.control?.b === undefined) {
-      throw new TypeError(`${primitive.id} must have control.a and control.b`);
-    }
-    return { ...primitive, kind: 'vccs', id: primitive.id, terminals, value, control: primitive.control };
-  }
+  if (primitive.kind === 'capacitor' || primitive.kind === 'inductor') return { ...primitive, value: ops.mul(s, value) };
   if (primitive.kind === 'opamp') {
     // MNA stamps the inverse gain: 0 ideal, 1/A, or s/omega_t (one pole; ideal at DC).
     const model = primitive.metadata?.opampModel;
     const inverse = model === 'finite-gain' ? ops.div(ops.one, value)
       : model === 'gbw' ? ops.div(s, value)
       : ops.zero;
-    return { ...primitive, kind: 'opamp', id: primitive.id, terminals, value: inverse, control: primitive.control };
+    return { ...primitive, value: inverse };
   }
-  return { ...primitive, kind: primitive.kind, id: primitive.id, terminals, value };
+  return { ...primitive, value };
 }
 
-function toMnaPrimitives(primitives, options, ops) {
+export function toMnaPrimitives(primitives, options, ops) {
   return primitives.map((primitive) => toMnaPrimitive(primitive, options, ops));
 }
 
-export { toMnaPrimitive, toMnaPrimitives };
-
 function uniqueName(base, primitives) {
-  const used = new Set(primitives.map((primitive) => String(
-    primitive.name || primitive.branch || primitive.refdes || primitive.id || '',
-  )));
+  const used = new Set(primitives.map(({ id }) => id));
   if (!used.has(base)) return base;
   for (let index = 2; ; index++) {
     const candidate = `${base}-${index}`;
@@ -313,14 +169,9 @@ function uniqueName(base, primitives) {
  * one column per noise generator (`noise.js`). A noise column zeroes both
  * port sources: the input is shorted to AC ground and the output left open.
  */
-function createTestExcitations(context, primitives = [], options = {}) {
-  if (!context?.input?.node || !context?.output?.node) {
-    throw new TypeError('analysis context must contain input and output nodes');
-  }
-  const ops = validateMnaOps(options.ops || numberOps());
+function createTestExcitations(context, primitives, noiseSources, ops) {
   const inputName = uniqueName(INPUT_SOURCE, primitives);
   const outputName = uniqueName(OUTPUT_SOURCE, primitives);
-  const noiseSources = options.noiseSources || [];
   const rhsCount = 2 + noiseSources.length;
   const column = (index) => Array.from({ length: rhsCount }, (_, rhs) => (rhs === index ? ops.one : ops.zero));
   return {
@@ -569,11 +420,6 @@ function failure(stage, error, details = {}) {
   };
 }
 
-function deviceOption(devices, refdes, name) {
-  const device = devices instanceof Map ? devices.get(refdes) : devices?.[refdes];
-  return device?.[name] === true;
-}
-
 /**
  * Run the exact numeric/symbolic v2 pipeline. The returned values are raw
  * solved query values; reduction, assumptions, and presentation belong later.
@@ -601,35 +447,35 @@ export function buildExactAnalysisPipeline(circuit, options = {}) {
   // was actually solved.
   const omittedOutputResistances = [];
   const omittedBodyEffect = [];
-  const primitives = converted.primitives.filter((primitive) => {
+  const modeled = converted.primitives.filter((primitive) => {
     const id = String(primitive.id);
     const output = primitive.kind === 'resistor' && primitive.metadata?.device === 'mos'
       && /^(.*)\.ro$/.exec(id);
-    if (output && deviceOption(options.deviceAssumptions, output[1], 'roInfinity')) {
+    if (output && options.devices?.[output[1]]?.neglectChannelLengthModulation) {
       omittedOutputResistances.push(output[1]);
       return false;
     }
     const body = primitive.kind === 'vccs' && /^(.*)\.gmb$/.exec(id);
-    if (body && deviceOption(options.deviceAssumptions, body[1], 'gmb0')) {
+    if (body && options.devices?.[body[1]]?.neglectBodyEffect) {
       // A device whose bulk and source are the same node has no body-effect
       // branch to drop, so dropping it is not an assumption worth listing.
-      const plus = primitive.control?.a ?? primitive.controlPlus;
-      const minus = primitive.control?.b ?? primitive.controlMinus;
-      if (plus !== minus) omittedBodyEffect.push(body[1]);
+      if (primitive.control.a !== primitive.control.b) omittedBodyEffect.push(body[1]);
       return false;
     }
     return true;
   });
 
   const miller = options.millerApproximation === false
-    ? { primitives, applied: [] }
-    : applyMillerApproximation(primitives, context, options, ops);
-  const exactPrimitives = miller.primitives;
+    ? { primitives: modeled, applied: [], retained: [] }
+    : applyMillerApproximation(modeled, context, options, ops);
+  const { primitives } = miller;
+  // What the solve has built so far, for a report of where it stopped.
+  const built = { context, conversion: converted, primitives };
   let mnaPrimitives;
   try {
-    mnaPrimitives = toMnaPrimitives(exactPrimitives, { ...options, s: options.s ?? ops.one }, ops);
+    mnaPrimitives = toMnaPrimitives(primitives, options, ops);
   } catch (error) {
-    return failure('mna', error, { context, conversion: converted, primitives: exactPrimitives });
+    return failure('mna', error, built);
   }
   const primitiveBudget = budgetFailure(ops, 'primitive conversion');
   if (primitiveBudget) return failure('budget', primitiveBudget.error, primitiveBudget);
@@ -639,8 +485,9 @@ export function buildExactAnalysisPipeline(circuit, options = {}) {
     nodeAliases: context.nodeAliases,
   });
   if (coupled.diagnostics.length) return failure('graph', coupled.diagnostics.map(({ message }) => message).join('; '), {
-    context, conversion: converted, primitives: exactPrimitives, mnaPrimitives, coupled, diagnostics: coupled.diagnostics,
+    ...built, diagnostics: coupled.diagnostics,
   });
+  built.coupled = coupled;
 
   // A part with no small-signal model on a node of the solved circuit can
   // be an open circuit there by omission: refuse rather than guess. One on
@@ -651,28 +498,25 @@ export function buildExactAnalysisPipeline(circuit, options = {}) {
   if (unmodeled.length) {
     const parts = unmodeled.map((item) => item.component || item.type).join(', ');
     return failure('unsupported', `${parts} ${unmodeled.length === 1 ? 'has' : 'have'} no small-signal model but ${unmodeled.length === 1 ? 'is' : 'are'} part of the circuit analyzed`, {
-      context, conversion: converted, primitives: exactPrimitives, mnaPrimitives, coupled,
+      ...built,
       diagnostics: unmodeled.map((item) => ({ ...item, severity: 'error' })),
     });
   }
 
-  const selectedExactUnreduced = coupled.primitiveIndices.map((index) => exactPrimitives[index]);
-  const reduction = reduceSelectedNetwork(selectedExactUnreduced, context, options, ops);
-  const selectedExact = reduction.primitives;
+  // `selected` feeds the netlist and the drawn model, which show the full
+  // device-level model: the reduction is a step of the solve only.
+  const selected = coupled.primitiveIndices.map((index) => primitives[index]);
+  built.selected = selected;
+  const reduction = reduceSelectedNetwork(selected, context, options, ops);
   let selectedMna;
   try {
-    selectedMna = toMnaPrimitives(selectedExact, { ...options, s: options.s ?? ops.one }, ops);
+    selectedMna = toMnaPrimitives(reduction.primitives, options, ops);
   } catch (error) {
-    return failure('mna', error, { context, conversion: converted, primitives: exactPrimitives, mnaPrimitives, coupled });
+    return failure('mna', error, built);
   }
-  // `selected` feeds the read-only audit netlist, which must stay the full,
-  // unreduced device-level model (AGENTS.md) — reduction is an internal
-  // solve-path optimization only, invisible here.
-  const selected = adaptPrimitiveDescriptors(selectedExactUnreduced, { ...options, ops });
-  const descriptorBudget = budgetFailure(ops, 'descriptor adaptation');
-  if (descriptorBudget) return failure('budget', descriptorBudget.error, descriptorBudget);
-  const noise = coupledNoiseSources(exactPrimitives, coupled, context, options, ops);
-  const excitations = createTestExcitations(context, selected, { ops, noiseSources: noise.coupled });
+  const noise = coupledNoiseSources(primitives, coupled, context, options, ops);
+  const excitations = createTestExcitations(context, selected, noise.coupled, ops);
+  Object.assign(built, { selectedMna, excitations });
   const elements = [...selectedMna, excitations.input, excitations.output, ...excitations.noise];
   const nodeOrder = coupled.nodeOrder.filter((node) => elements.some((element) => (
     element.terminals?.a === node || element.terminals?.b === node
@@ -688,55 +532,36 @@ export function buildExactAnalysisPipeline(circuit, options = {}) {
       grounds: [...context.acGroundIds],
     });
   } catch (error) {
-    return failure('mna', error, {
-      context, conversion: converted, primitives: exactPrimitives, mnaPrimitives, coupled, selected, selectedExact, selectedMna, excitations,
-    });
+    return failure('mna', error, built);
   }
+  built.system = system;
   const mnaBudget = budgetFailure(ops, 'MNA construction');
   if (mnaBudget) return failure('budget', mnaBudget.error, mnaBudget);
 
   // The model alone, unsolved (a loop gain needs its primitives, not the closed loop's solution).
   if (options.solve === false) {
-    return { ok: true, stage: 'model', context, conversion: converted, primitives: exactPrimitives, mnaPrimitives, coupled, selected, selectedExact, selectedMna, excitations, system };
+    return { ok: true, stage: 'model', ...built };
   }
   // A nullor-reduced system's rows do not pair with its unknowns: no structural solve.
   const solution = (options.topologicalSolve === false || system.nullorReduced ? null : solveByTopology(system, excitations, context, ops, {
     splitBranches: selectedMna.some((primitive) => ['vccs', 'opamp', 'opamp-cm'].includes(primitive.kind)),
   }))
     || solveMNA(system, { ops });
+  built.solution = solution;
   if (solution.code === 'operation-budget' || solution.code === 'solver-work-limit' || solution.code === 'matrix-size-limit') {
-    return failure('budget', solution.error, {
-      ...solution,
-      context, conversion: converted, primitives: exactPrimitives, mnaPrimitives, coupled, selected, selectedExact, selectedMna, excitations, system, solution,
-    });
+    return failure('budget', solution.error, { ...solution, ...built });
   }
-  if (!solution.ok) return failure('solve', solution.error, {
-    context, conversion: converted, primitives: exactPrimitives, mnaPrimitives, coupled, selected, selectedExact, selectedMna, excitations, system, solution,
-  });
+  if (!solution.ok) return failure('solve', solution.error, built);
   const solveBudget = budgetFailure(ops, 'exact solve');
-  if (solveBudget) return failure('budget', solveBudget.error, {
-    context, conversion: converted, primitives: exactPrimitives, mnaPrimitives, coupled, selected, selectedExact, selectedMna, excitations, system, solution,
-    ...solveBudget,
-  });
+  if (solveBudget) return failure('budget', solveBudget.error, { ...built, ...solveBudget });
   return {
     ok: true,
-    context,
-    conversion: converted,
-    primitives: adaptPrimitiveDescriptors(exactPrimitives, { ...options, ops }),
-    exactPrimitives,
-    mnaPrimitives,
+    ...built,
     millerSubstitutions: miller.applied,
     omittedOutputResistances,
     omittedBodyEffect,
-    retainedFeedbackNetworks: miller.retained || [],
+    retainedFeedbackNetworks: miller.retained,
     networkReductionProofs: reduction.proofs,
-    coupled,
-    selected,
-    selectedExact,
-    selectedMna,
-    excitations,
-    system,
-    solution,
     noiseSources: [...noise.coupled, ...noise.uncoupled],
     queries: refineSeparableQueries(
       {

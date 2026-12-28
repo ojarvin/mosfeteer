@@ -133,7 +133,7 @@ test('g_m r_o >> 1 alone never drops a finite r_o next to an unrelated resistor'
   assert.match(expressionText(report.approximate.Zout.selected), /ro1/);
   assert.match(expressionText(report.approximate.Zout.selected), /RD/);
 
-  const withRoInfinity = analyzeSmallSignalV2(commonSource(), { ignoreChannelLengthModulation: true });
+  const withRoInfinity = analyzeSmallSignalV2(commonSource(), { neglectChannelLengthModulation: true });
   assert.equal(withRoInfinity.ok, true, withRoInfinity.error);
   assert.deepEqual(withRoInfinity.assumptions, ['r_o -> infinity (M1)']);
   assert.doesNotMatch(expressionText(withRoInfinity.approximate.Zout.selected), /ro1/);
@@ -198,10 +198,10 @@ test('keeps NMOS and PMOS transconductances parallel in an inverter', () => {
 
 test('body-effect selection changes only the post-solve copy', () => {
   const withBody = analyzeSmallSignalV2(sourceFollower(), {
-    ignoreBodyEffect: false,
+    neglectBodyEffect: false,
     devices: { M1: { highIntrinsicGain: true } },
   });
-  const withoutBody = analyzeSmallSignalV2(sourceFollower(), { ignoreBodyEffect: true });
+  const withoutBody = analyzeSmallSignalV2(sourceFollower(), { neglectBodyEffect: true });
   assert.equal(withBody.ok, true, withBody.error);
   assert.equal(withoutBody.ok, true, withoutBody.error);
   assert.match(expressionText(withBody.exact.Av), /gmb1/);
@@ -212,8 +212,8 @@ test('body-effect selection changes only the post-solve copy', () => {
 
 test('r_o infinity takes precedence over high intrinsic gain', () => {
   const report = analyzeSmallSignalV2(commonSource(), {
-    ignoreChannelLengthModulation: true,
-    gmroLarge: true,
+    neglectChannelLengthModulation: true,
+    highIntrinsicGain: true,
   });
   assert.equal(report.ok, true, report.error);
   assert.doesNotMatch(expressionText(report.transfer.response), /go1/);

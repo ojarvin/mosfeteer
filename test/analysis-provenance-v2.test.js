@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runCommand } from '../src/core/commands.js';
 import { Circuit } from '../src/core/model.js';
 import { texToMathML } from '../src/core/render.js';
 import { analyzeSmallSignalV2 } from '../src/core/analysis/engine.js';
@@ -7,8 +8,6 @@ import { adaptCombinedReport } from '../src/core/analysis/report-adapter.js';
 import { componentsOfSymbols, symbolProvenance } from '../src/core/analysis/provenance.js';
 import {
   joinProvenanceRenders,
-  renderEquation,
-  renderEquationWithProvenance,
   renderExpression,
   renderExpressionWithProvenance,
   stripProvenanceMarkers,
@@ -96,14 +95,6 @@ test('every marker id in the rendered TeX has a node entry, and vice versa', () 
   for (const node of nodes) assert.ok(node.symbols.every((name) => typeof name === 'string'));
 });
 
-test('an equation render keeps its label outside the markers', () => {
-  const plain = renderEquation('A_v', multiply(gm1, rd));
-  const { tex, nodes } = renderEquationWithProvenance('A_v', multiply(gm1, rd));
-  assert.equal(stripProvenanceMarkers(tex), plain);
-  assert.ok(tex.startsWith('A_v = \\pv{'));
-  assert.ok(nodes.length >= 3);
-});
-
 test('markers become data-node attributes and change nothing else in the MathML', () => {
   for (const expression of EXPRESSIONS) {
     const plain = texToMathML(renderExpression(expression));
@@ -133,33 +124,17 @@ test('markers survive the whole golden corpus unchanged', () => {
   assert.ok(checked > 30, `expected the corpus to exercise many expressions, got ${checked}`);
 });
 
-test('the v2 report carries a symbol provenance table for its own equations', () => {
-  const report = analyzeSmallSignalV2(buildSmallSignalGolden('nmos-common-source'), { input: 'VIN.p', output: 'VOUT.p' });
-  assert.equal(report.ok, true);
-  const table = report.symbolProvenance;
-  assert.equal(table.gm1.component, 'M1');
-  assert.equal(table.ro1.component, 'M1');
-  assert.equal(table.RD.component, 'RD');
-  // Every symbol the displayed transfer function contains resolves to a device.
-  const { nodes } = renderExpressionWithProvenance(report.transfer.expression, {
-    equivalences: report.transfer.equivalences,
-  });
-  const symbols = [...new Set(nodes.flatMap((node) => node.symbols))];
-  const unresolved = symbols.filter((name) => name !== 's' && !table[name]);
-  assert.deepEqual(unresolved, [], `unresolved symbols: ${unresolved.join(', ')}`);
-});
-
 test('every displayed GUI row carries a provenance render of itself', () => {
   // The GUI never reads engine.js's own strings: `main.js` always goes through
   // `adaptCombinedReport`, which re-renders each row. A row whose provenance
   // render disagreed with its displayed string would highlight the wrong terms.
   let rows = 0;
+  let rootRows = 0;
   for (const fixture of smallSignalGoldenCorpus) {
     const report = adaptCombinedReport(
       analyzeSmallSignalV2(buildSmallSignalGolden(fixture.id), { input: 'VIN.p', output: 'VOUT.p' }),
     );
     for (const { title, result } of report.equationEntries || []) {
-    if (result.definition) continue;
       // A definition row states which nodes the quantities were taken between.
       // It names no device parameter, so it has nothing to highlight.
       if (result.definition) continue;
@@ -168,10 +143,15 @@ test('every displayed GUI row carries a provenance render of itself', () => {
       assert.equal(stripProvenanceMarkers(provenance.tex), result.equation, `${fixture.id} / ${title}`);
       assert.ok(provenance.nodes.length > 0, `${fixture.id} / ${title} produced no nodes`);
       assertEverySymbolResolves(provenance, report.symbolProvenance, `${fixture.id} / ${title}`);
+      // A row of several roots is several renders joined.
+      const ids = provenance.nodes.map((node) => node.id);
+      assert.equal(new Set(ids).size, ids.length, `${fixture.id} / ${title} reused a node id`);
+      if (title === 'Poles') rootRows += 1;
       rows += 1;
     }
   }
   assert.ok(rows > 30, `expected many displayed rows, got ${rows}`);
+  assert.ok(rootRows >= 2, `expected pole rows, got ${rootRows}`);
 });
 
 test('joinProvenanceRenders renumbers so joined parts cannot collide', () => {
@@ -188,29 +168,6 @@ test('joinProvenanceRenders renumbers so joined parts cannot collide', () => {
   assert.equal(used.size, ids.length);
 });
 
-test('pole and zero rows carry provenance for every root they show', () => {
-  let rows = 0;
-  for (const id of ['rlc-first-order', 'rlc-second-order']) {
-    const report = adaptCombinedReport(
-      analyzeSmallSignalV2(buildSmallSignalGolden(id), { input: 'VIN.p', output: 'VOUT.p' }),
-    );
-    for (const { title, result } of report.equationEntries || []) {
-      if (title !== 'Poles' && title !== 'Zeros') continue;
-      const provenance = result.equationProvenance;
-      assert.ok(provenance, `${id} / ${title} has no provenance render`);
-      assert.equal(stripProvenanceMarkers(provenance.tex), result.equation, `${id} / ${title}`);
-      const ids = provenance.nodes.map((node) => node.id);
-      assert.equal(new Set(ids).size, ids.length, `${id} / ${title} reused a node id`);
-      // Each root resolves to the passives it was solved from.
-      const resolved = provenance.nodes
-        .flatMap((node) => componentsOfSymbols(node.symbols, report.symbolProvenance));
-      assert.ok(resolved.includes('R1') && resolved.includes('C1'), `${id} / ${title} resolved no devices`);
-      rows += 1;
-    }
-  }
-  assert.ok(rows >= 2, `expected pole rows from the RLC fixtures, got ${rows}`);
-});
-
 /**
  * Every symbol a row displays must resolve to a circuit object. A symbol that
  * does not simply fails to highlight, so this gap is invisible until someone
@@ -223,27 +180,13 @@ function assertEverySymbolResolves(provenance, table, label) {
   assert.deepEqual(unresolved, [], `${label}: unresolved symbols ${unresolved.join(', ')}`);
 }
 
-function renameNetAt(circuit, terminal, name) {
-  circuit.renameNet(circuit.netOfTerminal(terminal), name);
-}
-
 /** A common-source stage with a gate-drain feedback capacitor, so the Miller
  *  approximation applies and CGD's own primitive leaves the solved model. */
 function commonSourceWithFeedbackCapacitor() {
   const circuit = new Circuit();
-  circuit.addComponent('input', { refdes: 'VIN', x: -240, y: 0 });
-  circuit.addComponent('output', { refdes: 'VOUT', x: 240, y: -80 });
-  circuit.addComponent('nmos', { refdes: 'M1', x: 0, y: 0 });
-  circuit.addComponent('resistor', { refdes: 'RD', x: 0, y: -160 });
-  circuit.addComponent('capacitor', { refdes: 'CGD', x: -80, y: -80 });
-  circuit.addComponent('ground', { refdes: 'GND', x: 160, y: 160 });
-  circuit.addComponent('supply', { refdes: 'VDD', x: 160, y: -240 });
-  circuit.connect('VIN.p', 'M1.g', 'CGD.a');
-  circuit.connect('M1.d', 'RD.a', 'VOUT.p', 'CGD.b');
-  circuit.connect('M1.s', 'GND.gnd');
-  circuit.connect('RD.b', 'VDD.p');
-  renameNetAt(circuit, 'VIN.p', 'VIN');
-  renameNetAt(circuit, 'VOUT.p', 'VOUT');
+  for (const line of ['add input VIN --at -240 0', 'add output VOUT --at 240 -80', 'add nmos M1 --at 0 0', 'add resistor RD --at 0 -160',
+    'add capacitor CGD --at -80 -80', 'add ground GND --at 160 160', 'add supply VDD --at 160 -240',
+    'connect VIN.p M1.g CGD.a', 'connect M1.d RD.a VOUT.p CGD.b', 'connect M1.s GND.gnd', 'connect RD.b VDD.p']) runCommand(circuit, line);
   return circuit;
 }
 
@@ -257,7 +200,7 @@ test('a Miller-absorbed feedback capacitor still resolves to its component', () 
   // CGD's own primitive is gone from the solved model, but its symbol is still
   // inside the Miller shunt admittances and therefore inside the equations.
   assert.ok(
-    !raw.details.pipeline.exactPrimitives.some((primitive) => primitive.value === 'CGD'),
+    !raw.details.pipeline.primitives.some((primitive) => primitive.value === 'CGD'),
     'the Miller transform should have removed the capacitor primitive',
   );
   assert.equal(raw.symbolProvenance.CGD?.component, 'CGD');
