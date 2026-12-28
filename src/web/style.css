@@ -345,8 +345,6 @@ button {
   font: inherit;
   color: var(--text);
   background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   min-height: var(--control-h);
   padding: 0 var(--space-6);
   cursor: pointer;
@@ -517,23 +515,18 @@ textarea {
   z-index: 1000;
   max-width: calc(100vw - 8px);
   margin: 0;
-  padding: var(--space-2);
   overflow-y: auto;
   overscroll-behavior: contain;
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: var(--radius-surface);
   background: var(--bg-panel);
-  box-shadow: var(--glass-shadow);
   font-size: var(--text-md);
 }
 
 .name-list-row {
   padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
   line-height: 1.6;
   white-space: nowrap;
-  cursor: pointer;
 }
 
 .name-list-row[aria-selected="true"] {
@@ -548,8 +541,6 @@ textarea {
 
 .name-list-group {
   padding: var(--space-2) var(--space-4) 0;
-  color: var(--text-dim);
-  font-size: var(--text-xs);
 }
 
 :root[data-touch] .name-list-row {
@@ -586,6 +577,324 @@ button:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
   border-color: var(--accent);
+}
+
+/* ----- shared looks ----------------------------------------------
+   One rule for each look that more than one part of the interface has. The
+   rules of a part, below, hold only what is its own. */
+
+/* Glass: what floats over the drawing. */
+.toolbar-menu, .confirm-dialog, .notes-suggestions, .help-dialog, .floating-window, .log-drawer, .insert-menu,
+.mode-toolbar, .glass,
+:root[data-layout] :is(.side-panel, .toolbar-menu, .component-context-menu, .insert-menu, .log-drawer, .canvas-pane > .floating-window),
+.data-plot-swatches, .plot-view-readout, :root[data-layout] .statusbar,
+:root[data-layout] .sheet-tabs button {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--glass-border);
+}
+
+/* A menu or a list that pops up. */
+.name-list, .toolbar-menu, .notes-suggestions, .insert-menu, .component-context-menu,
+.component-context-menu .context-submenu, .mode-toolbar {
+  padding: var(--space-2);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--glass-shadow);
+}
+
+/* A card: a group of settings, or a result. */
+.export-dialog fieldset, .page-guide-dialog fieldset, .data-plot-axis, .data-plot-y,
+:is(.analysis-dock, .plots-window) fieldset, .signal-flow-plots, .signal-flow-optimize, .signal-flow-limits {
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+}
+
+/* The body of a window: a column that takes the height that is left. */
+.run-window-body, .plots-body, .signal-flow-plots-view, .sweep-editor, .calculator-body, .sizing-body,
+.notes-body, .history-body, .help-panel, .analysis-scroll, .bode-plots-view {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The name of a group. */
+:is(.export-dialog, .page-guide-dialog, .analysis-dock, .plots-window, .data-plot-axis, .data-plot-y) legend,
+.help-symbol-group h3, .help-section h3, .help-commands summary, .analysis-options > summary,
+.signal-flow-optimize > summary, .signal-flow-limits > summary, .analysis-equation-label, .empty-state-title,
+.empty-state-heading, .style-heading, .panel-heading, .insert-menu-category, .arrange-picker-heading,
+.toolbar-menu-heading, .card-heading, .signal-flow-guide-head {
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Quiet text beside the controls. */
+.segmented > button, .history-time, .history-entry-comment, .help-math-rules, .help-keys,
+.analysis-context summary, .analysis-progress, :is(.analysis-dock, .plots-window) label,
+.analysis-model-notes, .align-measure-label, .align-note, .style-row-label, .check-summary-body, .statusbar,
+.sketch-bar-title, .arrange-picker-parts, .arrange-picker-count, .arrange-picker-note, .toolbar-menu-note,
+.tutorial-steps, .beat-hint, .atlas-hint, .bode-plots-view .bode-canceled, .data-plot-pick-heading,
+.data-plot-field, .timing-width, .timing-shift, .timing-chip, .timing-pairs-none, .timing-pairs-title,
+.timing-keys, .timing-beats-note, .timing-note-hint, .label-prompt-title, .signal-flow-legend-hold,
+.signal-flow-optimize-head, .signal-flow-optimize-subhead, .sc-root-line, .sizing-group-toggle,
+.synthesis-section span.signal-flow-source-name, .data-plot-pane-head, .notes-find-count {
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+}
+
+/* The smaller text of a detail. */
+.name-list-group, .history-group, .help-tip-state, .empty-state-when, .row .meta, .list-subhead, .detail-kind,
+.context-menu-heading, .arrange-picker-item kbd, .atlas-list-table th, .data-plot-marker-heading,
+.analysis-table thead th, .sizing-table thead th, .sizing-table tr.sizing-group th, .sizing-chevron,
+.notes-insert-detail {
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+}
+
+/* One line, cut short with an ellipsis. */
+.net-pick-name, .notes-suggestion-name, .notes-suggestion-detail, .export-folder, .file-dialog-entry-name,
+.floating-window-title, .empty-state-recent .empty-state-text, .row .meta, .status, .cmd-suggestion-via,
+.cmd-suggestion-help, .atlas-title, .atlas-hint, .data-plot-column-name, .data-plot-marker-reads,
+.plot-view-readout, .sizing-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A list without marks. */
+.calculator-list, .history-list, .help-tips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A quiet button: its shape shows with the pointer over it, or when it is on. */
+.undo-cluster .icon-button, .window-cluster .icon-button, .panel-cluster .icon-button,
+.settings-cluster .icon-button, .segmented .icon-button, .tags-button, .empty-state button,
+.log-drawer-head .icon-button, :is(.mode-toolbar, .rail-flyout) .mode-control,
+.sketch-bar button:not(.swatch), :root[data-layout] #btn-document-menu, .presenter-bar button,
+.panel-filter-row .icon-button, .toolbar .hierarchy-button, :root[data-layout] .toolbar-menu-group {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* The pointer over a quiet button. */
+:where(:root:not([data-touch])) .undo-cluster .icon-button:hover:not(:disabled),
+:where(:root:not([data-touch])) .window-cluster .icon-button:hover,
+:where(:root:not([data-touch])) .panel-cluster .icon-button:hover,
+:where(:root:not([data-touch])) .settings-cluster .icon-button:hover,
+.settings-cluster .icon-button[aria-expanded="true"],
+:where(:root:not([data-touch])) .segmented .icon-button:hover,
+:where(:root:not([data-touch])) .tags-button:hover, .tags-button[aria-expanded="true"],
+:where(:root:not([data-touch])) .floating-window-close:hover, .floating-window-close:focus-visible,
+:where(:root:not([data-touch])) .text-toggle:hover, :where(:root:not([data-touch])) button.status-chip:hover,
+:where(:root:not([data-touch])) .toolbar .atlas-list-panel .atlas-list-sort:hover,
+:where(:root:not([data-touch])) .reference-button:hover, .reference-button:focus-visible,
+:where(:root:not([data-touch])) .floating-window-dock:hover, .floating-window-dock:focus-visible,
+:where(:root:not([data-touch])) .floating-window-help:hover, .floating-window-help:focus-visible,
+:where(:root:not([data-touch])) .signal-flow-legend-remove:hover,
+:where(:root:not([data-touch])) .signal-flow-legend-hold:hover,
+:where(:root:not([data-touch])) .sizing-sort:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+/* A toggle that is on. */
+.window-cluster .icon-button[aria-pressed="true"], .panel-cluster .icon-button[aria-pressed="true"],
+.bode-add-toggle[aria-pressed="true"], .signal-flow-entry-actions button[aria-pressed="true"],
+.window-action[aria-pressed="true"], :is(.analysis-dock, .plots-window) .analysis-pick[aria-pressed="true"],
+.text-toggle[aria-pressed="true"], .log-drawer-head .icon-button[aria-pressed="true"],
+.beat-chip[aria-pressed="true"], .timing-chip[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: transparent;
+  background: var(--accent-tint);
+}
+
+/* The picked segment: raised out of its track. */
+.segmented > button[aria-pressed="true"], .segmented > button[aria-selected="true"],
+.analysis-noise-referral button[aria-pressed="true"], .segmented .text-toggle[aria-pressed="true"] {
+  color: var(--text);
+  border-color: transparent;
+  background: var(--segment-selected);
+  box-shadow: var(--segment-shadow);
+}
+
+/* What is picked, or active. */
+.history-current, .status-mode:not(.normal), .cmd-suggestions li[aria-selected="true"],
+.sketch-bar button[aria-pressed="true"], .presenter-bar button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+
+/* A row of a list to click. */
+.name-list-row, .calculator-entry, .notes-suggestions li, .analysis-equation-group > summary, .row,
+.cmd-suggestions li, .insert-menu-item, .quick-add-item, .arrange-picker-item {
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+/* A frame around a list, a table, or a key. */
+button, .file-dialog-list, .help-guide kbd, .help-panel-lead code, .help-math-rules code, .help-keys kbd,
+.analysis-noise-referral, .analysis-model-figure, .empty-state kbd, .status-key kbd, .tutorial-step kbd,
+.data-plot-column-grid, .data-plot-table, .timing-grid, .sizing-grid, .notes-diff {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+/* A table. */
+.help-math-table, .atlas-list-table, .data-plot-table table, .analysis-table, .sc-phase-table,
+.timing-pairs-matrix, .sizing-table {
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+/* A small text button. */
+.window-action, .history-actions button, .plot-view-fit {
+  height: var(--control-h-sm);
+  padding: 0 var(--space-4);
+  font-size: var(--text-xs);
+}
+
+/* A drawing that fills its box. */
+.canvas svg, .atlas-vector svg, .presenter-frame svg, .ai-preview svg, .loupe svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Math as text. */
+.signal-flow-legend-math, .signal-flow-coefficient-name, .signal-flow-optimize-math {
+  font-family: var(--font-math);
+  font-size: var(--text-lg);
+}
+
+/* A glow follows its line at each zoom. */
+.landing-glow *, .landing-removed *, .equation-emphasis *, .selection-glow * {
+  vector-effect: none !important;
+  stroke-linecap: round !important;
+  stroke-linejoin: round !important;
+}
+
+/* A dialog. */
+.confirm-dialog, .help-dialog {
+  padding: var(--space-10);
+  color: var(--text);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-window);
+}
+
+/* A small window at the pointer. */
+.quick-add, .arrange-picker {
+  position: fixed;
+  z-index: 320;
+  padding: var(--space-3);
+  border-radius: var(--radius-surface);
+  animation: quick-add-in 120ms var(--ease-out);
+  transform-origin: top left;
+}
+
+/* The menu item under the pointer, or with the focus. */
+:where(:root:not([data-touch])) .toolbar-menu button:hover:not(:disabled), .toolbar-menu button:focus-visible,
+:where(:root:not([data-touch])) .component-context-menu button:hover,
+.component-context-menu button:focus-visible, .component-context-menu button.context-item-open {
+  color: var(--on-accent);
+  background: var(--accent);
+  outline: none;
+  box-shadow: none;
+}
+
+/* A menu opens from its corner. */
+.toolbar-menu:not([hidden]), .component-context-menu .context-submenu.context-submenu-scroll {
+  animation: menu-in var(--motion-fast) var(--ease-out) backwards;
+  transform-origin: top left;
+}
+
+/* A color to pick. */
+.swatch, .component-context-menu .context-style-strip .swatch,
+:where(:root:not([data-touch])) .component-context-menu .context-style-strip .swatch:hover,
+.component-context-menu .context-style-strip .swatch:focus-visible, .toolbar-menu .settings-accent .swatch,
+:where(:root:not([data-touch])) .toolbar-menu .settings-accent .swatch:hover:not(:disabled),
+.toolbar-menu .settings-accent .swatch:focus-visible {
+  width: var(--swatch-size);
+  height: var(--swatch-size);
+  background: var(--swatch);
+  border-radius: 50%;
+}
+
+/* A key of the keyboard, in the help. */
+.help-guide kbd, .help-keys kbd, .help-keys code {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  color: var(--text);
+  font: 600 var(--text-xs)/1.5 var(--font-mono);
+}
+
+/* A key of the keyboard, drawn as a key cap. */
+.help-guide kbd, .help-keys kbd {
+  min-width: 1.4em;
+  text-align: center;
+  background: var(--bg-elevated);
+  border-bottom-width: 2px;
+}
+
+/* A button with an icon and no text. */
+.icon-button, .toolbar[data-compact~="new"] .atlas-button, .check-clear-icon {
+  padding: 0 !important;
+  justify-content: center;
+  gap: 0 !important;
+  font-size: 0 !important;
+}
+
+/* A quiet button over the drawing. */
+.tip-card-off, .tutorial-close, .tutorial-steps-toggle,
+:root[data-layout] :is(.tutorial-fold, .tutorial-close) {
+  color: var(--text-dim);
+  background: none;
+  border-color: transparent;
+}
+
+/* A button without a frame. */
+.hint-more, .help-link, .beat-dot {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* An empty list says so. */
+.insert-menu-none, .component-context-menu .context-submenu-empty {
+  padding: var(--space-2) var(--space-4);
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+/* The two dashed lines of a peek bubble. */
+.link-bubble-frame, .link-bubble-connector {
+  stroke: var(--accent);
+  stroke-width: 6;
+  stroke-dasharray: 12 12;
+  stroke-linecap: round;
+}
+
+/* What is on, or picked, in a list or a panel. */
+.save-action:not(:disabled), .help-guide-item[aria-current="true"],
+:root[data-layout] .panel-tabs button[aria-selected="true"], .atlas-list-open,
+.sizing-group-toggle[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-tint);
+}
+
+/* A part that goes over the drawing. */
+.canvas canvas.power-on, .net-beams-gpu, .atlas-zoom-layer, .canvas-pane.inside-link::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
 /* ----- toolbar ------------------------------------------------- */
@@ -644,10 +953,6 @@ button:focus-visible {
 
 .icon-button {
   width: var(--control-h);
-  padding: 0 !important;
-  justify-content: center;
-  gap: 0 !important;
-  font-size: 0 !important;
 }
 
 .icon-button .button-icon {
@@ -655,42 +960,10 @@ button:focus-visible {
   height: 17px;
 }
 
-.undo-cluster .icon-button,
-.window-cluster .icon-button,
-.panel-cluster .icon-button,
-.settings-cluster .icon-button,
-.segmented .icon-button {
-  background: transparent;
-  border-color: transparent;
-}
-
 /* The icons of the top bar and of the tool rail have one ink, at full
    contrast: only a disabled one is dim. */
 .segmented .icon-button {
   color: var(--text-dim);
-}
-
-:where(:root:not([data-touch])) .undo-cluster .icon-button:hover:not(:disabled),
-:where(:root:not([data-touch])) .window-cluster .icon-button:hover,
-:where(:root:not([data-touch])) .panel-cluster .icon-button:hover,
-:where(:root:not([data-touch])) .settings-cluster .icon-button:hover,
-.settings-cluster .icon-button[aria-expanded="true"],
-:where(:root:not([data-touch])) .segmented .icon-button:hover {
-  color: var(--text);
-  background: var(--bg-hover);
-}
-
-/* One shared "on" look for each toggle button: the window and panel
-   toggles -- an accent icon on a light accent tint. (A segmented control's
-   choice is raised instead.) */
-.window-cluster .icon-button[aria-pressed="true"],
-.panel-cluster .icon-button[aria-pressed="true"],
-.bode-add-toggle[aria-pressed="true"],
-.signal-flow-entry-actions button[aria-pressed="true"],
-.window-action[aria-pressed="true"] {
-  color: var(--accent);
-  border-color: transparent;
-  background: var(--accent-tint);
 }
 
 .segmented {
@@ -712,10 +985,8 @@ button:focus-visible {
   min-height: var(--control-h-sm);
   height: var(--control-h-sm);
   padding: 0 var(--space-5);
-  color: var(--text-dim);
   background: transparent;
   border: 0;
-  font-size: var(--text-sm);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -731,14 +1002,6 @@ button:focus-visible {
   background: transparent;
 }
 
-.segmented > button[aria-pressed="true"],
-.segmented > button[aria-selected="true"] {
-  color: var(--text);
-  background: var(--segment-selected);
-  border-color: transparent;
-  box-shadow: var(--segment-shadow);
-}
-
 .segmented .icon-button {
   height: var(--control-h-sm);
   min-height: var(--control-h-sm);
@@ -747,8 +1010,6 @@ button:focus-visible {
 /* Save carries the unsaved state quietly: accent text on a light tint when
    there is something to save, a plain disabled button otherwise. */
 .save-action:not(:disabled) {
-  color: var(--accent);
-  background: var(--accent-tint);
   border-color: var(--accent-mid);
 }
 
@@ -779,16 +1040,9 @@ button:focus-visible {
   left: 0;
   z-index: 500;
   min-width: 170px;
-  padding: var(--space-2);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-surface);
-  box-shadow: var(--glass-shadow);
   /* In a low window a long menu scrolls: its last items stay in reach. */
   max-height: calc(100vh - 56px);
   overflow-y: auto;
@@ -845,14 +1099,6 @@ button:focus-visible {
   background: transparent;
   border: 0;
   text-align: left;
-}
-
-:where(:root:not([data-touch])) .toolbar-menu button:hover:not(:disabled),
-.toolbar-menu button:focus-visible {
-  color: var(--on-accent);
-  background: var(--accent);
-  outline: none;
-  box-shadow: none;
 }
 
 :where(:root:not([data-touch])) .toolbar-menu button.danger-action:hover:not(:disabled),
@@ -912,15 +1158,7 @@ button:focus-visible {
 .tags-button {
   height: 28px;
   min-width: 28px;
-  background: transparent;
-  border-color: transparent;
   font: 600 var(--text-md)/1 var(--font-mono);
-}
-
-:where(:root:not([data-touch])) .tags-button:hover,
-.tags-button[aria-expanded="true"] {
-  color: var(--text);
-  background: var(--bg-hover);
 }
 
 .tags-button.has-tags {
@@ -943,10 +1181,6 @@ button:focus-visible {
 
 .toolbar[data-compact~="new"] .atlas-button {
   width: 30px;
-  padding: 0 !important;
-  justify-content: center;
-  gap: 0 !important;
-  font-size: 0 !important;
 }
 
 :where(:root:not([data-touch])) .circuit-picker:hover,
@@ -1128,14 +1362,6 @@ button:disabled {
 
 .confirm-dialog {
   width: min(28rem, calc(100vw - 32px));
-  padding: var(--space-10);
-  color: var(--text);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-surface);
-  box-shadow: var(--shadow-window);
 }
 
 .confirm-dialog::backdrop {
@@ -1174,11 +1400,7 @@ button:disabled {
 
 /* A folded explanation's "More": a quiet link at the end of its first sentence. */
 .hint-more {
-  min-height: 0;
-  padding: 0;
-  border: 0;
   color: var(--accent);
-  background: none;
   margin-left: 0.25em;
 }
 
@@ -1199,11 +1421,7 @@ button:disabled {
 }
 
 .run-window-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
   gap: var(--space-4);
-  min-height: 0;
   padding: var(--space-6) var(--space-8) var(--space-2);
   overflow-y: auto;
 }
@@ -1253,20 +1471,12 @@ button:disabled {
    per view; the time view (time-plot.js) fills the window's height. */
 
 .plots-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
   padding: var(--space-5) var(--space-6) var(--space-6);
   overflow-y: auto;
 }
 
 .signal-flow-plots-view {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
   gap: var(--space-4);
-  min-height: 0;
 }
 
 .signal-flow-plots-view > * {
@@ -1285,11 +1495,7 @@ button:disabled {
 /* The sweep's editor (sweep-plot.js): in the Plots window it fills the
    view; in a sweep plot's settings it sits over the plot editor. */
 .sweep-editor {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
   gap: var(--space-4);
-  min-height: 0;
 }
 
 .sweep-progress {
@@ -1363,9 +1569,6 @@ button:disabled {
 .net-pick-name {
   /* Room for the end of an italic letter, which leans out of its box. */
   padding-right: 0.2em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* No plot: the reason takes its place, above the nets. */
@@ -1419,9 +1622,6 @@ button:disabled {
    Checkpoint…): one small text button. */
 .window-action {
   flex: none;
-  height: var(--control-h-sm);
-  padding: 0 var(--space-4);
-  font-size: var(--text-xs);
 }
 
 /* A window's actions sit in its footer; its title bar holds only the title,
@@ -1450,21 +1650,14 @@ button:disabled {
 
 .calculator-body,
 .sizing-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
   gap: var(--space-4);
-  min-height: 0;
   padding: var(--space-5) var(--space-6) var(--space-6);
 }
 
 .calculator-list {
   flex: 1 1 auto;
   max-height: calc(var(--calculator-rows, 10) * 2.6em);
-  margin: 0;
-  padding: 0;
   overflow-y: auto;
-  list-style: none;
   font: var(--text-md)/1.4 var(--font-mono);
 }
 
@@ -1478,8 +1671,6 @@ button:disabled {
   justify-content: space-between;
   gap: 0 var(--space-6);
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
 }
 
 :where(:root:not([data-touch])) .calculator-entry:hover {
@@ -1518,10 +1709,6 @@ button:disabled {
 
 .notes-body {
   position: relative;
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
   padding: var(--space-5) var(--space-6) var(--space-6);
 }
 
@@ -1687,14 +1874,7 @@ html.dark.invert-pictures .light-picture {
   min-width: 12rem;
   max-width: calc(100% - 24px);
   margin: var(--space-1) 0 0;
-  padding: var(--space-2);
   list-style: none;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-surface);
-  box-shadow: var(--glass-shadow);
   font: var(--text-sm) var(--font-mono);
   max-height: 16rem;
   overflow-y: auto;
@@ -1706,8 +1886,6 @@ html.dark.invert-pictures .light-picture {
   align-items: baseline;
   justify-content: space-between;
   padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
 }
 
 .notes-suggestions .notes-suggestion-hint {
@@ -1729,17 +1907,11 @@ html.dark.invert-pictures .light-picture {
   flex: none;
   max-width: 60%;
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .notes-suggestion-detail {
-  overflow: hidden;
   color: var(--text-dim);
   font-family: var(--font-ui);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* The history (history-window.js): checkpoints, then save points. */
@@ -1748,10 +1920,6 @@ html.dark.invert-pictures .light-picture {
 }
 
 .history-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
   padding: var(--space-4) var(--space-6) var(--space-6);
 }
 
@@ -1760,18 +1928,13 @@ html.dark.invert-pictures .light-picture {
 .history-list {
   flex: 1 1 auto;
   max-height: 60vh;
-  margin: 0;
-  padding: 0;
   overflow-y: auto;
-  list-style: none;
 }
 
 .history-window[style*="height"] .history-list { max-height: none; }
 
 .history-group {
   margin: var(--space-4) 0 var(--space-1);
-  color: var(--text-dim);
-  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1795,21 +1958,16 @@ html.dark.invert-pictures .light-picture {
 
 .history-label { font-weight: 600; }
 .history-label.pinned::before { content: "\25C6\00a0"; color: var(--accent); font-size: 0.8em; }
-.history-time { color: var(--text-dim); font-size: var(--text-sm); }
 
 .history-current {
   margin-left: auto;
   padding: 0 var(--space-2);
   border-radius: var(--radius-xs);
-  background: var(--accent-dim);
-  color: var(--accent);
   font-size: var(--text-xs);
 }
 
 .history-entry-comment {
   margin: var(--space-1) 0 0;
-  color: var(--text-dim);
-  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
@@ -1817,12 +1975,6 @@ html.dark.invert-pictures .light-picture {
   display: flex;
   gap: var(--space-2);
   margin-top: var(--space-2);
-}
-
-.history-actions button {
-  height: var(--control-h-sm);
-  padding: 0 var(--space-4);
-  font-size: var(--text-xs);
 }
 
 .history-actions .history-remove { margin-left: auto; }
@@ -1863,10 +2015,6 @@ html.dark.invert-pictures .light-picture {
   display: grid;
   gap: var(--space-4);
   margin: 0 0 var(--space-8);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--card-bg);
-  padding: var(--space-5) var(--space-6);
 }
 
 /* The name of a group of settings, in its card. */
@@ -1875,11 +2023,6 @@ html.dark.invert-pictures .light-picture {
   width: 100%;
   margin: 0 0 var(--space-1);
   padding: 0;
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .export-dialog label,
@@ -1963,9 +2106,6 @@ html.dark.invert-pictures .light-picture {
 
 .export-folder {
   flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: var(--text-md);
 }
@@ -2051,8 +2191,6 @@ html.dark.invert-pictures .light-picture {
   padding: var(--space-2);
   overflow: auto;
   list-style: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   background: var(--bg);
 }
 
@@ -2094,12 +2232,6 @@ html.dark.invert-pictures .light-picture {
 
 .file-dialog-entry.json {
   color: var(--text-dim);
-}
-
-.file-dialog-entry-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .file-dialog-entry input {
@@ -2153,15 +2285,7 @@ html.dark.invert-pictures .light-picture {
 .help-dialog {
   width: min(64rem, calc(100vw - 32px));
   height: min(86vh, 56rem);
-  padding: var(--space-10);
   overflow: hidden;
-  color: var(--text);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-surface);
-  box-shadow: var(--shadow-window);
 }
 
 .help-dialog::backdrop {
@@ -2192,13 +2316,6 @@ html.dark.invert-pictures .light-picture {
 
 .help-head .floating-window-close {
   margin-left: auto;
-}
-
-.help-panel {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
 }
 
 .help-panel-text {
@@ -2247,11 +2364,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .help-link {
-  min-height: 0;
-  padding: 0;
-  border: 0;
   color: var(--accent);
-  background: none;
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
@@ -2285,11 +2398,6 @@ html.dark.invert-pictures .light-picture {
   background: var(--accent-tint);
 }
 
-.help-guide-item[aria-current="true"] {
-  color: var(--accent);
-  background: var(--accent-tint);
-}
-
 .help-guide {
   max-width: 40rem;
   overflow: auto;
@@ -2314,19 +2422,6 @@ html.dark.invert-pictures .light-picture {
 
 .help-guide-steps li {
   margin: 0 0 var(--space-3);
-}
-
-.help-guide kbd {
-  display: inline-block;
-  min-width: 1.4em;
-  padding: 0 var(--space-2);
-  color: var(--text);
-  font: 600 var(--text-xs)/1.5 var(--font-mono);
-  text-align: center;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-bottom-width: 2px;
-  border-radius: var(--radius-sm);
 }
 
 .help-guide-section h4 {
@@ -2387,11 +2482,6 @@ html.dark.invert-pictures .light-picture {
   margin: 0 0 var(--space-3);
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--border);
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .help-symbol-grid {
@@ -2428,8 +2518,6 @@ html.dark.invert-pictures .light-picture {
 .help-math-rules {
   margin: 0 0 var(--space-8);
   padding-left: 1.2em;
-  color: var(--text-dim);
-  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
@@ -2438,16 +2526,12 @@ html.dark.invert-pictures .light-picture {
   padding: 1px var(--space-2);
   color: var(--text);
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   font: 0.92em var(--font-mono);
   white-space: nowrap;
 }
 
 .help-math-table {
   margin-bottom: var(--space-8);
-  border-collapse: collapse;
-  font-size: var(--text-sm);
 }
 
 .help-math-table td {
@@ -2488,12 +2572,6 @@ html.dark.invert-pictures .light-picture {
   color: var(--text-dim);
 }
 
-.help-tips {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 .help-tip {
   display: flex;
   align-items: baseline;
@@ -2510,8 +2588,6 @@ html.dark.invert-pictures .light-picture {
 
 .help-tip-state {
   flex: none;
-  color: var(--text-dim);
-  font-size: var(--text-xs);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -2556,28 +2632,6 @@ html.dark.invert-pictures .light-picture {
   font-size: var(--text-md);
 }
 
-.help-keys {
-  color: var(--text-dim);
-  font-size: var(--text-sm);
-}
-
-.help-keys kbd,
-.help-keys code {
-  display: inline-block;
-  padding: 0 var(--space-2);
-  color: var(--text);
-  font: 600 var(--text-xs)/1.5 var(--font-mono);
-}
-
-.help-keys kbd {
-  min-width: 1.4em;
-  text-align: center;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-bottom-width: 2px;
-  border-radius: var(--radius-sm);
-}
-
 .help-keys code {
   padding: 0;
   font-weight: 500;
@@ -2593,11 +2647,6 @@ html.dark.invert-pictures .light-picture {
 .signal-flow-optimize > summary,
 .signal-flow-limits > summary {
   cursor: pointer;
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .help-commands pre {
@@ -2630,10 +2679,6 @@ html.dark.invert-pictures .light-picture {
   flex-direction: column;
   max-width: calc(100% - 16px);
   max-height: calc(100% - 16px);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--glass-border);
   border-radius: var(--radius-surface);
   overflow: hidden;
   box-shadow: var(--shadow-window);
@@ -2737,12 +2782,9 @@ html.dark.invert-pictures .light-picture {
 .floating-window-title {
   flex: 1 1 auto;
   margin: 0;
-  overflow: hidden;
   color: var(--text-dim);
   font-size: var(--text-md);
   font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   transition: color var(--motion) var(--ease-out);
 }
 
@@ -2807,12 +2849,6 @@ html.dark.invert-pictures .light-picture {
   height: 13px;
 }
 
-:where(:root:not([data-touch])) .floating-window-close:hover,
-.floating-window-close:focus-visible {
-  color: var(--text);
-  background: var(--bg-hover);
-}
-
 /* ----- the chrome steps back (chrome-quiet.js) -------------------------
    When a part, label, or wire moves, or a wire is drawn, the chrome dims
    so the drawing has the eye; it comes back quicker than it went. */
@@ -2848,11 +2884,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .analysis-scroll {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
   gap: var(--space-6);
-  min-height: 0;
   overflow: auto;
   padding: var(--space-6) var(--space-8);
   scrollbar-gutter: stable;
@@ -2905,20 +2937,12 @@ html.dark.invert-pictures .light-picture {
   color: var(--text-dim);
 }
 
-:is(.analysis-dock, .plots-window) .analysis-pick[aria-pressed="true"] {
-  color: var(--accent);
-  border-color: transparent;
-  background: var(--accent-tint);
-}
-
 .canvas.mode-analysis-pick,
 .canvas.mode-analysis-pick * {
   cursor: crosshair !important;
 }
 
 .analysis-context summary {
-  color: var(--text-dim);
-  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -2939,8 +2963,6 @@ html.dark.invert-pictures .light-picture {
 /* How far a long Derive has come (analysis-ui.js). */
 .analysis-progress {
   margin: 0;
-  color: var(--text-dim);
-  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2962,8 +2984,6 @@ html.dark.invert-pictures .light-picture {
 }
 
 :is(.analysis-dock, .plots-window) label {
-  color: var(--text-dim);
-  font-size: var(--text-sm);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -3010,10 +3030,6 @@ html.dark.invert-pictures .light-picture {
   min-width: 0;
   gap: var(--space-4);
   margin: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--card-bg);
-  padding: var(--space-5) var(--space-6);
 }
 
 :is(.analysis-dock, .plots-window) .analysis-approximations label {
@@ -3143,9 +3159,7 @@ html.dark.invert-pictures .light-picture {
      program: the hover background reaches out past it. */
   margin-inline: calc(-1 * var(--space-3));
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
   font: 700 var(--text-sm)/1.2 var(--font-ui);
-  cursor: pointer;
 }
 
 :where(:root:not([data-touch])) .analysis-equation-group > summary:hover {
@@ -3183,8 +3197,6 @@ html.dark.invert-pictures .light-picture {
 .analysis-noise-referral {
   display: inline-flex;
   margin: var(--space-1) 0 var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   overflow: hidden;
   font: var(--text-sm)/1.2 var(--font-ui);
 }
@@ -3195,13 +3207,6 @@ html.dark.invert-pictures .light-picture {
   background: transparent;
   border: 0;
   cursor: pointer;
-}
-
-.analysis-noise-referral button[aria-pressed="true"] {
-  color: var(--text);
-  border-color: transparent;
-  background: var(--segment-selected);
-  box-shadow: var(--segment-shadow);
 }
 
 .analysis-noise-table {
@@ -3256,11 +3261,6 @@ html.dark.invert-pictures .light-picture {
 .analysis-equation-label {
   margin-bottom: var(--space-1);
   text-align: left;
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   line-height: 1.2;
   font-family: var(--font-ui);
 }
@@ -3320,8 +3320,6 @@ html.dark.invert-pictures .light-picture {
 }
 
 .analysis-model-figure {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   background: var(--bg);
   padding: var(--space-3);
 }
@@ -3336,8 +3334,6 @@ html.dark.invert-pictures .light-picture {
 .analysis-model-notes {
   margin: 0;
   padding-left: var(--space-8);
-  color: var(--text-dim);
-  font-size: var(--text-sm);
 }
 
 /* ----- main layout --------------------------------------------- */
@@ -3423,17 +3419,11 @@ body:not(.atlas-mode) .toolbar {
 
 /* The current that a design opens with, over the drawing (power-on.js). */
 .canvas canvas.power-on {
-  position: absolute;
-  inset: 0;
   width: 100%;
   height: 100%;
-  pointer-events: none;
 }
 
 .canvas svg {
-  width: 100%;
-  height: 100%;
-  display: block;
   background: var(--paper);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
@@ -3591,11 +3581,6 @@ button.app-mark-button:active {
 
 .empty-state-title {
   margin: 0 0 var(--space-3) var(--space-3);
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .empty-state button {
@@ -3606,8 +3591,6 @@ button.app-mark-button:active {
   min-height: 32px;
   padding: 0 var(--space-4);
   text-align: left;
-  background: transparent;
-  border-color: transparent;
 }
 
 :where(:root:not([data-touch])) .empty-state button:hover,
@@ -3620,9 +3603,7 @@ button.app-mark-button:active {
   padding: 1px var(--space-3);
   color: var(--text-dim);
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
   border-bottom-width: 2px;
-  border-radius: var(--radius-sm);
   font: 600 var(--text-xs)/1.4 var(--font-mono);
 }
 
@@ -3638,11 +3619,6 @@ button.app-mark-button:active {
 
 .empty-state-heading {
   margin: 0 0 var(--space-2) var(--space-3);
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 /* A narrow pane: a long action goes to a second line. */
@@ -3653,17 +3629,6 @@ button.app-mark-button:active {
 
 .empty-state .empty-state-recent button {
   grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.empty-state-recent .empty-state-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.empty-state-when {
-  color: var(--text-dim);
-  font-size: var(--text-xs);
 }
 
 /* ----- side panel ---------------------------------------------- */
@@ -3697,8 +3662,7 @@ button.app-mark-button:active {
   width: 100%;
   min-width: 0;
 }
-.align-measure-label { color: var(--text-dim); font-size: var(--text-sm); }
-.align-note { min-height: 1.1em; color: var(--text-dim); font-size: var(--text-sm); line-height: 1.35; }
+.align-note { min-height: 1.1em; line-height: 1.35; }
 
 /* Style controls are part of the Selection inspector, directly under the
    object they apply to. */
@@ -3710,14 +3674,6 @@ button.app-mark-button:active {
   border-top: 1px dashed var(--border);
 }
 
-.style-heading {
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
 .style-row {
   display: grid;
   grid-template-columns: 3.2rem minmax(0, 1fr);
@@ -3727,11 +3683,6 @@ button.app-mark-button:active {
 
 .style-row-swatches {
   display: block;
-}
-
-.style-row-label {
-  color: var(--text-dim);
-  font-size: var(--text-sm);
 }
 
 .style-line-menu {
@@ -3759,25 +3710,6 @@ button.app-mark-button:active {
   line-height: 1;
 }
 
-:where(:root:not([data-touch])) .text-toggle:hover {
-  color: var(--text);
-  background: var(--bg-hover);
-}
-
-.text-toggle[aria-pressed="true"] {
-  color: var(--accent);
-  border-color: transparent;
-  background: var(--accent-tint);
-}
-
-/* In a segmented track a text toggle is raised like any chosen segment. */
-.segmented .text-toggle[aria-pressed="true"] {
-  color: var(--text);
-  border-color: transparent;
-  background: var(--segment-selected);
-  box-shadow: var(--segment-shadow);
-}
-
 .text-toggle-bold {
   font-weight: 800;
 }
@@ -3797,12 +3729,8 @@ button.app-mark-button:active {
 }
 
 .swatch {
-  width: var(--swatch-size);
-  height: var(--swatch-size);
   padding: 0;
-  background: var(--swatch);
   border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
-  border-radius: 50%;
   min-height: 0;
 }
 
@@ -3926,11 +3854,6 @@ button.app-mark-button:active {
   align-items: center;
   gap: var(--space-3);
   min-height: 26px;
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .panel-toggle {
@@ -3998,10 +3921,6 @@ button.app-mark-button:active {
 /* Clear is an icon beside Re-check, so the heading keeps room for its count. */
 .check-clear-icon {
   width: 22px;
-  padding: 0 !important;
-  justify-content: center;
-  gap: 0 !important;
-  font-size: 0 !important;
 }
 
 .check-clear {
@@ -4026,9 +3945,7 @@ button.app-mark-button:active {
   gap: var(--space-3);
   min-height: 24px;
   padding: 1px var(--space-2) 1px var(--space-3);
-  border-radius: var(--radius-sm);
   border: 1px solid transparent;
-  cursor: pointer;
   font-size: var(--text-sm);
   line-height: 1.4;
 }
@@ -4072,20 +3989,13 @@ button.app-mark-button:active {
 }
 
 .row .meta {
-  color: var(--text-dim);
-  font-size: var(--text-xs);
   flex: 1;
   text-align: right;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .list-subhead {
   margin: var(--space-3) 0 1px;
   padding: 0 var(--space-3);
-  color: var(--text-dim);
-  font-size: var(--text-xs);
 }
 
 .no-items {
@@ -4111,11 +4021,6 @@ button.app-mark-button:active {
 .detail td sup {
   font-size: 0.72em;
   line-height: 0;
-}
-
-.detail-kind {
-  color: var(--text-dim);
-  font-size: var(--text-xs);
 }
 
 .detail-props {
@@ -4203,11 +4108,6 @@ button.app-mark-button:active {
 }
 
 /* ----- design check summary ------------------------------------- */
-
-.check-summary-body {
-  color: var(--text-dim);
-  font-size: var(--text-sm);
-}
 
 .check-summary-empty {
   padding: var(--space-1) var(--space-2);
@@ -4334,8 +4234,6 @@ summary.check-category > .check-group-count {
   /* Clear: the drawing's sheet draws the line (.canvas). */
   border-top: 1px solid transparent;
   background: var(--bg-panel);
-  font-size: var(--text-sm);
-  color: var(--text-dim);
 }
 
 .status-mode {
@@ -4348,11 +4246,6 @@ summary.check-category > .check-group-count {
   transition: color 160ms var(--ease-out), background-color 160ms var(--ease-out);
 }
 
-.status-mode:not(.normal) {
-  color: var(--accent);
-  background: var(--accent-dim);
-}
-
 .status-mode.delete {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 14%, var(--bg-panel));
@@ -4360,9 +4253,6 @@ summary.check-category > .check-group-count {
 
 .status {
   flex: 1 1 auto;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .status:not(.normal) {
@@ -4384,8 +4274,6 @@ summary.check-category > .check-group-count {
 
 .status-key kbd {
   padding: 0 var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   color: var(--text);
   font: var(--text-xs)/14px var(--font-mono);
@@ -4410,11 +4298,6 @@ summary.check-category > .check-group-count {
   font: var(--text-xs)/20px var(--font-mono);
   white-space: nowrap;
   min-height: 0;
-}
-
-:where(:root:not([data-touch])) button.status-chip:hover {
-  color: var(--text);
-  background: var(--bg-hover);
 }
 
 .status-cursor {
@@ -4500,10 +4383,6 @@ summary.check-category > .check-group-count {
   max-height: min(46vh, 420px);
   display: flex;
   flex-direction: column;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--glass-border);
   border-radius: var(--radius-surface);
   box-shadow: var(--glass-shadow);
   overflow: hidden;
@@ -4534,15 +4413,7 @@ summary.check-category > .check-group-count {
   width: 24px;
   height: 24px;
   color: var(--text-dim);
-  background: transparent;
-  border-color: transparent;
   min-height: 0;
-}
-
-.log-drawer-head .icon-button[aria-pressed="true"] {
-  color: var(--accent);
-  border-color: transparent;
-  background: var(--accent-tint);
 }
 
 .console-row {
@@ -4566,13 +4437,6 @@ summary.check-category > .check-group-count {
   gap: var(--space-6);
   align-items: baseline;
   padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.cmd-suggestions li[aria-selected="true"] {
-  color: var(--accent);
-  background: var(--accent-dim);
 }
 
 .cmd-suggestion-name {
@@ -4584,9 +4448,6 @@ summary.check-category > .check-group-count {
 .cmd-suggestion-via,
 .cmd-suggestion-help {
   color: var(--text-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .cmd-suggestion-via {
@@ -4643,13 +4504,6 @@ summary.check-category > .check-group-count {
   z-index: 300;
   min-width: 140px;
   max-width: calc(100vw - 16px);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-surface);
-  box-shadow: var(--glass-shadow);
-  padding: var(--space-2);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -4715,19 +4569,12 @@ summary.check-category > .check-group-count {
   align-items: center;
   gap: var(--space-4);
   padding: var(--space-1) var(--space-4) var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
   white-space: nowrap;
-  cursor: pointer;
 }
 
 .insert-menu-category {
   padding: var(--space-4) var(--space-4) var(--space-2);
   line-height: 1.2;
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .insert-menu-group + .insert-menu-group .insert-menu-category {
@@ -4738,12 +4585,6 @@ summary.check-category > .check-group-count {
   display: block;
   width: 100%;
   margin-bottom: var(--space-2);
-}
-
-.insert-menu-none {
-  color: var(--text-dim);
-  padding: var(--space-2) var(--space-4);
-  font-style: italic;
 }
 
 :where(:root:not([data-touch]), :root[data-keys]) .insert-menu-item.active {
@@ -4771,13 +4612,10 @@ summary.check-category > .check-group-count {
   /* Never squeezed by the viewport edge: the opener shifts it left instead. */
   width: max-content;
   min-width: 190px;
-  padding: var(--space-2);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-surface);
-  box-shadow: var(--glass-shadow);
 }
 
 /* The glass sits on a layer under the items rather than on the menu itself:
@@ -4806,15 +4644,6 @@ summary.check-category > .check-group-count {
   border: 0;
   text-align: left;
   cursor: pointer;
-}
-
-:where(:root:not([data-touch])) .component-context-menu button:hover,
-.component-context-menu button:focus-visible,
-.component-context-menu button.context-item-open {
-  color: var(--on-accent);
-  background: var(--accent);
-  outline: none;
-  box-shadow: none;
 }
 
 .component-context-menu button.context-item-active {
@@ -4918,11 +4747,7 @@ summary.check-category > .check-group-count {
 .component-context-menu .context-style-strip .swatch,
 :where(:root:not([data-touch])) .component-context-menu .context-style-strip .swatch:hover,
 .component-context-menu .context-style-strip .swatch:focus-visible {
-  width: var(--swatch-size);
-  height: var(--swatch-size);
-  background: var(--swatch);
   border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
-  border-radius: 50%;
 }
 
 :where(:root:not([data-touch])) .component-context-menu .context-style-strip .swatch:hover { transform: scale(1.12); }
@@ -4974,8 +4799,6 @@ summary.check-category > .check-group-count {
 
 .context-menu-heading {
   padding: var(--space-2) var(--space-4);
-  color: var(--text-dim);
-  font-size: var(--text-xs);
   font-weight: 600;
   border-bottom: 1px solid var(--glass-rule);
 }
@@ -4991,11 +4814,8 @@ summary.check-category > .check-group-count {
   left: calc(100% - 2px);
   z-index: 0;
   min-width: 175px;
-  padding: var(--space-2);
   display: none;
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-surface);
-  box-shadow: var(--glass-shadow);
 }
 
 .component-context-menu .context-submenu.open,
@@ -5116,13 +4936,6 @@ button.off {
   overscroll-behavior: contain;
   scrollbar-gutter: auto;
   scrollbar-width: none;
-  padding: var(--space-2);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-surface);
-  box-shadow: var(--glass-shadow);
 }
 
 /* The touch bar lies along the bottom, with keys as large as a finger. */
@@ -5188,8 +5001,6 @@ button.off {
   gap: 0;
   /* As bright as Fit and the top bar. The active tool has its fill. */
   color: var(--text);
-  background: transparent;
-  border-color: transparent;
   font-size: 0;
   line-height: 1;
 }
@@ -5247,8 +5058,6 @@ button.off {
 
 .sketch-bar-title {
   font-weight: 600;
-  font-size: var(--text-sm);
-  color: var(--text-dim);
 }
 
 .sketch-colors {
@@ -5260,20 +5069,9 @@ button.off {
 .sketch-bar button:not(.swatch) {
   min-height: var(--control-h-sm);
   padding: 0 var(--space-5);
-  background: transparent;
-  border-color: transparent;
-}
-
-.sketch-bar button[aria-pressed="true"] {
-  color: var(--accent);
-  background: var(--accent-dim);
 }
 
 .glass {
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
 }
 
@@ -5426,11 +5224,7 @@ button.off {
 
 /* One look for the floating cards of a small screen. */
 :root[data-layout] :is(.side-panel, .toolbar-menu, .component-context-menu, .insert-menu, .log-drawer, .canvas-pane > .floating-window) {
-  border: 1px solid var(--glass-border);
   border-radius: var(--radius-surface);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
 }
 
 :root[data-layout] .layout {
@@ -5467,9 +5261,7 @@ button.off {
 /* More is at the corner of the screen: it has no outline, as its neighbors,
    and its pressed shape is a circle, which the corner does not cut. */
 :root[data-layout] #btn-document-menu {
-  border-color: transparent;
   border-radius: var(--radius-pill);
-  background: transparent;
 }
 
 :root[data-layout] #btn-document-menu:is(:active, [aria-expanded="true"]) {
@@ -5530,11 +5322,6 @@ button.off {
   border-radius: var(--radius-pill);
   font-size: var(--text-md);
   font-weight: 500;
-}
-
-:root[data-layout] .panel-tabs button[aria-selected="true"] {
-  color: var(--accent);
-  background: var(--accent-tint);
 }
 
 :root[data-layout] .side-panel[data-finding] .panel-tabs,
@@ -5644,9 +5431,6 @@ button.off {
   stroke: var(--ok) !important;
   stroke-width: 14px !important;
   stroke-opacity: 0.5 !important;
-  stroke-linecap: round !important;
-  stroke-linejoin: round !important;
-  vector-effect: none !important;
   fill: var(--ok) !important;
   fill-opacity: 0.5 !important;
 }
@@ -5707,9 +5491,6 @@ button.off {
   stroke: var(--danger) !important;
   stroke-width: 14px !important;
   stroke-opacity: 0.45 !important;
-  stroke-linecap: round !important;
-  stroke-linejoin: round !important;
-  vector-effect: none !important;
   fill: var(--danger) !important;
   fill-opacity: 0.35 !important;
 }
@@ -5775,9 +5556,6 @@ button.off {
   stroke: var(--accent) !important;
   stroke-width: 10px !important;
   stroke-opacity: 0.4 !important;
-  stroke-linecap: round !important;
-  stroke-linejoin: round !important;
-  vector-effect: none !important;
   fill: var(--accent) !important;
   fill-opacity: 0.35 !important;
 }
@@ -5813,13 +5591,7 @@ button.off {
 /* ----- quick-add menu (drop a pin-drag wire in empty space) ------ */
 
 .quick-add {
-  position: fixed;
-  z-index: 320;
   width: 232px;
-  padding: var(--space-3);
-  border-radius: var(--radius-surface);
-  animation: quick-add-in 120ms var(--ease-out);
-  transform-origin: top left;
 }
 
 @keyframes quick-add-in {
@@ -5843,8 +5615,6 @@ button.off {
   gap: var(--space-4);
   height: 28px;
   padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
   white-space: nowrap;
 }
 
@@ -5880,23 +5650,12 @@ button.off {
 /* ----- arrange like (Shift+Q, arrange-ui.js) ---------------------- */
 
 .arrange-picker {
-  position: fixed;
-  z-index: 320;
   width: 248px;
-  padding: var(--space-3);
-  border-radius: var(--radius-surface);
-  animation: quick-add-in 120ms var(--ease-out);
-  transform-origin: top left;
   outline: none;
 }
 
 .arrange-picker-heading {
   margin: var(--space-2) var(--space-3) var(--space-3);
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .arrange-picker-list {
@@ -5912,15 +5671,11 @@ button.off {
   grid-template-rows: auto auto;
   column-gap: var(--space-3);
   padding: var(--space-3);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
 }
 
 .arrange-picker-item kbd {
   grid-row: 1 / span 2;
   align-self: start;
-  color: var(--text-dim);
-  font-size: var(--text-xs);
 }
 
 .arrange-picker-picture {
@@ -5946,12 +5701,6 @@ button.off {
   text-overflow: ellipsis;
 }
 
-.arrange-picker-parts,
-.arrange-picker-count {
-  color: var(--text-dim);
-  font-size: var(--text-sm);
-}
-
 .arrange-picker-parts {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5973,8 +5722,6 @@ button.off {
 
 .arrange-picker-note {
   margin: var(--space-3) var(--space-3) var(--space-1);
-  color: var(--text-dim);
-  font-size: var(--text-sm);
 }
 
 /* The cell an arrange suggestion can draw (arrange-suggest.js), faint. */
@@ -6332,7 +6079,7 @@ button.off {
 .net-beam-core-mid { stop-opacity: 0.25; }
 .net-beam-core { fill: none; stroke-width: 1.2; stroke-linecap: round; }
 .net-beam-landing { fill: var(--accent); fill-opacity: 0.45; }
-.net-beams-gpu { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.net-beams-gpu { width: 100%; height: 100%; }
 html.dark .net-beams, html.dark .net-beams-gpu { mix-blend-mode: screen; }
 html.dark .net-beam-end { stop-opacity: 0.55; }
 html.dark .net-beam-mid { stop-opacity: 0.26; }
@@ -6363,11 +6110,8 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   stroke: var(--accent) !important;
   stroke-width: 12px !important;
   stroke-opacity: 0.22 !important;
-  stroke-linecap: round !important;
-  stroke-linejoin: round !important;
   fill: var(--accent) !important;
   fill-opacity: 0.16 !important;
-  vector-effect: none !important;
 }
 
 .net-marker-glow * {
@@ -6473,12 +6217,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   font-size: var(--text-sm);
 }
 
-.tip-card-off {
-  color: var(--text-dim);
-  background: none;
-  border-color: transparent;
-}
-
 .tip-card:not(:has(.tip-card-mark)) {
   grid-template-columns: 1fr;
 }
@@ -6525,17 +6263,10 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 
 .toolbar-menu-heading {
   margin: var(--space-3) var(--space-4) var(--space-1);
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .toolbar-menu-note {
   margin: var(--space-2) var(--space-4) var(--space-3);
-  color: var(--text-dim);
-  font-size: var(--text-sm);
   line-height: 1.4;
 }
 
@@ -6585,9 +6316,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   width: 26px;
   height: 26px;
   padding: 0;
-  background: none;
-  border-color: transparent;
-  color: var(--text-dim);
   min-height: 0;
 }
 
@@ -6618,8 +6346,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 
 .tutorial-step kbd {
   padding: 0 var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   font-size: var(--text-sm);
 }
 
@@ -6636,8 +6362,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   list-style: none;
   display: grid;
   gap: 1px;
-  color: var(--text-dim);
-  font-size: var(--text-sm);
 }
 
 .tutorial-steps li::before {
@@ -6677,9 +6401,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 
 .tutorial-steps-toggle {
   margin-right: auto;
-  background: none;
-  border-color: transparent;
-  color: var(--text-dim);
 }
 
 .tutorial-actions button {
@@ -6725,9 +6446,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   height: 36px;
   min-height: 0;
   padding: 0;
-  background: none;
-  border-color: transparent;
-  color: var(--text-dim);
 }
 
 :root[data-layout] .tutorial-head {
@@ -6806,12 +6524,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   height: var(--control-h);
 }
 
-.beat-chip[aria-pressed="true"] {
-  color: var(--accent);
-  border-color: transparent;
-  background: var(--accent-tint);
-}
-
 /* Picked for Delete (Ctrl/Shift-click), beside the beat on screen. */
 .beat-chip.picked {
   border-color: var(--accent);
@@ -6846,10 +6558,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   width: 18px;
   height: 18px;
   margin-left: -2px;
-  padding: 0;
-  border: 0;
-  background: none;
-  min-height: 0;
 }
 
 .beat-dot::before {
@@ -6915,8 +6623,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   width: 0;
   min-width: calc(100% - 20px);
   margin: var(--space-3) var(--space-5) 0;
-  color: var(--text-dim);
-  font-size: var(--text-sm);
   line-height: 1.3;
 }
 
@@ -6974,11 +6680,8 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 }
 
 .atlas-zoom-layer {
-  position: absolute;
-  inset: 0;
   width: 100%;
   height: 100%;
-  pointer-events: none;
 }
 
 .atlas-vector {
@@ -6986,12 +6689,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   top: 0;
   left: 0;
   transform-origin: 0 0;
-}
-
-.atlas-vector svg {
-  display: block;
-  width: 100%;
-  height: 100%;
 }
 
 /* The workspace check: its button amber when something needs a look
@@ -7035,11 +6732,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   backdrop-filter: none;
 }
 
-.atlas-list-table {
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
-
 .atlas-list-table th,
 .atlas-list-table td {
   padding: var(--space-2) var(--space-6);
@@ -7053,8 +6745,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   z-index: 1;
   padding-top: var(--space-4);
   background: var(--bg-panel);
-  color: var(--text-dim);
-  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -7105,11 +6795,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   text-transform: inherit;
 }
 
-:where(:root:not([data-touch])) .toolbar .atlas-list-panel .atlas-list-sort:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
 :where(:root:not([data-touch])) .atlas-list-sort:hover,
 th[aria-sort="ascending"] .atlas-list-sort,
 th[aria-sort="descending"] .atlas-list-sort {
@@ -7125,8 +6810,6 @@ th[aria-sort="descending"] .atlas-list-sort {
   margin-left: var(--space-4);
   padding: 0 var(--space-2);
   border-radius: var(--radius-xs);
-  background: var(--accent-tint);
-  color: var(--accent);
   font-size: var(--text-2xs);
   font-weight: 600;
   text-transform: uppercase;
@@ -7197,9 +6880,6 @@ body.atlas-mode .toolbar::after {
 .atlas-title {
   padding: 0 var(--space-3);
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .atlas-search {
@@ -7236,12 +6916,7 @@ body.atlas-mode .toolbar::after {
   margin: 0;
   padding: var(--space-3) var(--space-8);
   border-radius: var(--radius-surface);
-  color: var(--text-dim);
-  font-size: var(--text-sm);
-  white-space: nowrap;
   max-width: calc(100% - 136px);
-  overflow: hidden;
-  text-overflow: ellipsis;
   pointer-events: none;
 }
 
@@ -7340,12 +7015,6 @@ body.atlas-mode .toolbar::after {
 html.dark .presenter svg [fill="#fff"] { fill: var(--paper); }
 html.dark .presenter svg [stroke="#fff"] { stroke: var(--paper); }
 
-.presenter-frame svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
 .presenter.sketching {
   cursor: crosshair;
 }
@@ -7402,16 +7071,6 @@ html.dark .presenter svg [stroke="#fff"] { stroke: var(--paper); }
   visibility: visible;
 }
 
-.presenter-bar button {
-  border-color: transparent;
-  background: transparent;
-}
-
-.presenter-bar button[aria-pressed="true"] {
-  color: var(--accent);
-  background: var(--accent-dim);
-}
-
 :root[data-touch] .presenter-bar button {
   min-width: 44px;
   height: 44px;
@@ -7448,11 +7107,6 @@ html.dark .presenter svg [stroke="#fff"] { stroke: var(--paper); }
   flex: none;
   height: 28px;
   font-size: var(--text-sm);
-}
-
-.panel-filter-row .icon-button {
-  background: transparent;
-  border-color: transparent;
 }
 
 :where(:root:not([data-touch])) .panel-filter-row .icon-button:hover,
@@ -7517,11 +7171,7 @@ details.analysis-options > * + * {
 
 /* The circuit's view in the Plots window. */
 .bode-plots-view {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
   gap: var(--space-4);
-  min-height: 0;
 }
 
 .bode-plots-view > * {
@@ -7549,11 +7199,6 @@ details.analysis-options > * + * {
   margin-left: -1.2em;
 }
 
-.bode-plots-view .bode-canceled {
-  color: var(--text-dim);
-  font-size: var(--text-sm);
-}
-
 /* ----- linked designs (hierarchy.js) ----------------------------------- */
 
 /* The icon for the designs above this one, before its name. */
@@ -7565,11 +7210,6 @@ details.analysis-options > * + * {
   min-width: 0;
 }
 
-.toolbar .hierarchy-button {
-  background: transparent;
-  border-color: transparent;
-}
-
 :where(:root:not([data-touch])) .toolbar .hierarchy-button:hover {
   background: var(--bg-hover);
 }
@@ -7577,12 +7217,9 @@ details.analysis-options > * + * {
 /* Inside a linked design, the canvas wears an accent frame and a way up. */
 .canvas-pane.inside-link::after {
   content: "";
-  position: absolute;
-  inset: 0;
   z-index: 4;
   border: 2px solid var(--accent);
   border-radius: var(--radius-xs);
-  pointer-events: none;
 }
 
 /* Drawing units, as a dashed box annotation (link-bubble.js), so a
@@ -7590,17 +7227,6 @@ details.analysis-options > * + * {
 .link-bubble-frame {
   fill: var(--paper);
   fill-opacity: 0.6;
-  stroke: var(--accent);
-  stroke-width: 6;
-  stroke-dasharray: 12 12;
-  stroke-linecap: round;
-}
-
-.link-bubble-connector {
-  stroke: var(--accent);
-  stroke-width: 6;
-  stroke-dasharray: 12 12;
-  stroke-linecap: round;
 }
 
 .link-bubble-dot {
@@ -7682,12 +7308,6 @@ details.analysis-options > * + * {
   font: inherit;
 }
 
-.component-context-menu .context-submenu-empty {
-  padding: var(--space-2) var(--space-4);
-  color: var(--text-dim);
-  font-style: italic;
-}
-
 .component-context-menu .context-submenu.context-submenu-scroll {
   max-height: min(60vh, 420px);
   overflow-y: auto;
@@ -7731,8 +7351,6 @@ dialog.data-plot-dialog {
 }
 .data-plot-pick-heading {
   margin-right: var(--space-3);
-  font-size: var(--text-sm);
-  color: var(--text-dim);
 }
 .data-plot-column-grid {
   display: grid;
@@ -7742,8 +7360,6 @@ dialog.data-plot-dialog {
   max-height: 14rem;
   overflow: auto;
   padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   font-size: var(--text-sm);
 }
 .data-plot-column-head {
@@ -7754,7 +7370,6 @@ dialog.data-plot-dialog {
   color: var(--text-dim);
 }
 .data-plot-column-box { display: flex; justify-content: center; }
-.data-plot-column-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .data-plot-column-text,
 .data-plot-column-note { color: var(--text-dim); }
 .data-plot-pick-hint { margin: var(--space-2) 0 0; }
@@ -7812,8 +7427,6 @@ dialog.data-plot-dialog {
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   align-items: center;
-  font-size: var(--text-sm);
-  color: var(--text-dim);
 }
 
 .data-plot-field > span {
@@ -7849,14 +7462,10 @@ dialog.data-plot-dialog {
   max-height: 12rem;
   overflow: auto;
   margin-bottom: var(--space-6);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
 }
 
 .data-plot-table table {
-  border-collapse: collapse;
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
@@ -7910,11 +7519,9 @@ dialog.data-plot-dialog {
 
 .data-plot-marker-heading {
   margin-right: var(--space-2);
-  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--text-dim);
 }
 
 .data-plot-marker-kind { min-width: 5.5em; }
@@ -7922,7 +7529,7 @@ dialog.data-plot-dialog {
 .data-plot-trace input.data-plot-marker-value { flex: 0 1 8em; min-width: 5em; font-family: var(--font-mono); }
 .data-plot-trace input.data-plot-marker-label { flex: 0 1 8em; }
 .data-plot-marker-trace { max-width: 12em; }
-.data-plot-marker-reads { flex: 1; overflow: hidden; color: var(--text-dim); font: var(--text-sm) var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.data-plot-marker-reads { flex: 1; color: var(--text-dim); font: var(--text-sm) var(--font-mono); }
 .data-plot-trace > .swatch { flex: none; }
 
 /* A trace's palette: a popover over its color, the current swatch on it. */
@@ -7935,10 +7542,6 @@ dialog.data-plot-dialog {
   gap: var(--space-3);
   padding: var(--space-4);
   color: var(--text);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--glass-border);
   border-radius: var(--radius-md);
   box-shadow: var(--glass-shadow);
 }
@@ -8010,8 +7613,6 @@ dialog.data-plot-dialog {
   justify-content: start;
   margin: var(--space-5) 0;
   padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   overflow-x: auto;
   outline: none;
 }
@@ -8143,8 +7744,6 @@ dialog.data-plot-dialog {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
-  color: var(--text-dim);
-  font-size: var(--text-sm);
 }
 
 .timing-dialog .timing-width input {
@@ -8180,40 +7779,18 @@ dialog.data-plot-dialog {
 .timing-shift {
   flex: 0 0 auto;
   min-width: 3.5rem;
-  color: var(--text-dim);
-  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
 /* Pairs kept apart, as toggle chips. */
 .timing-chip {
-  color: var(--text-dim);
   background: transparent;
-  font-size: var(--text-sm);
   height: var(--control-h);
   border-radius: var(--radius-pill);
 }
 
-.timing-chip[aria-pressed="true"] {
-  color: var(--accent);
-  border-color: transparent;
-  background: var(--accent-tint);
-}
-
-.timing-pairs-none {
-  color: var(--text-dim);
-  font-size: var(--text-sm);
-}
-
-.timing-pairs-title {
-  color: var(--text-dim);
-  font-size: var(--text-sm);
-}
-
 .timing-keys {
   margin-top: var(--space-3);
-  color: var(--text-dim);
-  font-size: var(--text-sm);
 }
 
 .timing-keys summary {
@@ -8250,8 +7827,6 @@ dialog.data-plot-dialog {
 
 .timing-beats-note {
   margin: 0 0 var(--space-5);
-  color: var(--text-dim);
-  font-size: var(--text-sm);
 }
 
 .timing-beats-actions {
@@ -8376,8 +7951,6 @@ dialog.data-plot-dialog {
 
 .timing-note-hint {
   margin: 0;
-  color: var(--text-dim);
-  font-size: var(--text-sm);
 }
 
 /* The label tools ask for the text first, in a small field by the cursor. */
@@ -8390,11 +7963,6 @@ dialog.data-plot-dialog {
   padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-surface);
   min-width: 260px;
-}
-
-.label-prompt-title {
-  color: var(--text-dim);
-  font-size: var(--text-sm);
 }
 
 .label-prompt input {
@@ -8509,12 +8077,6 @@ body.chrome-away [data-editor-edge="right"] {
   background: transparent;
 }
 
-:where(:root:not([data-touch])) .reference-button:hover,
-.reference-button:focus-visible {
-  color: var(--text);
-  background: var(--bg-hover);
-}
-
 .reference-viewport {
   position: relative;
   flex: 1 1 auto;
@@ -8562,13 +8124,6 @@ body.chrome-away [data-editor-edge="right"] {
    A docked window is a section of the side panel: full width, sharing the
    column's height with the panel's own sections, its title bar a heading
    that folds it. */
-:where(:root:not([data-touch])) .floating-window-dock:hover,
-.floating-window-dock:focus-visible,
-:where(:root:not([data-touch])) .floating-window-help:hover,
-.floating-window-help:focus-visible {
-  color: var(--text);
-  background: var(--bg-hover);
-}
 
 .floating-window-help {
   min-height: 0;
@@ -8822,8 +8377,6 @@ body.chrome-away [data-editor-edge="right"] {
    rows, numbers in tabular figures aligned right, names left. */
 .analysis-table {
   width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -8836,8 +8389,6 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 .analysis-table thead th {
-  color: var(--text-dim);
-  font-size: var(--text-xs);
   font-weight: 600;
 }
 
@@ -8871,15 +8422,6 @@ body.chrome-away [data-editor-edge="right"] {
   color: var(--text);
   font-size: var(--text-xs);
   font-weight: 600;
-}
-
-/* A card's own header, where it is no fieldset: the plots. */
-.card-heading {
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 /* In a result card the first label heads it; the rest are its parts. */
@@ -9105,9 +8647,6 @@ body.chrome-away [data-editor-edge="right"] {
   position: absolute;
   top: 14px;
   right: 16px;
-  height: var(--control-h-sm);
-  padding: 0 var(--space-4);
-  font-size: var(--text-xs);
 }
 
 .plot-view-readout {
@@ -9116,17 +8655,10 @@ body.chrome-away [data-editor-edge="right"] {
   right: 16px;
   max-width: 60%;
   padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--glass-border);
   border-radius: var(--radius-sm);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
   box-shadow: var(--shadow-sm);
   font: var(--text-xs)/1.4 var(--font-mono);
   pointer-events: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .plot-view-readout.left {
@@ -9144,10 +8676,6 @@ body.chrome-away [data-editor-edge="right"] {
   /* A long equation scrolls in its row instead of widening the plots. */
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--card-bg);
-  padding: var(--space-5) var(--space-6);
 }
 
 .signal-flow-plots > *,
@@ -9189,8 +8717,6 @@ body.chrome-away [data-editor-edge="right"] {
 .signal-flow-legend-math {
   min-width: 0;
   padding: var(--space-2) 0;
-  font-family: "Latin Modern Math", "STIX Two Math", "Cambria Math", serif;
-  font-size: var(--text-lg);
   text-align: left;
 }
 
@@ -9208,11 +8734,6 @@ body.chrome-away [data-editor-edge="right"] {
   min-height: 0;
 }
 
-:where(:root:not([data-touch])) .signal-flow-legend-remove:hover {
-  color: var(--text);
-  background: var(--bg-hover);
-}
-
 /* A trace's Hold and × at the row's end. */
 .signal-flow-legend-actions {
   display: inline-flex;
@@ -9224,14 +8745,7 @@ body.chrome-away [data-editor-edge="right"] {
   height: 24px;
   padding: 0 var(--space-4);
   border: 0;
-  color: var(--text-dim);
   background: transparent;
-  font-size: var(--text-sm);
-}
-
-:where(:root:not([data-touch])) .signal-flow-legend-hold:hover {
-  color: var(--text);
-  background: var(--bg-hover);
 }
 
 .signal-flow-graph-actions,
@@ -9263,11 +8777,6 @@ body.chrome-away [data-editor-edge="right"] {
   gap: var(--space-4);
 }
 
-.signal-flow-coefficient-name {
-  font-family: "Latin Modern Math", "STIX Two Math", "Cambria Math", serif;
-  font-size: var(--text-lg);
-}
-
 .signal-flow-coefficient-value {
   font-variant-numeric: tabular-nums;
 }
@@ -9280,10 +8789,6 @@ body.chrome-away [data-editor-edge="right"] {
 .signal-flow-optimize,
 .signal-flow-limits {
   min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--card-bg);
-  padding: var(--space-5) var(--space-6);
 }
 
 :is(.analysis-dock, .plots-window) .signal-flow-optimize .signal-flow-spectrum-toggle {
@@ -9319,16 +8824,6 @@ body.chrome-away [data-editor-edge="right"] {
   grid-template-columns: minmax(2.25rem, auto) 5.5rem minmax(0, 7rem) minmax(0, 7rem) 4.5rem 4.5rem;
   justify-content: start;
   gap: var(--space-2);
-}
-
-.signal-flow-optimize-head {
-  color: var(--text-dim);
-  font-size: var(--text-sm);
-}
-
-.signal-flow-optimize-math {
-  font-family: "Latin Modern Math", "STIX Two Math", "Cambria Math", serif;
-  font-size: var(--text-lg);
 }
 
 .signal-flow-optimize-linked {
@@ -9504,8 +8999,6 @@ body.chrome-away [data-editor-edge="right"] {
 
 .signal-flow-optimize-subhead {
   margin-top: var(--space-2);
-  color: var(--text-dim);
-  font-size: var(--text-sm);
 }
 
 .signal-flow-optimize-metric {
@@ -9608,11 +9101,6 @@ body.chrome-away [data-editor-edge="right"] {
 
 .signal-flow-guide-head {
   margin-top: var(--space-4);
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .signal-flow-guide .field-hint {
@@ -9710,11 +9198,6 @@ body.chrome-away [data-editor-edge="right"] {
   from { background-color: transparent; -webkit-backdrop-filter: blur(0) saturate(1); backdrop-filter: blur(0) saturate(1); }
 }
 
-.toolbar-menu:not([hidden]) {
-  animation: menu-in var(--motion-fast) var(--ease-out) backwards;
-  transform-origin: top left;
-}
-
 .component-context-menu:not([hidden]),
 .component-context-menu .context-submenu:not(.context-submenu-scroll) {
   animation: context-menu-in var(--motion-fast) var(--ease-out) backwards;
@@ -9724,11 +9207,6 @@ body.chrome-away [data-editor-edge="right"] {
 .component-context-menu:not([hidden])::before,
 .component-context-menu .context-submenu:not(.context-submenu-scroll)::before {
   animation: glass-in var(--motion-fast) var(--ease-out) backwards;
-}
-
-.component-context-menu .context-submenu.context-submenu-scroll {
-  animation: menu-in var(--motion-fast) var(--ease-out) backwards;
-  transform-origin: top left;
 }
 
 .component-context-menu.opens-left .context-submenu {
@@ -9777,11 +9255,6 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 /* ----- switched-capacitor analysis (switched-cap-ui.js) ----------------- */
-
-.sc-phase-table {
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
 
 .sc-phase-table td {
   padding: var(--space-2) var(--space-5) var(--space-2) 0;
@@ -9840,16 +9313,12 @@ body.chrome-away [data-editor-edge="right"] {
 
 .sc-root-line {
   margin: var(--space-1) 0;
-  font-size: var(--text-sm);
-  color: var(--text-dim);
 }
 
 /* Non-overlap pairs: a square of checkboxes, the rows' names along the top
    and the left, the diagonal blocked. */
 .timing-pairs-matrix {
-  border-collapse: collapse;
   margin-top: var(--space-3);
-  font-size: var(--text-sm);
 }
 
 .timing-pairs-matrix th {
@@ -9905,22 +9374,16 @@ body.chrome-away [data-editor-edge="right"] {
   flex: none;
   min-height: var(--control-h-sm);
   padding: 0 var(--space-5);
-  color: var(--text-dim);
-  font-size: var(--text-sm);
 }
 
 .sizing-group-toggle[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  background: var(--accent-tint);
-  color: var(--accent);
 }
 
 .sizing-grid {
   flex: 1 1 auto;
   max-height: 50vh;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   outline: none;
   user-select: none;
 }
@@ -9933,8 +9396,6 @@ body.chrome-away [data-editor-edge="right"] {
   width: 100%;
   min-width: 100%;
   table-layout: fixed;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -9943,10 +9404,8 @@ body.chrome-away [data-editor-edge="right"] {
   top: 0;
   z-index: 1;
   padding: var(--space-2) var(--space-4);
-  color: var(--text-dim);
   background: var(--bg-elevated);
   border-bottom: 1px solid var(--border);
-  font-size: var(--text-xs);
   font-weight: 600;
   text-align: right;
 }
@@ -9965,11 +9424,6 @@ body.chrome-away [data-editor-edge="right"] {
   color: inherit;
 }
 
-:where(:root:not([data-touch])) .sizing-sort:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
 th[aria-sort="ascending"] .sizing-sort,
 th[aria-sort="descending"] .sizing-sort { color: var(--text); }
 
@@ -9981,8 +9435,6 @@ th[aria-sort="descending"] .sizing-sort { color: var(--text); }
 /* By type: a heading row above each type's parts. */
 .sizing-table tr.sizing-group th {
   padding: var(--space-3) var(--space-4) var(--space-1);
-  color: var(--text-dim);
-  font-size: var(--text-xs);
   font-weight: 600;
   text-align: left;
 }
@@ -10005,10 +9457,7 @@ th[aria-sort="descending"] .sizing-sort { color: var(--text); }
 .sizing-cell {
   height: var(--control-h-sm);
   padding: 0 var(--space-4);
-  overflow: hidden;
   text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   cursor: cell;
 }
 
@@ -10060,7 +9509,7 @@ th[aria-sort="descending"] .sizing-sort { color: var(--text); }
   text-overflow: ellipsis;
   vertical-align: bottom;
 }
-.sizing-chevron { float: right; color: var(--text-dim); font-size: var(--text-xs); }
+.sizing-chevron { float: right; }
 :where(:root:not([data-touch])) .sizing-cell.sizing-label:hover .sizing-choice { color: var(--text); }
 .sizing-cell.sizing-none { background: color-mix(in srgb, var(--bg-elevated) 70%, transparent); cursor: default; }
 .sizing-cell.sizing-draft { color: var(--warn); font-style: italic; }
@@ -10104,12 +9553,8 @@ html.dark[data-accent] {
 :where(:root:not([data-touch])) .toolbar-menu .settings-accent .swatch:hover:not(:disabled),
 .toolbar-menu .settings-accent .swatch:focus-visible {
   flex: none;
-  width: var(--swatch-size);
-  height: var(--swatch-size);
   padding: 0;
   color: inherit;
-  background: var(--swatch);
-  border-radius: 50%;
 }
 
 .toolbar-menu .settings-accent .swatch::after { content: none; }
@@ -10262,12 +9707,6 @@ html.dark[data-accent] {
   color: var(--text-dim);
 }
 
-/* "Allowed" names a group, not one field: drawn as the field names are. */
-.synthesis-section span.signal-flow-source-name {
-  color: var(--text-dim);
-  font-size: var(--text-sm);
-}
-
 .synthesis-allowed {
   display: flex;
   flex-wrap: wrap;
@@ -10291,8 +9730,6 @@ html.dark[data-accent] {
 /* The detail of an Insert choice (notes-window.js openInsert) is dimmed. */
 .notes-insert-detail {
   margin-left: var(--space-8);
-  color: var(--text-dim);
-  font-size: var(--text-xs);
 }
 
 /* A new table's size: a grid of columns by rows to pick from (table-editing.js). */
@@ -10403,7 +9840,6 @@ html.dark[data-accent] {
 .data-plot-scale { display: flex; align-items: center; gap: var(--space-4); }
 .data-plot-view + .data-plot-columns, .field-hint + .data-plot-columns { margin-top: var(--space-6); }
 .data-plot-left-out { flex-basis: 100%; }
-.data-plot-pane-head { color: var(--text-dim); font-size: var(--text-sm); }
 /* Narrow (the window docked), the fields shrink rather than scroll sideways. */
 .data-plot-pane-axes > input,
 .data-plot-pane-axes > select { min-width: 0; max-width: 100%; }
@@ -10463,7 +9899,7 @@ html.dark[data-accent] {
    highlighted in them. */
 .notes-find { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); }
 .notes-find-input { flex: 1 1 auto; min-width: 6em; }
-.notes-find-count { min-width: 6em; color: var(--text-dim); font-size: var(--text-sm); text-align: right; white-space: nowrap; }
+.notes-find-count { min-width: 6em; text-align: right; white-space: nowrap; }
 .notes-find-step, .notes-find-close { min-width: 24px; padding: 0 var(--space-2); }
 ::highlight(notes-find) { background-color: var(--accent-mid); }
 ::highlight(notes-find-current) { background-color: var(--accent-strong); color: var(--text); }
@@ -10542,14 +9978,12 @@ html.dark[data-accent] {
 .answer-test { width: 94vw; max-width: none; }
 .answer-test .ai-preview { height: 76vh; max-height: none; }
 .answer-test .ai-preview svg { max-height: none; }
-.ai-preview svg { display: block; width: 100%; height: 100%; max-height: calc(40vh - 2 * var(--space-4)); }
+.ai-preview svg { max-height: calc(40vh - 2 * var(--space-4)); }
 .ai-warnings { margin: 0; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-10); max-height: 8rem; overflow-y: auto; color: var(--danger); background: var(--danger-tint); border-radius: var(--radius-sm); font-size: var(--text-sm); }
 .notes-diff {
   flex: 1 1 auto;
   min-height: 6rem;
   overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   font: var(--text-sm) / 1.5 var(--font-mono);
 }
 .notes-diff-line { min-height: 1.5em; padding: 0 var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -11056,11 +10490,7 @@ html.dark[data-accent] {
   height: auto;
   margin-inline: auto;
   padding: var(--space-2) var(--space-5);
-  border: 1px solid var(--glass-border);
   border-radius: var(--radius-pill);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
   box-shadow: var(--glass-shadow);
   pointer-events: none;
 }
@@ -11130,8 +10560,6 @@ html.dark[data-accent] {
 :root[data-layout] .toolbar-menu-group {
   min-height: 44px;
   justify-content: flex-start;
-  background: transparent;
-  border-color: transparent;
 }
 
 :root[data-layout] .toolbar-menu-group::after {
@@ -11342,12 +10770,8 @@ html.dark[data-accent] {
   height: 32px;
   min-height: 0;
   padding: 0 var(--space-4);
-  border: 1px solid var(--glass-border);
   border-radius: var(--radius-pill);
   color: var(--text-dim);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
   box-shadow: var(--glass-shadow);
   font-size: var(--text-sm, 13px);
 }
@@ -11576,12 +11000,6 @@ html.dark[data-accent] {
   border: 2px solid var(--accent);
   border-radius: 50%;
   box-shadow: var(--shadow-window);
-}
-
-.loupe svg {
-  display: block;
-  width: 100%;
-  height: 100%;
 }
 
 /* A cross at the point under the finger. */
