@@ -5307,7 +5307,6 @@ export class Circuit {
    *  be installed; failed component edits are rolled back by the model. */
   rerouteNet(net, moved = null) {
     this.invalidateRoutingCache();
-    const env = this._netEnv(net.id);
     const anchors = net.anchorWorlds();
     let previousPaths = net.paths();
     // A non-translation transform (rotate/mirror) relocates terminals in a way
@@ -5315,7 +5314,7 @@ export class Circuit {
     if (moved === 'refresh') {
       // A refresh can fail, but it never erases a route that was valid
       // merely because the new layout is unroutable.
-      return this._layoutNetFresh(net, env, previousPaths, moved, { resync: false }) || this._rerouteFailure(net, moved);
+      return this._layoutNetFresh(net, this._netEnv(net.id), previousPaths, moved, { resync: false }) || this._rerouteFailure(net, moved);
     }
     // A complete same-delta set move is a rigid translation, including
     // junction-ending branches whose second endpoint cannot be classified as
@@ -5354,14 +5353,14 @@ export class Circuit {
         const branches = net.branches?.map(translatePath) || null;
         const route = translatePath(net.route);
         const translatedPaths = [...(branches || []), ...(route ? [route] : [])];
-        const rigidEnv = {
-          ...env,
-          rects: [...this.components.values()]
-            .filter((component) => component.type !== 'solder' && !moved.has(component.refdes))
-            .map((component) => component.bboxWorld()),
-        };
-        if (translatedPaths.some((path) => !automaticMovePathSafe(path, rigidEnv))) {
-          return this._layoutStuck(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
+        const rects = [...this.components.values()]
+          .filter((component) => component.type !== 'solder' && !moved.has(component.refdes))
+          .map((component) => component.bboxWorld());
+        const safe = (env) => translatedPaths.every((path) => automaticMovePathSafe(path, env));
+        // Usually no body is near, and then the check does not need the routing
+        // data: a selection of many nets makes that data again for each net.
+        if (!safe({ rects }) && !safe({ ...this._netEnv(net.id), rects })) {
+          return this._layoutStuck(net, this._netEnv(net.id), previousPaths, moved) || this._rerouteFailure(net, moved);
         }
         net.branches = branches;
         net.route = route;
@@ -5372,6 +5371,7 @@ export class Circuit {
         return this._rerouted(net, previousPaths, moved);
       }
     }
+    const env = this._netEnv(net.id);
     // A pin can be on the middle of a branch. The branch ends there
     // first, because only the end of a branch can follow a move.
     const pinsBefore = moved instanceof Map && moved.size > 0
@@ -5632,6 +5632,8 @@ export class Circuit {
     const covers = (net) => crossNetOverlaps([net, ...[...this.nets.values()].filter((other) => other !== net)]
       .map((one) => ({ id: one.id, paths: this._explicitBranches(one) })))
       .filter(({ key, otherKey }) => [key, otherKey].some((name) => name.startsWith(`${net.id}:`))).length;
+    // Usually no wire is on a different net's wire: one look at the drawing shows it.
+    if (!crossNetOverlaps([...this.nets.values()].map((net) => ({ id: net.id, paths: this._explicitBranches(net) }))).length) return;
     for (const id of ids) {
       const net = this.nets.get(id);
       if (!net || net.allowDiagonal || !covers(net)) continue;
