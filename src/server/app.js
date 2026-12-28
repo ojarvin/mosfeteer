@@ -9,7 +9,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
@@ -20,7 +20,7 @@ import { settledHistory } from '../core/save-history.js';
 import { nextSavedNames } from '../core/model.js';
 import {
   absolutePath, browseFolder, browseNearestFolder, deleteDocumentFile, describeDocument, documentNameFromPath, documentPathFor,
-  fileRevision, isJsonFile, listDocuments, loadDocumentFile, readDocumentFile, readPreviousState, serializeDocument, validDocumentName, writeFileAtomic,
+  fileRevision, httpError, isJsonFile, listDocuments, loadDocumentFile, readDocumentFile, readPreviousState, serializeDocument, validDocumentName, writeFileAtomic,
 } from './documents.js';
 import { findChromium, printReportToPdf, printSvgToPdf } from './browser.js';
 import { svgPixelSize, svgString } from '../core/render.js';
@@ -61,10 +61,6 @@ function commandCircuitName(value) {
   let name;
   try { name = decodeURIComponent(value); } catch { return null; }
   return /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name) ? name : null;
-}
-
-function httpError(message, status = 400, code) {
-  return Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 }
 
 /** Exact analysis results carry BigInt numerators: written as digits. */
@@ -191,9 +187,7 @@ export async function startApp({
     if (name === activeName) return;
     activeName = name;
     try {
-      await mkdir(dataRoot, { recursive: true });
-      await writeFile(`${activeFile}.tmp`, JSON.stringify({ active: name, ts: Date.now() }));
-      await rename(`${activeFile}.tmp`, activeFile);
+      await writeFileAtomic(activeFile, JSON.stringify({ active: name, ts: Date.now() }));
     } catch (error) {
       log(`warning: cannot persist active circuit: ${error.message}`);
     }

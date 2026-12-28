@@ -5,9 +5,10 @@
  */
 
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { writeFileAtomic } from './documents.js';
 
 const MAX_RECENT = 12;
 
@@ -23,12 +24,7 @@ export function createSettingsStore(file) {
 
   const persist = () => {
     const snapshot = JSON.stringify(settings, null, 2);
-    writes = writes.catch(() => {}).then(async () => {
-      await mkdir(dirname(file), { recursive: true });
-      const temp = `${file}.tmp`;
-      await writeFile(temp, snapshot);
-      await rename(temp, file);
-    });
+    writes = writes.catch(() => {}).then(() => writeFileAtomic(file, snapshot));
     return writes;
   };
 
