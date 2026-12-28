@@ -158,7 +158,10 @@ export function restoreDraft(text = windowSession.draft) {
   }
 }
 
+/** A path as the reader sees it: `~` for the home folder, and the folder and
+ *  the file alone for a design that has no path on a disk (persistence.js). */
 export function displayPath(path) {
+  if (persistence.browserOnly) return String(path || '').replace(/^browser:\/\//, '');
   const home = editor.workspaceState?.home;
   return home && path && (path === home || path.startsWith(home + (editor.workspaceState.sep || '/')))
     ? `~${path.slice(home.length)}`
@@ -241,7 +244,7 @@ async function refreshCircuitList() {
       group.label = name;
       for (const item of items) {
         const option = new Option(label(item), item.path);
-        option.title = item.path;
+        option.title = displayPath(item.path);
         group.append(option);
       }
       children.push(group);
@@ -261,7 +264,7 @@ async function refreshCircuitList() {
   }
   circuitSelectEl.value = editor.currentDocumentPath || '';
   circuitSelectEl.title = editor.currentDocumentPath
-    ? editor.currentDocumentPath
+    ? displayPath(editor.currentDocumentPath)
     : persistence.browserOnly ? 'Open a design file or a folder of designs' : `Open a design from ${editor.workspaceState.workspace}`;
 }
 
@@ -1069,7 +1072,7 @@ export function renderSaveState() {
   if (revealDocumentBtn) revealDocumentBtn.disabled = persistence.browserOnly || !editor.currentDocumentPath;
   const renameButton = document.getElementById('btn-rename-document');
   if (renameButton) renameButton.disabled = !canRenameDocument() || editor.saveInFlight > 0;
-  setAttr(circuitNameEl, 'title', editor.currentDocumentPath ? `Design name · ${editor.currentDocumentPath}` : 'Design name');
+  setAttr(circuitNameEl, 'title', editor.currentDocumentPath ? `Design name · ${displayPath(editor.currentDocumentPath)}` : 'Design name');
   renderDeleteWording();
   const saveButton = document.getElementById('btn-save');
   if (saveButton) {
@@ -1077,8 +1080,8 @@ export function renderSaveState() {
     const copyName = savesAsCopy();
     saveButton.disabled = !(dirty || copyName) || editor.saveInFlight > 0;
     setAttr(saveButton, 'title', copyName ? `Save as a copy named “${copyName}” (Ctrl/Cmd+S)`
-      : dirty ? `Save (Ctrl/Cmd+S) · unsaved changes${editor.currentDocumentPath ? ` to ${editor.currentDocumentPath}` : ''}`
-        : editor.currentDocumentPath ? `Saved · ${editor.currentDocumentPath}` : 'Save (Ctrl/Cmd+S)');
+      : dirty ? `Save (Ctrl/Cmd+S) · unsaved changes${editor.currentDocumentPath ? ` to ${displayPath(editor.currentDocumentPath)}` : ''}`
+        : editor.currentDocumentPath ? `Saved · ${displayPath(editor.currentDocumentPath)}` : 'Save (Ctrl/Cmd+S)');
   }
 }
 

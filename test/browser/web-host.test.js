@@ -108,6 +108,11 @@ describe('browser-only, on a web host', { skip: browserSkip() }, () => {
     await h.evaluate(`document.getElementById('btn-workspace').click()`);
     await h.until(`/cannot open a folder/.test(document.getElementById('status-message').textContent)`);
 
+    // The delete dialog names the design, and not an address of the program.
+    await h.evaluate(`document.getElementById('btn-delete-circuit').click()`);
+    assert.equal(await h.evaluate(`document.getElementById('delete-dialog-message').textContent`), 'This permanently deletes My designs/bias.json. This cannot be undone.');
+    await h.evaluate(`document.getElementById('delete-dialog').close('')`);
+
     // Save as: a name, as there is no file dialog.
     await h.evaluate(`document.getElementById('btn-save-as').click()`);
     await h.until(`document.activeElement?.closest('.label-prompt')`);
