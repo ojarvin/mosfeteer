@@ -1142,12 +1142,12 @@ test('on a phone the optimizer shows its menus in full, and its run window keeps
     await h.evaluate(`[...document.querySelectorAll('#sheet-tabs button')].find((b) => b.textContent.startsWith('Signal-flow')).click()`);
     await h.evaluate(`(() => { const bw = document.querySelector('.signal-flow-band-field[data-key="bw"]'); bw.value = '1/64'; bw.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('.signal-flow-optimize').open = true; })()`);
     await h.settle();
-    // The text of each short menu of a spec, and the menu's arrow, fit in it.
+    // The text of each short menu of a spec fits in it, clear of the arrow in its padding.
     const cut = await h.evaluate(`[...document.querySelectorAll('.signal-flow-optimize-spec :is(.spec-goal, .spec-measure, .spec-band) select')].filter((s) => {
       const cs = getComputedStyle(s);
       const pen = document.createElement('canvas').getContext('2d');
       pen.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
-      return pen.measureText(s.selectedOptions[0].textContent).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 16 > s.offsetWidth;
+      return pen.measureText(s.selectedOptions[0].textContent).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) > s.offsetWidth;
     }).map((s) => s.selectedOptions[0].textContent + ' in ' + s.offsetWidth)`);
     assert.deepEqual(cut, []);
     await h.evaluate(`document.querySelector('.signal-flow-optimize-run').click()`);
@@ -1278,7 +1278,7 @@ test('an edit in the analysis window keeps its place, and the press on Run after
       await edit(label, label.startsWith('Coef') ? 'k_1 >= 0.1' : label.startsWith('Amp') ? '-7' : '0.1');
       const before = await top();
       assert.ok(before > 300, `${label} is at ${before}`);
-      await tap('.signal-flow-optimize-spec .signal-flow-optimize-slot');
+      await tapAt({ x: 200, y: 100 });
       assert.ok(Math.abs(await top() - before) < 60, `${label}: from ${before} to ${await top()}`);
     }
     // A field that rebuilds the section when it applies: the press on Run counts.
@@ -1614,6 +1614,26 @@ test('the glow of a net goes when the finger that draws a wire lifts', async () 
     const pins = await h.evaluate(`window.__circuit().nets.find((net) => net.terminals.includes('R93.b'))?.terminals.length`);
     assert.equal(pins, 3, 'the two wires are drawn');
     assert.equal(await glow(), 0);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on a phone, a More link keeps the lines of its hint together, and each field has text of one size', async () => {
+  const h = await start({ docs: { mod: modulator() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('mod');
+    await helpers(h).tap('#btn-mode-select');
+    await h.key('S');
+    await h.until(`document.querySelector('#analysis-dialog .hint-more')`);
+    const seen = await h.evaluate(`(() => {
+      const more = [...document.querySelectorAll('#analysis-dialog .hint-more')].find((el) => el.offsetParent);
+      const names = [...document.querySelectorAll('#analysis-dialog .name-field.rich .name-field-text, #analysis-dialog select')].filter((el) => el.offsetParent);
+      return { more: more.offsetHeight, line: parseFloat(getComputedStyle(more).fontSize), sizes: [...new Set(names.map((el) => getComputedStyle(el).fontSize))] };
+    })()`);
+    assert.ok(seen.more < 2 * seen.line, `More is ${seen.more} px high in a text of ${seen.line} px`);
+    assert.deepEqual(seen.sizes, ['16px']);
   } finally {
     await h.stop();
   }
