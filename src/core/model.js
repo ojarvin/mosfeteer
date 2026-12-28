@@ -2782,18 +2782,41 @@ export class Net {
     this.branches = opts.branches ? opts.branches.map((p) => clonePath(p, this.allowDiagonal)) : null;
   }
 
-  terminalCount() {
-    return this.terminals.length;
-  }
-
   /** World points of the terminals in connection order. */
   terminalWorlds() {
-    return this.terminals.map(({ comp, term }) => this.circuit.components.get(comp)?.terminalWorld(term));
+    return this.terminals.map(({ comp, term }) => this.circuit.components.get(comp)?.terminalWorld(term)).filter(Boolean);
   }
 
   /** All connection anchors: component terminals plus wire junctions. */
   anchorWorlds() {
-    return [...this.terminalWorlds().filter(Boolean), ...this.junctions];
+    return [...this.terminalWorlds(), ...this.junctions];
+  }
+
+  /** Make a pin a member of the net, if it is not one. */
+  addTerminal({ comp, term }) {
+    if (!this.terminals.some((t) => t.comp === comp && t.term === term)) this.terminals.push({ comp, term });
+  }
+
+  /** Make a point a junction of the net, if it is not one. */
+  addJunction({ x, y }) {
+    if (!this.junctions.some((p) => p.x === x && p.y === y)) this.junctions.push({ x, y });
+  }
+
+  /** The polylines that the net keeps: its branches, or its one route. */
+  drawn() {
+    if (this.branches?.length) return this.branches;
+    return this.route?.length >= 2 ? [this.route] : [];
+  }
+
+  /** Copies of the kept polylines. */
+  drawnPaths() {
+    return this.drawn().map((path) => clonePath(path, this.allowDiagonal));
+  }
+
+  /** Keep `paths` as the branches of the net. The first one is its route. */
+  setPaths(paths) {
+    this.branches = paths.length ? paths.map((path) => clonePath(path, this.allowDiagonal)) : null;
+    this.route = this.branches && clonePath(this.branches[0], this.allowDiagonal);
   }
 
   /** Resulting wire polyline (grid points). Auto-laid-out unless a route was set.
@@ -2804,27 +2827,22 @@ export class Net {
     if (this.route && this.route.length >= 2) return this.route.slice();
     if (this.branches && this.branches.length) return this.branches[0].slice();
     const anchors = this.anchorWorlds();
-    if (anchors.length === 0) return [];
     // A marker standing on its pin: the anchors coincide and there is no wire
     // to draw. Say so before building a routing environment (rebuilt after
     // each edit, and paths() is asked for many times a frame).
-    if (anchors.every((point) => point.x === anchors[0].x && point.y === anchors[0].y)) return [];
-    const env = this.circuit._netEnv(this.id);
-    if (anchors.length === 2) {
-      // Match the editor preview: two-terminal nets escape each pin one cell
-      // outward before bending, so a committed wire never drills a body.
-      return smartRoute(anchors[0], anchors[1], env) || [];
-    }
+    if (anchors.every((point) => samePoint(point, anchors[0]))) return [];
+    // Match the editor preview: two-terminal nets escape each pin one cell
+    // outward before bending, so a committed wire never drills a body.
     // Multi-terminal managed geometry must be materialized by a successful
     // balanced layout.  Do not silently synthesize an obstacle-free fallback
     // here: that can make an unrouted net appear connected through bodies.
-    return [];
+    return (anchors.length === 2 && smartRoute(...anchors, this.circuit._netEnv(this.id))) || [];
   }
 
   /** Canonical editable paths. Automatic nets are deliberately not materialized. */
   paths() {
-    if (this.branches && this.branches.length) return this.branches.map((p) => clonePath(p, this.allowDiagonal));
-    if (this.route && this.route.length >= 2) return [clonePath(this.route, this.allowDiagonal)];
+    const drawn = this.drawnPaths();
+    if (drawn.length) return drawn;
     const pts = this.points();
     return pts.length >= 2 ? [pts] : [];
   }
@@ -2879,6 +2897,26 @@ export class Net {
   }
 }
 
+const copies = (items) => items.map((item) => ({ ...item }));
+
+/** A copy of what an edit of the topology can change in a net. */
+const netState = ({ name, analysis, preserveEmpty, allowDiagonal, terminals, route, branches, junctions, wireStyles }) => ({
+  name,
+  preserveEmpty,
+  allowDiagonal,
+  analysis: { ...analysis },
+  terminals: copies(terminals),
+  route: route && copies(route),
+  branches: branches && branches.map(copies),
+  junctions: copies(junctions),
+  wireStyles: { ...wireStyles },
+});
+
+/** A copy of what an edit of the topology can change in a label. */
+const labelState = ({ netId, owner, offset, anchor, _text }) => ({
+  netId, owner, offset: offset && { ...offset }, anchor: anchor && { ...anchor }, _text,
+});
+
 const isDiagonalSegment = (a, b) => a.x !== b.x && a.y !== b.y;
 
 /** True when a polyline contains an authored diagonal segment. */
@@ -2929,61 +2967,26 @@ function wireTargetIdentity(options) {
   return null;
 }
 
-function validateWireTarget(circuit, P, identity) {
-  if (!identity || typeof identity.netId !== 'string' || !Number.isInteger(identity.pathIndex) ||
-      !Number.isInteger(identity.segmentIndex) || !identity.point ||
-      !Number.isFinite(identity.point.x) || !Number.isFinite(identity.point.y) ||
-      identity.point.x !== snap(identity.point.x) || identity.point.y !== snap(identity.point.y)) {
+function validateWireTarget(circuit, P, { netId, pathIndex, segmentIndex, point }) {
+  const net = circuit.nets.get(netId);
+  const path = net?.paths()[pathIndex];
+  if (!path || !(segmentIndex > 0 && segmentIndex < path.length) || !point || !samePoint(point, snapPoint(point.x, point.y))) {
     throw new Error('the wire that you selected as the target is not there now. Select it again.');
   }
-  const targetNet = circuit.nets.get(identity.netId);
-  const paths = targetNet?.paths() || [];
-  const path = paths[identity.pathIndex];
-  if (!path || identity.segmentIndex <= 0 || identity.segmentIndex >= path.length) {
-    throw new Error('the wire that you selected as the target is not there now. Select it again.');
-  }
-  const targetPoint = { x: identity.point.x, y: identity.point.y };
-  if (targetPoint.x !== P.x || targetPoint.y !== P.y ||
-      !pointOnPath(targetPoint, [path[identity.segmentIndex - 1], path[identity.segmentIndex]])) {
+  if (!samePoint(point, P) || !pointOnPath(point, [path[segmentIndex - 1], path[segmentIndex]])) {
     throw new Error('the point is not on the wire that you selected as the target');
   }
-  const first = path[0];
-  const last = path[path.length - 1];
-  return {
-    targetNet,
-    targetPoint,
-    targetIsInterior: targetPoint.x !== first.x || targetPoint.y !== first.y ?
-      (targetPoint.x !== last.x || targetPoint.y !== last.y) : false,
-  };
-}
-
-function inferWireTarget(circuit, P) {
-  const hits = new Map();
-  for (const net of circuit.nets.values()) {
-    const paths = circuit._explicitBranches(net);
-    for (let pathIndex = 0; pathIndex < paths.length; pathIndex++) {
-      const path = paths[pathIndex];
-      for (let segmentIndex = 1; segmentIndex < path.length; segmentIndex++) {
-        if (pointOnPath(P, [path[segmentIndex - 1], path[segmentIndex]])) {
-          hits.set(net.id, { targetNet: net, targetPoint: P, targetIsInterior: true });
-          break;
-        }
-      }
-    }
-  }
-  if (hits.size > 1) throw new Error('the wire can end at more than one point. Select one target.');
-  return hits.values().next().value || null;
+  return net;
 }
 
 function resolveWireTarget(circuit, point, identity = null) {
-  if (identity) return validateWireTarget(circuit, point, identity).targetNet;
-  for (const net of circuit.nets.values()) {
-    for (const terminal of net.terminals) {
-      const position = circuit.getComponent(terminal.comp).terminalWorld(terminal.term);
-      if (position.x === point.x && position.y === point.y) return net;
-    }
-  }
-  return inferWireTarget(circuit, point)?.targetNet || null;
+  if (identity) return validateWireTarget(circuit, point, identity);
+  const nets = [...circuit.nets.values()];
+  const atPin = nets.find((net) => net.terminalWorlds().some((pin) => samePoint(pin, point)));
+  if (atPin) return atPin;
+  const hits = nets.filter((net) => net.drawn().some((path) => pointOnPath(point, path)));
+  if (hits.length > 1) throw new Error('the wire can end at more than one point. Select one target.');
+  return hits[0] || null;
 }
 
 /** Return whether two points are already connected by explicit net topology.
@@ -2991,7 +2994,7 @@ function resolveWireTarget(circuit, point, identity = null) {
  * junction there; otherwise a same-net wirePointTo can accidentally add a
  * redundant branch or turn a crossing into an implicit join. */
 function wirePointsConnected(net, from, to, circuit, targetPathIndex = null) {
-  const paths = circuit._explicitBranches(net);
+  const paths = net.drawnPaths();
   const fromPaths = [];
   const toPaths = [];
   for (let i = 0; i < paths.length; i++) {
@@ -3684,19 +3687,11 @@ export class Circuit {
 
 
   _beginComponentEdit(refdes, previous) {
-    const current = this._componentEdit;
-    if (!current) {
-      const topology = this._snapshotNetTopology();
-      const pending = new Set();
-      for (const saved of topology.nets) {
-        if (saved.terminals.some((t) => t.comp === refdes)) pending.add(saved.id);
-      }
-      this._componentEdit = { topology, previous: new Map([[refdes, previous]]), pending };
-      return;
-    }
-    if (!current.previous.has(refdes)) current.previous.set(refdes, previous);
-    for (const saved of current.topology.nets) {
-      if (saved.terminals.some((t) => t.comp === refdes)) current.pending.add(saved.id);
+    this._componentEdit ??= { topology: this._snapshotNetTopology(), previous: new Map(), pending: new Set() };
+    const { topology, previous: transforms, pending } = this._componentEdit;
+    if (!transforms.has(refdes)) transforms.set(refdes, previous);
+    for (const { net, state } of topology.nets) {
+      if (state.terminals.some((t) => t.comp === refdes)) pending.add(net.id);
     }
   }
 
@@ -5044,7 +5039,7 @@ export class Circuit {
     const wires = [];
     for (const n of this.nets.values()) {
       if (excluded.has(n.id)) continue;
-      wires.push(...this._explicitBranches(n));
+      wires.push(...n.drawnPaths());
     }
     // Labels steer by their visible text, not their grid-rounded boxes.
     const labelRects = [];
@@ -5088,30 +5083,15 @@ export class Circuit {
     // invariant, so validate only against stationary component bodies before
     // installing; failures retain the existing component-edit rollback.
     if (moved instanceof Map && moved.size > 0 && net.terminals.length > 0) {
-      let delta = null;
-      let rigid = true;
-      for (const terminal of net.terminals) {
-        const terminalDelta = moved.get(terminal.comp);
-        if (!terminalDelta) {
-          rigid = false;
-          break;
-        }
-        if (!delta) delta = terminalDelta;
-        else if (delta.dx !== terminalDelta.dx || delta.dy !== terminalDelta.dy) {
-          rigid = false;
-          break;
-        }
-        const terminalMove = terminalDelta.terminals?.get(terminal.term);
-        if (terminalMove &&
-            (terminalMove.before.x !== terminalMove.after.x || terminalMove.before.y !== terminalMove.after.y) &&
-            (terminalMove.before.x !== terminalMove.after.x - delta.dx ||
-             terminalMove.before.y !== terminalMove.after.y - delta.dy)) {
-          rigid = false;
-          break;
-        }
-      }
+      const delta = moved.get(net.terminals[0].comp);
+      const rigid = net.terminals.every(({ comp, term }) => {
+        const own = moved.get(comp);
+        if (!own || own.dx !== delta.dx || own.dy !== delta.dy) return false;
+        const pin = own.terminals?.get(term);
+        return !pin || samePoint(pin.before, pin.after) || samePoint(pin.before, { x: pin.after.x - delta.dx, y: pin.after.y - delta.dy });
+      });
       const hasGeometry = !!(net.branches?.length || net.route?.length || net.junctions.length);
-      if (rigid && delta && hasGeometry) {
+      if (rigid && hasGeometry) {
         const translatePath = (path) => path?.map((p) => ({
           x: p.x + delta.dx,
           y: p.y + delta.dy,
@@ -5144,8 +5124,8 @@ export class Circuit {
       ? net.terminals.map((terminal) => this._pinBefore(terminal, moved)?.before).filter(Boolean)
       : [];
     if (this._splitBranchesAt(net, pinsBefore)) previousPaths = net.paths();
-    const drawn = pinsBefore.length && this._pathsConnect(this._explicitBranches(net), pinsBefore)
-      ? { branches: this._explicitBranches(net), junctions: net.junctions, wireStyles: { ...net.wireStyles } }
+    const drawn = pinsBefore.length && this._pathsConnect(net.drawnPaths(), pinsBefore)
+      ? { branches: net.drawnPaths(), junctions: net.junctions, wireStyles: { ...net.wireStyles } }
       : null;
     // Partial set moves preserve unselected-side wire bodies and re-anchor
     // only their boundary legs. Branches wholly inside the moved set translate
@@ -5182,17 +5162,15 @@ export class Circuit {
       if (rerouted.some((b) => !b)) {
         return this._layoutStuck(net, env, previousPaths, moved, drawnJunctions) || this._rerouteFailure(net, moved);
       }
-      net.branches = rerouted.map((p) => clonePath(p, net.allowDiagonal));
-      net.route = net.branches[0] ? clonePath(net.branches[0], net.allowDiagonal) : null;
+      net.setPaths(rerouted);
       if (moved && moved.size > 0) previousPaths = this._pruneDanglingBranches(net, previousPaths);
       // The new wire can start along the wire that stays.
-      if (parted.size && hasPositiveBranchOverlap(net.branches || [], net.allowDiagonal)) this._reduceNet(net);
+      if (parted.size && hasPositiveBranchOverlap(net.drawn(), net.allowDiagonal)) this._reduceNet(net);
       this._resyncJunctions(net);
       // A branch can end on the middle of a branch that took a new shape.
       // Then the drawn branches end at the junctions first, and move again.
       if (drawn && !this._pathsConnectedToTerminals(net)) {
-        net.branches = drawn.branches;
-        net.route = clonePath(drawn.branches[0], net.allowDiagonal);
+        net.setPaths(drawn.branches);
         net.junctions = drawn.junctions;
         net.wireStyles = drawn.wireStyles;
         if (this._splitBranchesAt(net, drawn.junctions)) return this.rerouteNet(net, moved);
@@ -5336,8 +5314,7 @@ export class Circuit {
       // shared point. One polyline instead can wind through all three arms.
       const paths = steinerBranches(anchors, env);
       if (!paths || paths.length === 0) return false;
-      net.branches = paths.map((p) => clonePath(p, net.allowDiagonal));
-      net.route = paths[0] ? clonePath(paths[0], net.allowDiagonal) : null;
+      net.setPaths(paths);
       net.junctions = this._netJunctions(net, paths);
       return true;
     }
@@ -5361,7 +5338,7 @@ export class Circuit {
    *  diagonals stay as drawn. Returns null for a net with no diagonal (lay it
    *  out fresh instead), else whether any branch changed. */
   rerouteOrthogonalBranches(net) {
-    const paths = this._explicitBranches(net);
+    const paths = net.drawnPaths();
     if (!net.allowDiagonal || !paths.some(pathHasDiagonal)) return null;
     this.invalidateRoutingCache();
     const env = { ...this._netEnv(net.id), allowDiagonal: false };
@@ -5398,10 +5375,10 @@ export class Circuit {
    *  when all the nets of the move are at their new places. */
   separateMovedNets(ids) {
     const covers = (net) => crossNetOverlaps([net, ...[...this.nets.values()].filter((other) => other !== net)]
-      .map((one) => ({ id: one.id, paths: this._explicitBranches(one) })))
+      .map((one) => ({ id: one.id, paths: one.drawnPaths() })))
       .filter(({ key, otherKey }) => [key, otherKey].some((name) => name.startsWith(`${net.id}:`))).length;
     // Usually no wire is on a different net's wire: one look at the drawing shows it.
-    if (!crossNetOverlaps([...this.nets.values()].map((net) => ({ id: net.id, paths: this._explicitBranches(net) }))).length) return;
+    if (!crossNetOverlaps([...this.nets.values()].map((net) => ({ id: net.id, paths: net.drawnPaths() }))).length) return;
     for (const id of ids) {
       const net = this.nets.get(id);
       if (!net || net.allowDiagonal || !covers(net)) continue;
@@ -5635,16 +5612,9 @@ export class Circuit {
    *  with them. */
   _pruneDanglingBranches(net, previousPaths) {
     if (net.terminals.length < 2) return previousPaths;
-    const paths = net.branches && net.branches.length
-      ? net.branches
-      : net.route && net.route.length >= 2 ? [net.route] : [];
+    const paths = net.drawn();
     if (paths.length === 0) return previousPaths;
-    const terminalKeys = new Set(
-      net.terminals
-        .map((t) => this.components.get(t.comp)?.terminalWorld(t.term))
-        .filter(Boolean)
-        .map((p) => `${p.x},${p.y}`)
-    );
+    const terminalKeys = new Set(net.terminalWorlds().map((p) => `${p.x},${p.y}`));
     const junctionKeys = new Set(net.junctions.map((p) => `${p.x},${p.y}`));
     // Occurrences of a point across branches: an endpoint shared by >= 2
     // branches is a junction vertex even when it is not a terminal.
@@ -5661,14 +5631,7 @@ export class Circuit {
       const [branch, segment] = key.split(':').map(Number);
       return indexes.includes(branch) ? [[`${indexes.indexOf(branch)}:${segment}`, style]] : [];
     }));
-    if (kept.length === 0) {
-      net.branches = null;
-      net.route = null;
-      net.junctions = [];
-      return [];
-    }
-    net.branches = kept.map((p) => clonePath(p, net.allowDiagonal));
-    net.route = clonePath(kept[0], net.allowDiagonal);
+    net.setPaths(kept);
     net.junctions = this._netJunctions(net, kept);
     return indexes.map((index) => previousPaths[index]);
   }
@@ -5684,11 +5647,8 @@ export class Circuit {
    *  this is what makes the model agree with the picture. `_pruneDanglingBranches`
    *  does the same, but only on the paths it actually prunes. */
   _resyncJunctions(net) {
-    const paths = net.branches && net.branches.length
-      ? net.branches
-      : net.route && net.route.length >= 2 ? [net.route] : [];
-    if (!paths.length) return;
-    net.junctions = this._netJunctions(net, paths);
+    const paths = net.drawn();
+    if (paths.length) net.junctions = this._netJunctions(net, paths);
   }
 
   /** The junctions a move carries along, as "x,y" -> delta. Each branch
@@ -5830,18 +5790,7 @@ export class Circuit {
    * must not assign Net internals and thereby bypass serialization invariants. */
   createWireNet(opts = {}) {
     this.invalidateRoutingCache();
-    const net = new Net(this, {
-      id: opts.id,
-      name: opts.name,
-      style: opts.style,
-      drawOrder: opts.drawOrder,
-      wireStyles: opts.wireStyles,
-      allowDiagonal: opts.allowDiagonal,
-      route: opts.route,
-      branches: opts.branches,
-      junctions: opts.junctions,
-      preserveEmpty: opts.preserveEmpty !== false,
-    });
+    const net = new Net(this, { ...opts, preserveEmpty: opts.preserveEmpty !== false });
     this._netId += 1;
     if (!opts.id) net.id = `N${this._netId}`;
     else {
@@ -5877,8 +5826,7 @@ export class Circuit {
         const members = [...prior.terminals, ...net.terminals];
         this._mergeNets(prior, [net], members);
         const paths = [...prior.paths(), ...net.paths()];
-        prior.branches = paths.length ? paths.map((p) => clonePath(p, prior.allowDiagonal)) : null;
-        prior.route = prior.branches?.[0] ? clonePath(prior.branches[0], prior.allowDiagonal) : null;
+        prior.setPaths(paths);
         prior.junctions = this._netJunctions(prior, paths);
         owners.set(key, prior);
       }
@@ -5905,92 +5853,49 @@ export class Circuit {
       terminal = this.resolveTerm(target);
       targetPoint = this.getComponent(terminal.comp).terminalWorld(terminal.term);
       targetNet = this.netOfTerminal(terminal);
-    } else if (target && target.netId !== undefined && target.pathIndex !== undefined && target.segmentIndex !== undefined && target.point) {
-      targetNet = this.nets.get(target.netId);
-      if (!targetNet) throw new Error(`unknown wire target net "${target.netId}"`);
-      const targetPaths = targetNet.paths();
-      const targetPath = targetPaths[target.pathIndex];
-      const targetPointRaw = target.point;
-      if (!targetPath || !Number.isInteger(target.segmentIndex) || target.segmentIndex <= 0 || target.segmentIndex >= targetPath.length ||
-          !Number.isFinite(targetPointRaw.x) || !Number.isFinite(targetPointRaw.y) ||
-          targetPointRaw.x !== snap(targetPointRaw.x) || targetPointRaw.y !== snap(targetPointRaw.y)) {
-        throw new Error('wire attachment target identity is invalid');
-      }
-      targetPoint = { x: targetPointRaw.x, y: targetPointRaw.y };
-      const a = targetPath[target.segmentIndex - 1];
-      const b = targetPath[target.segmentIndex];
-      if (!pointOnPath(targetPoint, [a, b])) throw new Error('wire attachment target is not on the selected segment');
+    } else if (target?.point) {
+      targetPoint = { x: target.point.x, y: target.point.y };
+      targetNet = validateWireTarget(this, targetPoint, target);
+      const targetPath = targetNet.paths()[target.pathIndex];
       // Extending this same path can make a preselected interior target its
       // new endpoint before attachment. Preserve that pre-mutation intent.
-      targetIsInterior = target.interior === true || !((targetPoint.x === targetPath[0].x && targetPoint.y === targetPath[0].y) ||
-        (targetPoint.x === targetPath.at(-1).x && targetPoint.y === targetPath.at(-1).y));
+      targetIsInterior = target.interior === true || ![targetPath[0], targetPath.at(-1)].some((end) => samePoint(end, targetPoint));
     } else throw new Error('wire attachment must target an existing wire with explicit identity or a terminal');
 
-    const landed = path[endpointIndex];
-    if (!landed || landed.x !== targetPoint.x || landed.y !== targetPoint.y) {
-      throw new Error('wire endpoint is not exactly landed on the attachment target');
-    }
+    if (!samePoint(path[endpointIndex], targetPoint)) throw new Error('wire endpoint is not exactly landed on the attachment target');
 
-    if (targetNet === net) {
-      if (terminal && !net.terminals.some((t) => t.comp === terminal.comp && t.term === terminal.term)) net.terminals.push(terminal);
-      targetPoint = targetPoint || path[endpointIndex];
-      this._replaceWireEndpoint(net, pathIndex, endpointIndex, targetPoint, terminal);
-      if (!terminal && targetIsInterior && !net.junctions.some((p) => p.x === targetPoint.x && p.y === targetPoint.y)) {
-        net.junctions.push({ ...targetPoint });
-      }
+    // Attaching a floating managed island to an otherwise unconnected terminal
+    // does not require promotion; retain its explicit orthogonal geometry.
+    if (targetNet === net || !targetNet) {
+      if (terminal) net.addTerminal(terminal);
+      this._replaceWireEndpoint(net, pathIndex, endpointIndex, targetPoint);
+      if (targetIsInterior) net.addJunction(targetPoint);
       this._syncInterfacePinLabels(net, { enforceName: true });
       this.syncJunctionSolders();
       return net;
     }
-    // Attaching a floating managed island to an otherwise unconnected terminal
-    // does not require promotion; retain its explicit orthogonal geometry.
-    if (!targetNet && terminal) {
-      if (!net.terminals.some((t) => t.comp === terminal.comp && t.term === terminal.term)) net.terminals.push({ ...terminal });
-      this._replaceWireEndpoint(net, pathIndex, endpointIndex, targetPoint, terminal);
-      this._syncInterfacePinLabels(net, { enforceName: true });
-      return net;
-    }
-    const sourceEntries = this._pathEntries(net);
-    const targetEntries = targetNet ? this._pathEntries(targetNet) : [];
-    if (targetNet && targetNet !== net) this._mergeNameConflict([net, targetNet], { allowConflict: true });
-    const allEntries = [...targetEntries, ...sourceEntries];
-    const members = [...(targetNet?.terminals || []), ...(net.terminals || [])];
-    if (terminal) members.push(terminal);
-    const unique = [];
-    for (const t of members) if (!unique.some((q) => q.comp === t.comp && q.term === t.term)) unique.push({ ...t });
-    const sourceEntry = allEntries[targetEntries.length + pathIndex];
-    if (sourceEntry) {
-      sourceEntry.points[endpointIndex === 0 ? 0 : sourceEntry.points.length - 1] = { ...targetPoint };
-      if (endpointIndex === 0) sourceEntry.start = terminal || null;
-      else sourceEntry.end = terminal || null;
-    }
-    const keep = targetNet || net;
-    keep.allowDiagonal = keep.allowDiagonal || net.allowDiagonal || !!targetNet?.allowDiagonal;
-    if (targetNet && targetNet !== net) this._mergeNets(keep, [net], unique, { allowNameConflict: true });
-    else keep.terminals = unique;
-    const merged = this._splitBranchesPreservingStyles(keep, allEntries.map((entry) => clonePath(entry.points, keep.allowDiagonal)), terminal ? [] : [targetPoint]);
-    keep.branches = merged;
-    keep.route = merged[0] ? clonePath(merged[0], keep.allowDiagonal) : null;
-    keep.junctions = this._netJunctions(keep, merged);
-    if (!terminal && !keep.junctions.some((p) => p.x === targetPoint.x && p.y === targetPoint.y)) {
-      keep.junctions.push({ ...targetPoint });
-    }
-    this._syncInterfacePinLabels(keep, { enforceName: true });
+    this._mergeNameConflict([net, targetNet], { allowConflict: true });
+    path[endpointIndex] = { ...targetPoint };
+    const merged = [...targetNet.paths(), ...paths].map(cloneLiteralPath);
+    const members = [...targetNet.terminals, ...net.terminals, ...(terminal ? [terminal] : [])];
+    targetNet.allowDiagonal = targetNet.allowDiagonal || net.allowDiagonal;
+    this._mergeNets(targetNet, [net], members, { allowNameConflict: true });
+    targetNet.setPaths(this._splitBranchesPreservingStyles(targetNet, merged.map((points) => clonePath(points, targetNet.allowDiagonal)), terminal ? [] : [targetPoint]));
+    targetNet.junctions = this._netJunctions(targetNet, targetNet.branches);
+    if (!terminal) targetNet.addJunction(targetPoint);
+    this._syncInterfacePinLabels(targetNet, { enforceName: true });
     this.syncJunctionSolders();
-    return keep;
+    return targetNet;
   }
 
-  _replaceWireEndpoint(net, pathIndex, endpointIndex, point, terminal = null) {
+  _replaceWireEndpoint(net, pathIndex, endpointIndex, point) {
     this.invalidateRoutingCache();
-    const source = net.branches && net.branches.length ? net.branches : net.route ? [net.route] : [];
-    if (!source[pathIndex]) return;
-    source[pathIndex][endpointIndex === 0 ? 0 : source[pathIndex].length - 1] = { ...point };
-    net.branches = source.map((p) => clonePath(p, net.allowDiagonal));
-    net.route = clonePath(net.branches[0], net.allowDiagonal);
-    if (terminal && !net.terminals.some((t) => t.comp === terminal.comp && t.term === terminal.term)) net.terminals.push({ ...terminal });
+    const paths = net.drawnPaths();
+    if (!paths[pathIndex]) return;
+    paths[pathIndex][endpointIndex === 0 ? 0 : paths[pathIndex].length - 1] = { ...point };
+    net.setPaths(paths);
     net.junctions = this._netJunctions(net, net.branches);
     this._reduceNet(net);
-    this.syncJunctionSolders();
   }
 
   /** Snapshot net topology before a compound operation.  Net
@@ -5999,64 +5904,21 @@ export class Circuit {
   _snapshotNetTopology() {
     return {
       netId: this._netId,
-      nets: [...this.nets].map(([id, net]) => ({
-        id,
-        net,
-        name: net.name,
-        analysis: { ...(net.analysis || {}) },
-        preserveEmpty: net.preserveEmpty,
-        allowDiagonal: net.allowDiagonal,
-        terminals: net.terminals.map((t) => ({ ...t })),
-        route: net.route ? clonePath(net.route, net.allowDiagonal) : null,
-        branches: net.branches ? net.branches.map((p) => clonePath(p, net.allowDiagonal)) : null,
-        junctions: net.junctions.map((p) => ({ ...p })),
-        wireStyles: { ...net.wireStyles },
-      })),
-      labels: [...this.labels].map(([id, label]) => ({
-        id,
-        label,
-        netId: label.netId,
-        owner: label.owner,
-        offset: label.offset ? { ...label.offset } : null,
-        anchor: label.anchor ? { ...label.anchor } : null,
-        text: label._text,
-      })),
+      nets: [...this.nets.values()].map((net) => ({ net, state: netState(net) })),
+      labels: [...this.labels.values()].map((label) => ({ label, state: labelState(label) })),
     };
   }
 
   _restoreNetTopology(snapshot) {
     this._netId = snapshot.netId;
     this.nets.clear();
-    for (const saved of snapshot.nets) {
-      const net = saved.net;
-      net.name = saved.name;
-      net.analysis = { ...(saved.analysis || {}) };
-      net.preserveEmpty = saved.preserveEmpty;
-      net.allowDiagonal = saved.allowDiagonal === true;
-      net.terminals = saved.terminals.map((t) => ({ ...t }));
-      net.route = saved.route ? clonePath(saved.route, net.allowDiagonal) : null;
-      net.branches = saved.branches ? saved.branches.map((p) => clonePath(p, net.allowDiagonal)) : null;
-      net.junctions = saved.junctions.map((p) => ({ ...p }));
-      net.wireStyles = { ...saved.wireStyles };
-      this.nets.set(saved.id, net);
-    }
+    for (const { net, state } of snapshot.nets) this.nets.set(net.id, Object.assign(net, netState(state)));
     this.labels.clear();
-    for (const saved of snapshot.labels || []) {
-      const label = saved.label;
-      label.netId = saved.netId;
-      label.owner = saved.owner;
-      label.offset = saved.offset ? { ...saved.offset } : null;
-      label.anchor = saved.anchor ? { ...saved.anchor } : label.anchor;
-      label._text = saved.text;
-      this.labels.set(saved.id, label);
-    }
+    for (const { label, state } of snapshot.labels) this.labels.set(label.id, Object.assign(label, labelState(state)));
   }
 
-
   _pathsConnectedToTerminals(net) {
-    return this._pathsConnect(this._explicitBranches(net), net.terminals
-      .map((t) => this.components.get(t.comp)?.terminalWorld(t.term))
-      .filter(Boolean));
+    return this._pathsConnect(net.drawnPaths(), net.terminalWorlds());
   }
 
   /** Whether `paths` are one piece of wire that reaches each of the points. */
@@ -6165,7 +6027,7 @@ export class Circuit {
         const [branch, segment] = key.split(':').map(Number);
         wireStyles[`${offset + branch}:${segment}`] = { ...style };
       }
-      offset += this._explicitBranches(source).length;
+      offset += source.drawnPaths().length;
     }
     primary.wireStyles = wireStyles;
     if (sources.some((source) => source.analysis?.acGround || source.analysis?.role === 'dc-bias')) {
@@ -6173,9 +6035,7 @@ export class Circuit {
     }
     const members = terminals || sources.flatMap((net) => net.terminals);
     primary.terminals = [];
-    for (const t of members) {
-      if (!primary.terminals.some((q) => q.comp === t.comp && q.term === t.term)) primary.terminals.push({ ...t });
-    }
+    for (const t of members) primary.addTerminal(t);
     for (const other of sources.slice(1)) {
       this._retargetNetLabels(other.id, primary.id);
       this.nets.delete(other.id);
@@ -6221,89 +6081,43 @@ export class Circuit {
     })();
     if (coincident) {
       const primary = involvedNets[0];
-      const paths = involvedNets.flatMap((candidate) => this._explicitBranches(candidate));
+      const paths = involvedNets.flatMap((candidate) => candidate.drawnPaths());
       const junctions = involvedNets.flatMap((candidate) => candidate.junctions);
       primary.allowDiagonal = involvedNets.some((candidate) => candidate.allowDiagonal);
       this._mergeNets(primary, involvedNets.slice(1), null, { allowNameConflict: true });
-      for (const ref of okRefs) {
-        if (!primary.terminals.some((t) => t.comp === ref.comp && t.term === ref.term)) {
-          primary.terminals.push({ ...ref });
-        }
-      }
-      primary.branches = paths.length
-        ? paths.map((path) => clonePath(path, primary.allowDiagonal))
-        : null;
-      primary.route = primary.branches?.[0] ? clonePath(primary.branches[0], primary.allowDiagonal) : null;
-      primary.junctions = [...junctions, ...primary.junctions].filter((point, index, all) =>
-        all.findIndex((other) => other.x === point.x && other.y === point.y) === index);
+      for (const ref of okRefs) primary.addTerminal(ref);
+      primary.setPaths(paths);
+      for (const point of junctions) primary.addJunction(point);
       this._reduceNet(primary);
       this._syncJoinedNet(primary, before);
       return primary;
     }
-    let net;
-    if (involvedNets.length > 1 || (involvedNets.length === 1 &&
-        okRefs.some((r) => !involved.has(`${r.comp}.${r.term}`)))) {
-      net = involvedNets[0] || null;
+    if (involvedNets.length) {
+      const net = involvedNets[0];
       try {
         // The wires go between the pins of the call, not from an other pin of a net.
         const pinOn = (candidate) => okRefs.find((r) => involved.get(`${r.comp}.${r.term}`) === candidate);
-        const sourceRef = pinOn(net);
-        const routeOptions = () => ({ allowDiagonal: net.allowDiagonal });
-        for (const other of involvedNets.slice(1)) {
-          const target = pinOn(other);
-          this.wireTo(`${sourceRef.comp}.${sourceRef.term}`, this.getComponent(target.comp).terminalWorld(target.term), [], routeOptions());
-        }
+        const wireOn = (r) => this.wireTo(pinOn(net), this.getComponent(r.comp).terminalWorld(r.term), [], { allowDiagonal: net.allowDiagonal });
+        for (const target of involvedNets.slice(1).map(pinOn)) wireOn(target);
         for (const r of okRefs) {
           if (involved.has(`${r.comp}.${r.term}`)) continue;
           // A pin that touches a pin of the net needs no wire.
           const at = this.getComponent(r.comp).terminalWorld(r.term);
-          if (net.terminals.some((t) => { const p = this.components.get(t.comp)?.terminalWorld(t.term); return p?.x === at.x && p.y === at.y; })) {
-            net.terminals.push({ ...r });
-            continue;
-          }
-          const connected = this.wireTo(`${sourceRef.comp}.${sourceRef.term}`, this.getComponent(r.comp).terminalWorld(r.term), [], routeOptions());
-          if (!connected.terminals.some((entry) => entry.comp === r.comp && entry.term === r.term)) {
-            connected.terminals.push({ ...r });
-          }
+          (net.terminalWorlds().some((pin) => samePoint(pin, at)) ? net : wireOn(r)).addTerminal(r);
         }
-        if (net) {
-          this._syncJoinedNet(net);
-          return net;
-        }
+        this._syncJoinedNet(net);
+        return net;
       } catch (err) {
         this._restoreNetTopology(topology);
         throw err;
       }
     }
-    if (involved.size === 0) {
-      net = this._createNet();
-    } else {
-      const first = [...involved.values()][0];
-      net = first;
-      for (const other of new Set(involved.values())) {
-        if (other === net) continue;
-        // merge other into net
-        net.allowDiagonal = net.allowDiagonal || other.allowDiagonal;
-        const otherPaths = other.paths();
-        const otherJunctions = other.junctions.map((p) => ({ ...p }));
-        this._mergeNets(net, [other], null, { allowNameConflict: true });
-        if (otherPaths.length) {
-          const own = net.branches && net.branches.length ? net.branches : net.route ? [net.route] : [];
-          net.branches = [...own, ...otherPaths].map((p) => clonePath(p, net.allowDiagonal));
-          net.route = net.branches[0] ? clonePath(net.branches[0], net.allowDiagonal) : null;
-        }
-        for (const p of otherJunctions) if (!net.junctions.some((q) => q.x === p.x && q.y === p.y)) net.junctions.push(p);
-      }
-    }
-    for (const r of okRefs) {
-      const key = `${r.comp}.${r.term}`;
-      if (!involved.has(key)) net.terminals.push(r);
-    }
     // A fresh connect call still optimizes a net made entirely from new
     // terminals. Existing managed geometry is grown through wireTo above:
     // that path appends one branch and leaves committed routes untouched.
-    const addedNew = okRefs.some((r) => !involved.has(`${r.comp}.${r.term}`));
-    if (addedNew && net.terminals.length >= 2) {
+    const net = this._createNet();
+    net.terminals.push(...okRefs);
+    if (okRefs.length >= 2) {
       try {
         if (this.rerouteNet(net, 'refresh') === false && !crossNet(this, net, before)) throw new Error('there is no clear route for the wire. Move a part to make room.');
       } catch (err) {
@@ -6316,25 +6130,6 @@ export class Circuit {
     return net;
   }
 
-  /** A net's drawn paths, each with the terminals at its ends ({comp, term},
-   *  or null where it ends on no terminal). */
-  _pathEntries(net) {
-    const terminalAt = (p) => {
-      for (const t of net.terminals) {
-        const c = this.components.get(t.comp);
-        if (!c) continue;
-        const q = c.terminalWorld(t.term);
-        if (q.x === p.x && q.y === p.y) return { comp: t.comp, term: t.term };
-      }
-      return null;
-    };
-    return net.paths().map((points) => ({
-      points: cloneLiteralPath(points),
-      start: points.length ? terminalAt(points[0]) : null,
-      end: points.length ? terminalAt(points[points.length - 1]) : null,
-    }));
-  }
-
   /**
    * Install literal paths as ordinary managed geometry. Diagonal segments in
    * them are authored and protected individually; orthogonal parts behave
@@ -6344,9 +6139,8 @@ export class Circuit {
     this.invalidateRoutingCache();
     const kept = paths.map((path) => cloneLiteralPath(path || [])).filter((path) => path.length >= 2);
     net.allowDiagonal = kept.some(pathHasDiagonal);
-    net.branches = kept.length ? kept.map((path) => clonePath(path, net.allowDiagonal)) : null;
-    net.route = net.branches?.[0] ? clonePath(net.branches[0], net.allowDiagonal) : null;
-    const branches = net.branches || [];
+    net.setPaths(kept);
+    const branches = net.drawn();
     net.junctions = [...this._netJunctions(net, branches), ...junctions.map((p) => snapPoint(p.x, p.y))]
       .filter((p, index, all) => all.findIndex((q) => q.x === p.x && q.y === p.y) === index)
       .filter((p) => branches.some((path) => pointOnPath(p, path)));
@@ -6388,7 +6182,7 @@ export class Circuit {
    */
   moveDiagonalSegment(netOrId, branch, segment, delta) {
     const net = this._resolveNet(netOrId);
-    const paths = this._explicitBranches(net);
+    const paths = net.drawnPaths();
     const path = paths[branch];
     if (!path || segment < 1 || segment >= path.length) return false;
     const A = path[segment - 1];
@@ -6441,12 +6235,9 @@ export class Circuit {
     const next = clonePath([...left, ...right], true);
     const branches = paths.map((other, index) => (index === branch ? next : other));
     this.invalidateRoutingCache();
-    net.branches = branches;
-    net.route = clonePath(branches[0], true);
+    net.setPaths(branches);
     net.junctions = net.junctions.filter((p) => branches.some((other) => pointOnPath(p, other)));
-    for (const p of this._netJunctions(net, branches)) {
-      if (!net.junctions.some((q) => q.x === p.x && q.y === p.y)) net.junctions.push(p);
-    }
+    for (const p of this._netJunctions(net, branches)) net.addJunction(p);
     this.syncJunctionSolders();
     return true;
   }
@@ -6494,17 +6285,11 @@ export class Circuit {
     if (kept.length < 2) return false;
     const removed = [...walk.slice(0, cut), point];
     const meets = (p) => !samePoint(p, point) && pointOnPath(p, removed);
-    const pins = net.terminals.map((t) => this.components.get(t.comp)?.worldTerminals().find((w) => w.name === t.term)).filter(Boolean);
+    const pins = net.terminalWorlds();
     if (pins.some(meets) || net.junctions.some(meets)) return false;
     if (paths.some((other, i) => i !== pathIndex && (meets(other[0]) || meets(other[other.length - 1])))) return false;
     const next = paths.map((p, i) => (i === pathIndex ? (endpointIndex === 0 ? kept : [...kept].reverse()) : p));
     return this.installNetPaths(net, next);
-  }
-
-  _explicitBranches(net) {
-    if (net.branches && net.branches.length) return net.branches.map((p) => clonePath(p, net.allowDiagonal));
-    if (net.route && net.route.length >= 2) return [clonePath(net.route, net.allowDiagonal)];
-    return [];
   }
 
   /** Reduce a fresh or explicitly edited managed geometry to a deterministic
@@ -6516,11 +6301,9 @@ export class Circuit {
     // A zero-terminal net is a geometric island, not a connectivity graph.
     // Never run the MST reducer over it or its selected shape can disappear.
     if (net.terminals.length === 0) return;
-    const paths = this._explicitBranches(net);
+    const paths = net.drawnPaths();
     if (!paths.length) return;
-    const terminals = net.terminals
-      .map((t) => this.getComponent(t.comp)?.terminalWorld(t.term))
-      .filter(Boolean);
+    const terminals = net.terminalWorlds();
     const styledSegments = this._styledSegments(net, paths);
     // Arrowheads describe logical endpoints of a whole route, not electrical
     // topology.  Do not let their segment endpoints turn an ordinary corner
@@ -6559,21 +6342,19 @@ export class Circuit {
 
   /** Put `paths` on the net, with the styles of the old segments (`segmentStyles`). */
   _installRestyledBranches(net, paths, styledSegments) {
-    const branches = paths.map((p) => clonePath(p, net.allowDiagonal));
-    net.branches = branches.length ? branches : null;
-    net.route = branches.length ? clonePath(branches[0], net.allowDiagonal) : null;
-    net.wireStyles = segmentStyles(branches, styledSegments);
+    net.setPaths(paths);
+    net.wireStyles = segmentStyles(net.drawn(), styledSegments);
   }
 
   /** Topology growth keeps authored branches, but a new branch that merely
    *  continues an old one at a plain end point joins it, so piecewise wiring
    *  does not leave short split stubs. */
   _joinGrownBranches(net) {
-    const paths = this._explicitBranches(net);
+    const paths = net.drawnPaths();
     if (paths.length < 2) return;
     const styledSegments = this._styledSegments(net, paths);
     const anchors = [
-      ...net.terminals.map((t) => this.getComponent(t.comp)?.terminalWorld(t.term)).filter(Boolean),
+      ...net.terminalWorlds(),
       ...(net.junctions || []),
       ...styledSegments.flatMap(({ a, b }) => [a, b]),
     ];
@@ -6629,7 +6410,7 @@ export class Circuit {
    *  one, at a bend also. The wire, its styles, and its arrowheads stay as
    *  they are drawn. Returns whether a branch was split. */
   _splitBranchesAt(net, points) {
-    let paths = this._explicitBranches(net);
+    let paths = net.drawnPaths();
     let changed = false;
     for (const point of points) {
       while (paths.some((path) => splitBranchAt(path, point, net.allowDiagonal))) {
@@ -6650,8 +6431,7 @@ export class Circuit {
       }
     }
     if (!changed) return false;
-    net.branches = paths.map((path) => clonePath(path, net.allowDiagonal));
-    net.route = clonePath(net.branches[0], net.allowDiagonal);
+    net.setPaths(paths);
     return true;
   }
 
@@ -6678,7 +6458,7 @@ export class Circuit {
     let arms = 0;
     for (const net of this.nets.values()) {
       let netArms = 0;
-      for (const path of this._explicitBranches(net)) {
+      for (const path of net.drawnPaths()) {
         path.forEach((q, i) => { if (samePoint(q, p)) netArms += (i > 0 ? 1 : 0) + (i < path.length - 1 ? 1 : 0); });
         for (let i = 1; i < path.length; i++) if (onInterior(path[i - 1], path[i])) netArms += 2;
       }
@@ -6687,7 +6467,7 @@ export class Circuit {
       arms += netArms;
     }
     if (!nets.length || arms < 3) return null;
-    if (nets.length === 1 && this._netJunctions(nets[0], this._explicitBranches(nets[0])).some((q) => samePoint(q, p))) return nets[0];
+    if (nets.length === 1 && this._netJunctions(nets[0], nets[0].drawnPaths()).some((q) => samePoint(q, p))) return nets[0];
 
     const names = this._namedNetNames(nets);
     let name = names[0] || '';
@@ -6707,23 +6487,21 @@ export class Circuit {
     const allowDiagonal = nets.some((net) => net.allowDiagonal);
     const junctions = nets.flatMap((net) => net.junctions);
     const uniquePoints = (points) => points.filter((q, index, all) => all.findIndex((other) => samePoint(other, q)) === index);
-    const branches = [primary, ...others].flatMap((net) => this._explicitBranches(net));
+    const branches = [primary, ...others].flatMap((net) => net.drawnPaths());
     this._mergeNets(primary, others, null, { allowNameConflict: true });
     primary.name = name;
     primary.allowDiagonal = allowDiagonal;
-    primary.branches = branches;
+    primary.setPaths(branches);
     this._splitBranchesAt(primary, [p]);
-    primary.route = clonePath(primary.branches[0], allowDiagonal);
     primary.junctions = uniquePoints([...this._netJunctions(primary, primary.branches), ...junctions, p]);
     this._syncJoinedNet(primary, before);
     return primary;
   }
 
-  /** Junction points of a net's branches, counting each terminal as an arm. */
   /** The MOS gates a net's wire runs straight through along the gate's own
    *  axis, with no other wire leaving them: a gate bus. */
   _gateBusPassThroughs(net) {
-    const paths = net.branches?.length ? net.branches : net.route?.length >= 2 ? [net.route] : [];
+    const paths = net.drawn();
     const out = [];
     for (const t of net.terminals) {
       const c = this.components.get(t.comp);
@@ -6762,7 +6540,7 @@ export class Circuit {
     const tied = [...pinsOf].filter(([ref, terms]) => terms.has('b') && terms.has('s') && /^[np]mosb$/.test(this.components.get(ref)?.type || ''));
     if (!tied.length) return [];
     const key = (p) => `${p.x},${p.y}`;
-    const pins = new Set(net.terminals.map((t) => this.components.get(t.comp)?.terminalWorld(t.term)).filter(Boolean).map(key));
+    const pins = new Set(net.terminalWorlds().map(key));
     // The wire as a graph of points, split wherever a pin or junction sits.
     const marks = [...pins, ...stops].map((k) => { const [x, y] = k.split(',').map(Number); return { x, y }; });
     const next = new Map();
@@ -6804,9 +6582,9 @@ export class Circuit {
     return out;
   }
 
+  /** Junction points of a net's branches, counting each terminal as an arm. */
   _netJunctions(net, paths) {
-    const terminals = net.terminals.map((t) => this.getComponent(t.comp)?.terminalWorld(t.term)).filter(Boolean);
-    return junctionPoints(paths, terminals, net.allowDiagonal);
+    return junctionPoints(paths, net.terminalWorlds(), net.allowDiagonal);
   }
 
   /**
@@ -6961,28 +6739,15 @@ export class Circuit {
     this._mergeNameConflict(involved, { allowConflict: true });
     const net = sourceNet || targetNet || this._createNet();
     net.preserveEmpty = true;
-    const entries = involved.flatMap((n) => this._pathEntries(n));
-    const junctions = involved.flatMap((n) => n.junctions || []);
-
+    const paths = involved.flatMap((n) => n.paths());
+    const junctions = involved.flatMap((n) => n.junctions);
     // A free endpoint on existing geometry is a splice; record it as a
     // junction when preserving the existing path.
-    const pathAt = (p, candidate) => candidate && this._explicitBranches(candidate)
-      .some((path) => pointOnPath(p, path));
-    for (const endpointInfo of [start, end]) {
-      if (!endpointInfo.term && involved.some((candidate) => pathAt(endpointInfo.point, candidate))) {
-        if (!junctions.some((p) => p.x === endpointInfo.point.x && p.y === endpointInfo.point.y)) {
-          junctions.push({ ...endpointInfo.point });
-        }
-      }
-    }
-
+    const splices = [start, end].filter(({ term, point }) => !term && involved.some((n) => n.drawn().some((path) => pointOnPath(point, path))));
     if (involved.length > 1) this._mergeNets(net, involved.filter((other) => other !== net), null, { allowNameConflict: true });
-    for (const endpointInfo of [start, end]) {
-      const t = endpointInfo.term;
-      if (t && !net.terminals.some((q) => q.comp === t.comp && q.term === t.term)) net.terminals.push({ ...t });
-    }
+    for (const { term } of [start, end]) if (term) net.addTerminal(term);
     const direct = [start.point, ...(points || []), end.point].map((p) => snapPoint(p.x, p.y));
-    this._installLiteralPaths(net, [...entries.map((entry) => entry.points), direct], junctions);
+    this._installLiteralPaths(net, [...paths, direct], [...junctions, ...splices.map(({ point }) => point)]);
     this._syncReferenceMarkerNetName(net);
     this._syncInterfacePinLabels(net, { enforceName: true });
     this.syncJunctionSolders();
@@ -7017,8 +6782,6 @@ export class Circuit {
     const targetNet = resolveWireTarget(this, P, identity);
 
     const srcNet = this.netOfTerminal(term);
-    const preserveExistingGeometry = [srcNet, targetNet].some((net) =>
-      net && this._explicitBranches(net).length > 0);
     if (srcNet && targetNet && srcNet !== targetNet) {
       this._mergeNameConflict([srcNet, targetNet], { allowConflict: true });
     }
@@ -7028,9 +6791,7 @@ export class Circuit {
     // into an apparent routing failure.
     if (points.length === 0 && srcNet && srcNet === targetNet &&
         wirePointsConnected(srcNet, srcPos, P, this, identity?.pathIndex)) {
-      if (!srcNet.terminals.some((entry) => entry.comp === term.comp && entry.term === term.term)) {
-        srcNet.terminals.push({ comp: term.comp, term: term.term });
-      }
+      srcNet.addTerminal(term);
       this._syncReferenceMarkerNetName(srcNet);
       this._syncInterfacePinLabels(srcNet, { enforceName: true });
       return srcNet;
@@ -7062,8 +6823,8 @@ export class Circuit {
     if (!waypoints.length && !routed && srcPos.x !== P.x && srcPos.y !== P.y) {
       for (const existing of this.nets.values()) {
         if (existing.terminals.length !== 2 || existing.junctions.length) continue;
-        const pair = existing.terminals.map((t) => this.components.get(t.comp)?.terminalWorld(t.term));
-        if (pair.some((p) => !p)) continue;
+        const pair = existing.terminalWorlds();
+        if (pair.length !== 2) continue;
         let paths;
         try { paths = balancedCrossCoupling(pair, [srcPos, P]); } catch { continue; }
         const candidate = paths.find((path) => path.length === 2 && samePoint(path[0], srcPos) && samePoint(path[1], P));
@@ -7113,52 +6874,11 @@ export class Circuit {
 
     // The router does not see the wires of these nets: its route can leave one and come back to it.
     if (!allowDiagonal && !waypoints.length && srcNet !== targetNet) {
-      newPath = withoutLoop(newPath, srcNet ? this._explicitBranches(srcNet) : [], targetNet ? this._explicitBranches(targetNet) : []);
+      newPath = withoutLoop(newPath, srcNet ? srcNet.drawnPaths() : [], targetNet ? targetNet.drawnPaths() : []);
     }
 
     const topology = this._snapshotNetTopology();
-    let net;
-    if (srcNet && targetNet && srcNet !== targetNet) {
-      net = srcNet;
-      const mergedBranches = [...this._explicitBranches(net), ...this._explicitBranches(targetNet)];
-      this._mergeNets(net, [targetNet], null, { allowNameConflict: true });
-      net.branches = mergedBranches;
-    } else {
-      net = srcNet || targetNet || this._createNet();
-    }
-    net.preserveEmpty = true;
-    net.allowDiagonal = net.allowDiagonal || (srcNet?.allowDiagonal === true) ||
-      (targetNet?.allowDiagonal === true) || allowDiagonal;
-
-    // The wired terminal and any terminal exactly at `meet` become members.
-    // The target interior split below is the only permitted edit to old wire
-    // geometry during this topology operation.
-    if (!net.terminals.some((t) => t.comp === term.comp && t.term === term.term)) {
-      net.terminals.push({ comp: term.comp, term: term.term });
-    }
-    for (const c of this.components.values()) {
-      for (const t of c.terminalDefs) {
-        const p = c.terminalWorld(t.name);
-        if (p.x === P.x && p.y === P.y && !net.terminals.some((q) => q.comp === c.refdes && q.term === t.name)) {
-          net.terminals.push({ comp: c.refdes, term: t.name });
-        }
-      }
-    }
-
-    // Existing paths are committed geometry. Adding a terminal appends only
-    // the newly routed branch; only a `relay` join (above) lays it out fresh.
-
-    // Split any branch whose interior contains the meet point, preserving
-    // segment styles and keeping arrowheads on the original endpoints.
-    const branches = this._splitBranchesPreservingStyles(net, this._explicitBranches(net), [P, newPath[0], newPath.at(-1)]);
-    // Route the new branch from the terminal to the meet point.
-    if (newPath) branches.push(clonePath(newPath, net.allowDiagonal));
-
-    net.branches = branches;
-    net.route = branches.length ? clonePath(branches[0], net.allowDiagonal) : null;
-    net.junctions = this._netJunctions(net, branches);
-    if (!preserveExistingGeometry) this._reduceNet(net);
-    else this._joinGrownBranches(net);
+    const net = this._growNet(srcNet, targetNet, newPath, { allowDiagonal, term, pinsAt: [P], splitAt: [P, newPath[0], newPath.at(-1)] });
     if (mergingExisting && !this._pathsConnectedToTerminals(net)) {
       this._restoreNetTopology(topology);
       throw new Error('there is no clear route for the wire. Move a part to make room.');
@@ -7171,6 +6891,31 @@ export class Circuit {
     return net;
   }
 
+  /** Add the branch `path` to the net that `a` and `b` (null: none) become.
+   *  The pin `term` and each pin at `pinsAt` join it. The old branches are
+   *  committed geometry: they stay as drawn, but one that has a point of
+   *  `splitAt` on its middle ends there. Its styles stay, and its arrowheads
+   *  stay on its first ends. */
+  _growNet(a, b, path, { allowDiagonal, term = null, pinsAt, splitAt }) {
+    const nets = [...new Set([a, b].filter(Boolean))];
+    const kept = nets.flatMap((net) => net.drawnPaths());
+    const net = nets[0] || this._createNet();
+    if (nets.length > 1) this._mergeNets(net, nets.slice(1), null, { allowNameConflict: true });
+    net.preserveEmpty = true;
+    net.allowDiagonal = allowDiagonal || nets.some((one) => one.allowDiagonal);
+    if (term) net.addTerminal(term);
+    for (const point of pinsAt) {
+      for (const c of this.components.values()) {
+        for (const t of c.worldTerminals()) if (samePoint(t, point)) net.addTerminal({ comp: c.refdes, term: t.name });
+      }
+    }
+    net.setPaths([...this._splitBranchesPreservingStyles(net, kept.map((one) => clonePath(one, net.allowDiagonal)), splitAt), path]);
+    net.junctions = this._netJunctions(net, net.branches);
+    if (kept.length) this._joinGrownBranches(net);
+    else this._reduceNet(net);
+    return net;
+  }
+
   /** Whether a net's drawing is the router's own: plain orthogonal wire
    *  that a fresh layout of its pins draws (for two pins, also the editor's
    *  centred route between them, either way round). */
@@ -7178,7 +6923,7 @@ export class Circuit {
     // An arrowhead goes with its pin to a new layout.
     const styled = Object.values(net.wireStyles).some((style) => Object.keys(style).some((key) => key !== 'arrowhead'));
     if (net.allowDiagonal || styled || net.terminals.length < 2) return false;
-    const anchors = net.terminalWorlds().filter(Boolean);
+    const anchors = net.terminalWorlds();
     if (anchors.length !== net.terminals.length) return false;
     const drawn = unitEdges(net.paths());
     const env = this._netEnv(new Set(without));
@@ -7222,8 +6967,6 @@ export class Circuit {
     const targetNet = resolveWireTarget(this, P, identity);
 
     const originNet = netId ? this.nets.get(netId) : null;
-    const preserveExistingGeometry = [originNet, targetNet].some((net) =>
-      net && this._explicitBranches(net).length > 0);
     if (originNet && originNet === targetNet && !points.length &&
         wirePointsConnected(originNet, P0, P, this, identity?.pathIndex)) {
       this._syncReferenceMarkerNetName(originNet);
@@ -7234,17 +6977,14 @@ export class Circuit {
       // Re-attaching a detached island at an existing terminal is a topology
       // operation, not a routing request. Preserve both drawn geometries and
       // only merge membership/junction state.
-      const branches = [...this._explicitBranches(originNet), ...this._explicitBranches(targetNet)];
+      const branches = [...originNet.drawnPaths(), ...targetNet.drawnPaths()];
       const junctions = [...originNet.junctions, ...targetNet.junctions];
       this._mergeNameConflict([originNet, targetNet], { allowConflict: true });
       this._mergeNets(originNet, [targetNet], null, { allowNameConflict: true });
       originNet.allowDiagonal = originNet.allowDiagonal || targetNet.allowDiagonal;
-      originNet.branches = branches;
-      originNet.route = branches[0] ? clonePath(branches[0], originNet.allowDiagonal) : null;
+      originNet.setPaths(branches);
       originNet.junctions = this._netJunctions(originNet, branches);
-      for (const point of junctions) {
-        if (!originNet.junctions.some((p) => p.x === point.x && p.y === point.y)) originNet.junctions.push({ ...point });
-      }
+      for (const point of junctions) originNet.addJunction(point);
       this._syncInterfacePinLabels(originNet, { enforceName: true });
       this.syncJunctionSolders();
       return originNet;
@@ -7261,40 +7001,12 @@ export class Circuit {
       : smartRoute(P0, P, this._netEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))));
     if (!newPath) throw new Error('there is no clear route for the wire. Move a part to make room.');
 
-    const net = originNet || targetNet || this._createNet();
-    net.preserveEmpty = true;
-    if (originNet && targetNet && originNet !== targetNet) {
-      const mergedBranches = [...this._explicitBranches(net), ...this._explicitBranches(targetNet)];
-      this._mergeNets(net, [targetNet], null, { allowNameConflict: true });
-      net.branches = mergedBranches;
-    }
-    net.allowDiagonal = net.allowDiagonal || originNet?.allowDiagonal === true ||
-      targetNet?.allowDiagonal === true || allowDiagonal;
     // A free-point draft can begin exactly on a component terminal (for
     // example, when an authored diagonal X is drawn first and output stubs
     // are connected afterward). Preserve that touched terminal just like the
     // target terminal at P; otherwise the wire is drawable but eval reports a
     // dangling pin.
-    for (const endpoint of [P0, P]) {
-      for (const c of this.components.values()) {
-      for (const t of c.terminalDefs) {
-          const p = c.terminalWorld(t.name);
-          if (p.x === endpoint.x && p.y === endpoint.y &&
-              !net.terminals.some((q) => q.comp === c.refdes && q.term === t.name)) {
-            net.terminals.push({ comp: c.refdes, term: t.name });
-          }
-        }
-      }
-    }
-
-    const branches = this._splitBranchesPreservingStyles(net, this._explicitBranches(net), [P0, P]);
-    branches.push(clonePath(newPath, net.allowDiagonal));
-
-    net.branches = branches;
-    net.route = branches.length ? clonePath(branches[0], net.allowDiagonal) : null;
-    net.junctions = this._netJunctions(net, branches);
-    if (!preserveExistingGeometry) this._reduceNet(net);
-    else this._joinGrownBranches(net);
+    const net = this._growNet(originNet, targetNet, newPath, { allowDiagonal, pinsAt: [P0, P], splitAt: [P0, P] });
     this._syncReferenceMarkerNetName(net);
     this._syncInterfacePinLabels(net, { enforceName: true });
     if (options?.cross ?? !points.length) this.drawCrossings(net, before);
@@ -7476,10 +7188,10 @@ export class Circuit {
   _splitDisconnectedNet(net) {
     // A pin or a wire end on the middle of a wire is on that wire.
     this._splitBranchesAt(net, [
-      ...net.terminals.map((t) => this.components.get(t.comp)?.terminalWorld(t.term)).filter(Boolean),
+      ...net.terminalWorlds(),
       ...(net.branches || []).flatMap((path) => [path[0], path.at(-1)]),
     ]);
-    const paths = net.branches && net.branches.length ? net.branches : [];
+    const paths = net.branches || [];
     if (!paths.length || !net.terminals.length) return [net];
     const terminals = net.terminals.map((t) => ({ ...t, point: this.components.get(t.comp)?.terminalWorld(t.term) }));
     // A terminal left with no wire at all is unconnected again, not a
@@ -7564,7 +7276,7 @@ export class Circuit {
       const endpointNets = new Map();
       for (const net of this.nets.values()) {
         if (allowed && !allowed.has(net.id)) continue;
-        for (const path of this._explicitBranches(net)) {
+        for (const path of net.drawnPaths()) {
           if (path.length < 2) continue;
           for (const point of [path[0], path.at(-1)]) {
             const key = `${point.x},${point.y}`;
@@ -7593,22 +7305,15 @@ export class Circuit {
         const nets = [...new Set(candidates)].filter((net) => this.nets.get(net.id) === net);
         if (nets.length < 2) continue;
         const primary = nets[0];
-        const sourcePaths = nets.map((net) => this._explicitBranches(net));
-        const paths = sourcePaths.flat();
+        const paths = [];
         const mergedWireStyles = {};
-        let branchOffset = 0;
-        for (let ni = 0; ni < nets.length; ni++) {
-          const source = nets[ni];
-          const sourceBranches = sourcePaths[ni];
-          for (let branch = 0; branch < sourceBranches.length; branch++) {
-            const segmentStyles = source.wireStyles || {};
-            for (let segment = 1; segment < sourceBranches[branch].length; segment++) {
-              const key = `${branchOffset + branch}:${segment}`;
-              const sourceKey = `${branch}:${segment}`;
-              mergedWireStyles[key] = { ...(segmentStyles[sourceKey] || source.style) };
+        for (const source of nets) {
+          for (const [branch, path] of source.drawnPaths().entries()) {
+            for (let segment = 1; segment < path.length; segment++) {
+              mergedWireStyles[`${paths.length}:${segment}`] = { ...(source.wireStyles[`${branch}:${segment}`] || source.style) };
             }
+            paths.push(path);
           }
-          branchOffset += sourceBranches.length;
         }
         const junctions = nets.flatMap((net) => net.junctions);
         const endpointArms = new Map();
@@ -7627,18 +7332,9 @@ export class Circuit {
         reducedCandidates.add(primary);
         this._mergeNets(primary, nets.slice(1), null, { allowNameConflict: true });
         primary.wireStyles = mergedWireStyles;
-        primary.branches = paths.length
-          ? paths.map((path) => clonePath(path, primary.allowDiagonal))
-          : null;
-        primary.route = primary.branches?.[0]
-          ? clonePath(primary.branches[0], primary.allowDiagonal)
-          : null;
-        primary.junctions = [
-          ...junctions,
-          ...primary.junctions,
-          ...this._netJunctions(primary, primary.branches || []),
-        ].filter((point, index, all) =>
-          all.findIndex((other) => other.x === point.x && other.y === point.y) === index);
+        primary.setPaths(paths);
+        primary.junctions = [];
+        for (const point of [...junctions, ...this._netJunctions(primary, paths)]) primary.addJunction(point);
         const port = primary.terminals.map(({ comp }) => this.components.get(comp)).find((component) => INTERFACE_PIN_TYPES.has(component?.type));
         if (port) this._nameDroppedOnNet(primary, port);
         mergedCount += nets.length - 1;
@@ -7649,7 +7345,7 @@ export class Circuit {
     }
     for (const candidate of reducedCandidates) {
       if (this.nets.get(candidate.id) !== candidate || candidate.terminals.length === 0) continue;
-      const paths = this._explicitBranches(candidate);
+      const paths = candidate.drawnPaths();
       if (hasPositiveBranchOverlap(paths, candidate.allowDiagonal)) this._reduceNet(candidate);
     }
     this.syncJunctionSolders();
@@ -7684,19 +7380,17 @@ export class Circuit {
         const ref = { comp: refdes, term: terminal.name };
         if (this.netOfTerminal(ref)) continue;
         const point = { x: terminal.x, y: terminal.y };
-        const hits = [...this.nets.values()].filter((net) => this._explicitBranches(net).some((path) => pointOnPath(point, path)));
+        const hits = [...this.nets.values()].filter((net) => net.drawnPaths().some((path) => pointOnPath(point, path)));
         if (hits.length !== 1) continue;
         const [net] = hits;
-        const paths = this._explicitBranches(net);
+        const paths = net.drawnPaths();
         const interior = paths.some((path) => pointOnPath(point, path)
           && !(path[0].x === point.x && path[0].y === point.y)
           && !(path.at(-1).x === point.x && path.at(-1).y === point.y));
         if (!interior) continue;
         this.invalidateRoutingCache();
-        const pieces = this._splitBranchesPreservingStyles(net, paths, [point]);
-        net.branches = pieces;
-        net.route = pieces[0] ? clonePath(pieces[0], net.allowDiagonal) : null;
-        if (!net.junctions.some((p) => p.x === point.x && p.y === point.y)) net.junctions.push(point);
+        net.setPaths(this._splitBranchesPreservingStyles(net, paths, [point]));
+        net.addJunction(point);
         net.terminals.push(ref);
         this._nameDroppedOnNet(net, component);
         joined.push(ref);
@@ -7728,7 +7422,7 @@ export class Circuit {
     for (const id of carried) {
       const net = this.nets.get(id);
       if (!net) continue;
-      const paths = this._explicitBranches(net);
+      const paths = net.drawnPaths();
       for (const [index, path] of paths.entries()) {
         if (path.length < 2) continue;
         for (const end of [path[0], path.at(-1)]) {
@@ -7736,9 +7430,9 @@ export class Circuit {
           if (net.junctions.some((p) => samePoint(p, end))) continue;
           if (paths.some((other, i) => i !== index && pointOnPath(end, other))) continue;
           const hits = [...this.nets.values()].filter((other) => other !== net
-            && this._explicitBranches(other).some((p) => pointOnPath(end, p)));
+            && other.drawnPaths().some((p) => pointOnPath(end, p)));
           if (hits.length !== 1 || carried.has(hits[0].id)) continue;
-          if (this._explicitBranches(hits[0]).some((p) => isEnd(end, p))) continue;
+          if (hits[0].drawnPaths().some((p) => isEnd(end, p))) continue;
           if (!ends.some((p) => samePoint(p, end))) ends.push({ x: end.x, y: end.y });
         }
       }
@@ -7746,14 +7440,12 @@ export class Circuit {
     for (const end of ends) {
       // The nets there now: an earlier join can have merged either.
       const nets = [...this.nets.values()];
-      const target = nets.find((net) => this._explicitBranches(net).some((p) => pointOnPath(end, p) && !isEnd(end, p)));
-      const source = nets.find((net) => this._explicitBranches(net).some((p) => isEnd(end, p)));
+      const target = nets.find((net) => net.drawnPaths().some((p) => pointOnPath(end, p) && !isEnd(end, p)));
+      const source = nets.find((net) => net.drawnPaths().some((p) => isEnd(end, p)));
       if (!target || !source) continue;
       this.invalidateRoutingCache();
-      const pieces = this._splitBranchesPreservingStyles(target, this._explicitBranches(target), [end]);
-      target.branches = pieces;
-      target.route = pieces[0] ? clonePath(pieces[0], target.allowDiagonal) : null;
-      if (!target.junctions.some((p) => samePoint(p, end))) target.junctions.push({ ...end });
+      target.setPaths(this._splitBranchesPreservingStyles(target, target.drawnPaths(), [end]));
+      target.addJunction(end);
       // Both nets now end at the point: merging them there keeps the three
       // arms and their junction.
       if (source !== target) this.reconnectCoincidentNets([source.id, target.id]);
@@ -7838,7 +7530,7 @@ export class Circuit {
       this._repairNetLabels(net, labelsOf.get(net.id) || []);
       // Diagonal permission is a property of the drawn segments, not a sticky
       // net-wide mode: joins or edits that leave no diagonal clear it.
-      net.allowDiagonal = this._explicitBranches(net).some(pathHasDiagonal);
+      net.allowDiagonal = net.drawnPaths().some(pathHasDiagonal);
     }
     const at = (c) => `${c.transform.x},${c.transform.y}`;
     const solders = new Map();
@@ -7880,7 +7572,7 @@ export class Circuit {
     // A MOS bulk tied straight to its own source pin is part of the symbol,
     // as a body arrow is: no dot on that pin.
     for (const net of this.nets.values()) {
-      const paths = net.branches?.length ? net.branches : net.route?.length >= 2 ? [net.route] : [];
+      const paths = net.drawn();
       const stops = new Set([...junctions].filter(([, ids]) => ids.has(net.id)).map(([key]) => key));
       for (const p of this._bulkSourceTies(net, paths, stops)) {
         const key = `${p.x},${p.y}`;

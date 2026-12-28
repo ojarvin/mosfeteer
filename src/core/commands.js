@@ -446,9 +446,8 @@ export function evaluate(circuit) {
   // managed geometry (notably a diagonal route) is silently repaired and
   // reported as clean.
   const evaluationPaths = (net) => {
-    if (net.branches?.length) return net.branches;
-    if (net.route?.length >= 2) return [net.route];
-    return net.paths();
+    const drawn = net.drawn();
+    return drawn.length ? drawn : net.paths();
   };
   const wideCaptions = [];
   for (const { comp, body } of parts) {

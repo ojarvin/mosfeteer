@@ -38,8 +38,7 @@ export function managedWireBreaks(net) {
 /** Move one junction of `net`, its incident branch ends with it. */
 export function moveManagedJunction(circuit, net, oldPoint, newPoint) {
   if (oldPoint.x === newPoint.x && oldPoint.y === newPoint.y) return;
-  const paths = net.branches?.length ? net.branches : net.route ? [net.route] : [];
-  net.junctions = moveJunctionEndpoint(paths, net.junctions, oldPoint, newPoint, (path, index) => managedEndpointMeta(circuit, net, path[index]));
+  net.junctions = moveJunctionEndpoint(net.drawn(), net.junctions, oldPoint, newPoint, (path, index) => managedEndpointMeta(circuit, net, path[index]));
 }
 
 /** Move `run` ({ net, pts, orient, line, endpointMeta }) to `target`,
@@ -63,7 +62,7 @@ export function moveManagedWireRun(circuit, run, target) {
 
 /** The branch and segment of `net` whose straight segment holds `point`. */
 function segmentAt(net, point) {
-  const paths = net.branches?.length ? net.branches : net.route?.length >= 2 ? [net.route] : [];
+  const paths = net.drawn();
   for (let branch = 0; branch < paths.length; branch++) {
     const pts = paths[branch];
     for (let i = 1; i < pts.length; i++) {

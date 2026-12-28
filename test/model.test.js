@@ -758,7 +758,7 @@ test('connect creates a net and adds terminals', () => {
   const r2 = c.addComponent('resistor', { x: 480, y: 0 });
   const net = c.connect(`${r1.refdes}.a`, `${r2.refdes}.a`);
   assert.ok(net.id.startsWith('N'));
-  assert.equal(net.terminalCount(), 2);
+  assert.equal(net.terminals.length, 2);
   assert.equal(c.nets.size, 1);
 });
 
@@ -772,7 +772,7 @@ test('connect merges existing nets into one', () => {
   assert.equal(c.nets.size, 2);
   const merged = c.connect(`${r1.refdes}.a`, `${r3.refdes}.b`);
   assert.equal(c.nets.size, 1);
-  assert.equal([...c.nets.values()][0].terminalCount(), 4);
+  assert.equal([...c.nets.values()][0].terminals.length, 4);
   assert.equal(merged, n1);
   assert.equal(c.netOfTerminal(`${r2.refdes}.b`), merged);
 });
@@ -855,7 +855,7 @@ test('diode-connected managed nets merge through a visible safe bridge', () => {
 
   const merged = c.wireTo(`${m1.refdes}.g`, m2.terminalWorld('g'));
   assert.equal(c.nets.size, 1);
-  assert.equal(merged.terminalCount(), 4);
+  assert.equal(merged.terminals.length, 4);
   assert.ok(merged.branches.length >= 3, 'both diode trees and a bridge are drawable');
   for (const t of merged.terminals) {
     const p = c.getComponent(t.comp).terminalWorld(t.term);
@@ -879,7 +879,7 @@ test('connect applies the same connected repair to diode-connected nets', () => 
   c.connect(`${m2.refdes}.g`, `${m2.refdes}.d`);
   const merged = c.connect(`${m1.refdes}.g`, `${m2.refdes}.g`);
   assert.equal(c.nets.size, 1);
-  assert.equal(merged.terminalCount(), 4);
+  assert.equal(merged.terminals.length, 4);
   assert.ok(merged.paths().length >= 3);
   for (const t of merged.terminals) {
     const p = c.getComponent(t.comp).terminalWorld(t.term);
@@ -954,7 +954,7 @@ test('disconnect removes just that terminal and drops empty nets', () => {
   const net = c.connect(`${r1.refdes}.a`, `${r2.refdes}.a`);
   const back = c.disconnect(`${r1.refdes}.a`);
   assert.equal(back, net);
-  assert.equal(net.terminalCount(), 1);
+  assert.equal(net.terminals.length, 1);
   assert.equal(c.netOfTerminal(`${r1.refdes}.a`), null);
   assert.equal(c.netOfTerminal(`${r2.refdes}.a`), net);
 });
@@ -1759,14 +1759,14 @@ test('removeComponent sweeps terminals and drops empty nets', () => {
   const netB = c.connect(`${r2.refdes}.b`, `${r3.refdes}.b`);
   // Reduce netB to only R2.b so removing R2 empties (and drops) it.
   c.disconnect(`${r3.refdes}.b`);
-  assert.equal(netB.terminalCount(), 1);
+  assert.equal(netB.terminals.length, 1);
 
   c.removeComponent(r2.refdes);
   assert.equal(c.components.has(r2.refdes), false);
   // netA keeps R1.a; netB was emptied and dropped
   assert.equal(c.nets.size, 1);
   const remaining = [...c.nets.values()][0];
-  assert.equal(remaining.terminalCount(), 1);
+  assert.equal(remaining.terminals.length, 1);
   assert.equal(remaining.terminals[0].comp, r1.refdes);
 });
 
@@ -1776,7 +1776,7 @@ test('touching pins auto-connect and stay connected when dragged apart', () => {
   const g = c.addComponent('ground', { x: 120, y: 80 }); // gnd lands on M1.s
   const net = c.netOfTerminal(`${g.refdes}.gnd`);
   assert.ok(net, 'dropping a ground on a source connects them');
-  assert.equal(net.terminalCount(), 2);
+  assert.equal(net.terminals.length, 2);
   // dragging the ground apart keeps the net; a wire is routed between the pins
   c.moveComponent(g.refdes, 120, 160);
   assert.equal(c.netOfTerminal(`${g.refdes}.gnd`), net, 'net survives the move');
