@@ -13,7 +13,7 @@ import { logLine } from './status-bar-ui.js';
 import { noteTip } from './onboarding.js';
 import { editor } from './editor-state.js';
 import { commit, keyToWire, render, selectedComps, selectedLabels } from './main.js';
-import { setHidden } from './dom.js';
+import { setAttr, setHidden } from './dom.js';
 
 /** Text-bearing selection: labels and annotation captions. */
 function selectedTextTargets() {
@@ -345,21 +345,23 @@ const sameColor = (a, b) => a === b || (!!colorToken(a) && colorToken(a) === col
 /** Reflect a selection style in one set of style controls: the side panel's
  * or the context menu's strip, which share their data attributes. */
 export function syncStyleControls(root, state) {
-  const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
-  const lineRow = root.querySelector('[data-style-row="line"]');
-  const textRow = root.querySelector('[data-style-row="text"]');
-  if (lineRow) lineRow.hidden = !state.supportsLine;
-  if (textRow) textRow.hidden = !state.text;
+  const pressed = (button, on) => setAttr(button, 'aria-pressed', String(on));
+  const offer = (button, on) => {
+    setHidden(button, !on);
+    if (button.disabled === on) button.disabled = !on;
+  };
+  setHidden(root.querySelector('[data-style-row="line"]'), !state.supportsLine);
+  setHidden(root.querySelector('[data-style-row="text"]'), !state.text);
   const ends = arrowheadEnds(state.arrowhead);
   for (const button of root.querySelectorAll('[data-arrow-end]')) {
-    button.hidden = button.disabled = !state.supportsArrowhead;
+    offer(button, !!state.supportsArrowhead);
     pressed(button, ends[button.dataset.arrowEnd]);
   }
   for (const button of root.querySelectorAll('[data-line-style]')) pressed(button, button.dataset.lineStyle === state.lineStyle);
   for (const button of root.querySelectorAll('[data-width]')) pressed(button, button.dataset.width === state.width);
-  for (const swatch of root.querySelectorAll('.swatch')) swatch.setAttribute('aria-checked', String(sameColor(swatch.dataset.value, state.color)));
+  for (const swatch of root.querySelectorAll('.swatch')) setAttr(swatch, 'aria-checked', String(sameColor(swatch.dataset.value, state.color)));
   for (const button of root.querySelectorAll('[data-style-align]')) {
-    if (button.dataset.styleAlign === 'parent') button.hidden = button.disabled = !state.text?.towardPart;
+    if (button.dataset.styleAlign === 'parent') offer(button, !!state.text?.towardPart);
     pressed(button, button.dataset.styleAlign === state.text?.align);
   }
   for (const button of root.querySelectorAll('[data-style-font]')) pressed(button, !!state.text?.[button.dataset.styleFont]);

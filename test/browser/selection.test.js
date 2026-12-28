@@ -211,6 +211,54 @@ describe('selection and editing', { skip: browserSkip() }, () => {
     assert.equal(after.y - before.y, 240, JSON.stringify({ before, after }));
   });
 
+  test('a drag of all the parts carries their wires as drawn, with no new route', async () => {
+    const wire = () => ed(`c.netOfTerminal({ comp: 'R2', term: 'b' }).paths()`);
+    const before = await wire();
+    await h.evaluate(`${h.module('main.js')}.then((m) => { m.selectAll(); m.render(); })`);
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => {
+      const model = Object.getPrototypeOf(m.editor.circuit);
+      const { rerouteNet } = model;
+      window.__routes = 0;
+      model.rerouteNet = function (...args) { window.__routes += 1; return rerouteNet.apply(this, args); };
+      window.__unspy = () => { model.rerouteNet = rerouteNet; };
+    })`);
+    await press(600, 0, { to: { x: 720, y: 240 } });
+    assert.equal(await h.evaluate('window.__unspy() ?? window.__routes'), 0);
+    const [dx, dy] = await ed(`[c.components.get('R2').transform.x - 600, c.components.get('R2').transform.y]`);
+    assert.ok(dx > 0 && dy > 0);
+    assert.deepEqual(await wire(), before.map((path) => path.map((p) => ({ x: p.x + dx, y: p.y + dy }))));
+  });
+
+  test('a pair of parts dragged across a part that stays takes its wire around that part', async () => {
+    const circuit = new Circuit();
+    for (const line of ['add resistor R1 --at 0 0', 'add resistor R2 --at 800 0', 'connect R1.b R2.a', 'add resistor R3 --at 400 400']) runCommand(circuit, line);
+    await h.evaluate(`window.__load(${JSON.stringify(circuit.toJSON())})`);
+    await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+    await h.evaluate(`${h.module('main.js')}.then((m) => { m.setSelection(['R1', 'R2']); m.render(); })`);
+    await press(0, 0, { to: { x: 0, y: 400 } });
+    assert.equal(await ed(`c.components.get('R2').transform.y`), 400);
+    const clear = await ed(`(() => { const b = c.components.get('R3').bboxWorld(); return c.netOfTerminal('R1.b').paths().every((path) => path.slice(1).every((q, i) => { const p = path[i];
+      return Math.max(p.x, q.x) <= b.x || Math.min(p.x, q.x) >= b.x + b.w || Math.max(p.y, q.y) <= b.y || Math.min(p.y, q.y) >= b.y + b.h; })); })()`);
+    assert.ok(clear, 'the wire keeps clear of R3');
+  });
+
+  test('the side panel keeps its rows during a drag of a label, and follows the drop', async () => {
+    const id = await noteId();
+    const box = await ed(`c.labels.get('${id}').bbox()`);
+    await h.evaluate(`window.__row = document.querySelector('#components-list .row')`);
+    const p = await at(box.x + box.w / 2, box.y + box.h / 2);
+    await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
+    await h.mouse('mousePressed', p.x, p.y);
+    for (let k = 1; k <= 6; k += 1) await h.mouse('mouseMoved', p.x, p.y - 20 * k, { buttons: 1 });
+    await h.settle();
+    assert.notEqual(await ed(`c.labels.get('${id}').anchor.y`), 0, 'the label moves');
+    assert.ok(await h.evaluate('window.__row.isConnected'), 'the rows are not built again');
+    await h.mouse('mouseReleased', p.x, p.y - 120);
+    await h.settle();
+    const { y } = await ed(`c.labels.get('${id}').anchor`);
+    assert.match(await h.evaluate(`document.getElementById('detail').textContent`), new RegExp(`Anchor0, ${y}`));
+  });
+
   test('Ctrl on a line drags a copy of it; a Ctrl-click without a drag toggles it in the selection', async () => {
     const lines = () => ed(`[...c.labels.values()].filter((l) => l.kind === 'line').length`);
     await press(100, 400, { modifiers: 2, to: { x: 100, y: 800 } });

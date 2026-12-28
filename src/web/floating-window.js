@@ -87,7 +87,6 @@ const raisedOrder = [];
  *  height, and the selection bar sits above it. */
 function syncSheets() {
   const root = document.documentElement;
-  const gap = floatGap();
   const windows = [...document.querySelectorAll('.canvas-pane > .floating-window')];
   const open = windows.filter((el) => !el.hidden);
   const front = compactLayout()
@@ -100,7 +99,7 @@ function syncSheets() {
   else root.style.removeProperty('--sheet-tabs-room');
   // On its side the panel is beside the selection bar, not under it.
   // It holds the gap above the sheet too: the selection bar floats clear of it.
-  if (front && !compactLandscape()) root.style.setProperty('--compact-sheet', `${front.offsetHeight + (tabs?.offsetHeight || 0) + gap}px`);
+  if (front && !compactLandscape()) root.style.setProperty('--compact-sheet', `${front.offsetHeight + (tabs?.offsetHeight || 0) + floatGap()}px`);
   else root.style.removeProperty('--compact-sheet');
   if (front && compactLandscape()) root.style.setProperty('--compact-side', `${front.offsetWidth}px`);
   else root.style.removeProperty('--compact-side');

@@ -2829,8 +2829,9 @@ export function render() {
   const canvasModelKey = previewTransaction ? `${modelKey}:preview:${previewRevision}` : modelKey;
   renderCanvas(canvasModelKey);
   // The panel's lists are built for the drawing; a change of the selection
-  // alone marks their rows again.
-  const nextPanelStateKey = String(modelKey);
+  // alone marks their rows again. They show no places: a drag of a label or a
+  // wire leaves them as they are until the drop.
+  const nextPanelStateKey = drag?.moved && panelStateKey ? panelStateKey : String(modelKey);
   const nextPanelSelectionKey = `${selected || ''}|${selLabel || ''}|${[...multi].join(',')}|${[...selLabels].join(',')}|${[...selectedNets].join(',')}`;
   if (nextPanelStateKey !== panelStateKey) {
     panelStateKey = nextPanelStateKey;
@@ -6126,6 +6127,19 @@ function dragLabels(movedWorld, movedOut) {
   scheduleInteractionRender();
 }
 
+/** A test of a wire path: true when it stays more than a cell away from
+ *  each part that is not in `moved`. */
+function restingBodies(moved) {
+  const near = [...circuit.components.values()]
+    .filter((c) => c.type !== 'solder' && !moved.has(c.refdes))
+    .map((c) => { const b = c.bboxWorld(); return { x0: b.x - GRID, y0: b.y - GRID, x1: b.x + b.w + GRID, y1: b.y + b.h + GRID }; });
+  return (path) => path.every((p, i) => {
+    const q = path[i - 1] || p;
+    const [x0, x1, y0, y1] = [Math.min(p.x, q.x), Math.max(p.x, q.x), Math.min(p.y, q.y), Math.max(p.y, q.y)];
+    return !near.some((r) => x0 <= r.x1 && x1 >= r.x0 && y0 <= r.y1 && y1 >= r.y0);
+  });
+}
+
 /** One frame of a part move, its wires and labels with it. */
 function dragParts(movedWorld, movedOut) {
   if (movedOut) drag.moved = true;
@@ -6232,9 +6246,16 @@ function dragParts(movedWorld, movedOut) {
       }
       // Restore the pre-drag wire geometry and re-anchor from it with the total
       // delta, so wires follow the component without accumulating or detaching.
+      const clearOfRest = restingBodies(moved);
       for (const [id, saved] of drag.netRoutes || []) {
         const net = circuit.nets.get(id);
         if (!net) continue;
+        // A net with all its pins in the move goes along as it is drawn. The
+        // router sees it only when it comes near a part that does not move.
+        if ((net.branches?.length || net.route?.length) && net.terminals.length && net.terminals.every((t) => moved.has(t.comp))) {
+          translateNetGeometry(net, saved, delta.dx, delta.dy);
+          if (net.paths().every(clearOfRest)) continue;
+        }
         translateNetGeometry(net, saved, 0, 0);
         const selectedOnly = drag.selectedNetIds?.has(id) && !drag.touchedNetIds?.has(id);
         if (selectedOnly && !net.terminals.length) {
@@ -6245,7 +6266,12 @@ function dragParts(movedWorld, movedOut) {
           if (rerouteNet(net, netMoved) === false) ok = false;
         }
       }
-      if (ok) circuit.separateMovedNets([...(drag.netRoutes || new Map()).keys()]);
+      // Only a wire that is now on the wire of a different net needs a new way.
+      if (ok) {
+        const overlapping = new Set(crossNetOverlaps([...circuit.nets.values()].map((net) => ({ id: net.id, paths: net.paths() })))
+          .flatMap(({ key, otherKey }) => [key, otherKey].map((name) => name.split(':')[0])));
+        circuit.separateMovedNets([...(drag.netRoutes || new Map()).keys()].filter((id) => overlapping.has(id)));
+      }
       for (const [id, saved] of drag.detachedWireRoutes || []) {
         const net = circuit.nets.get(id);
         if (net) translateNetGeometry(net, saved, delta.dx, delta.dy);
