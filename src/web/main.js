@@ -3537,7 +3537,7 @@ function newCrossNetOverlap(beforeSnapshot, touchedNetIds) {
   return null;
 }
 
-/** Name a new wire-through-body violation on the nets changed by a drag.
+/** The part that a drag newly takes a wire of the changed nets through, or null.
  * Existing violations are tolerated so an unrelated pre-existing error does
  * not make this gesture impossible; a newly created geometry violation still
  * rejects the final drop. */
@@ -3546,7 +3546,7 @@ function newWireBodyViolation(beforeSnapshot, touchedNetIds) {
     .filter((issue) => issue.kind === 'wire-through-body' && touchedNetIds.has(issue.netId));
   const issueKey = (issue) => JSON.stringify([issue.netId, issue.refs || [], issue.points || []]);
   const before = new Set(bodyIssues(snapshotCircuit(beforeSnapshot)).map(issueKey));
-  return bodyIssues(circuit).find((issue) => !before.has(issueKey(issue)))?.message || null;
+  return bodyIssues(circuit).find((issue) => !before.has(issueKey(issue)))?.refs[0] || null;
 }
 
 /** Drags that change the open circuit itself, with no preview copy: a cancel
@@ -6678,8 +6678,8 @@ function dropWireRuns() {
     // merged: a drop that creates one is rejected, not committed.
     const collision = newCrossNetOverlap(drag.startSnapshot, touchedNets);
     if (collision) throw new Error(`the wire overlaps net ${collision}`);
-    const bodyViolation = newWireBodyViolation(drag.startSnapshot, touchedNets);
-    if (bodyViolation) throw new Error(bodyViolation);
+    const body = newWireBodyViolation(drag.startSnapshot, touchedNets);
+    if (body) throw new Error(`the wire goes through ${body}`);
     if (snapshot() !== drag.startSnapshot) {
       markModelChanged(); // committed wire drag changed net geometry
       recordHistoryEntry(drag.startSnapshot, 'none');

@@ -323,6 +323,7 @@ describe('wiring', { skip: browserSkip() }, () => {
     };
     await drag(160);
     assert.deepEqual((await netOf('R1.b')).paths, route, 'dropped through R3: put back');
+    assert.equal(await h.evaluate(`document.getElementById('status-message').textContent`), 'wire drag canceled: the wire goes through R3');
     await drag(200);
     const moved = (await netOf('R1.b')).paths[0];
     assert.ok(moved.filter((p) => p.x === x + 200).length === 2, `dropped clear past it: kept ${JSON.stringify(moved)}`);
