@@ -28,7 +28,7 @@ import { relatednessOf } from '../core/design-related.js';
 import { linkArrow, linkCurve, linkDepths, linkGraph } from '../core/design-links.js';
 import { ATLAS_CAPTION, ATLAS_GAP, DESK_KEY, IMAGE_LEVELS, LARGE_PX, MEDIUM_PX, SMALL_PX, beamGrowth, deskBlur, floatClear, rimSweep, layoutAtlas, layoutAtlasShaped, neighborTile, rectsIntersect, throughDepth, tileAt, tileDetail, viewFitting, viewFittingIn, viewShowing } from './atlas-layout.js';
 import { DESK_ASPECT, arrangeAtlas } from './atlas-arrange.js';
-import { INDEX_CACHE, bakeTiles, cacheGet, cachePut, renderingKey, trimCache } from './atlas-cache.js';
+import { INDEX_CACHE, bakeTiles, cacheGet, cachePut, cacheWarm, renderingKey, trimCache } from './atlas-cache.js';
 import { wheelIntent, lerpView, pinchOf, pinchedView } from './gestures.js';
 import { easeInOut, easeOut, easeSpring } from './easing.js';
 import { editor } from './editor-state.js';
@@ -404,6 +404,9 @@ function openDesignAsSaved() {
   return loadDocument(editor.circuit.toJSON());
 }
 
+/** The cache keys of a design's drawing and index; none without a revision. */
+const drawingKeys = ({ path, revision }) => (revision ? [drawingCache(), INDEX_CACHE].map((part) => renderingKey(path, revision, part)) : []);
+
 /** A design's drawing and index: from the editor for the open design with
  *  unsaved changes (`edited`), else from its file (cached by revision). */
 async function drawingFor(documentInfo, edited) {
@@ -411,8 +414,7 @@ async function drawingFor(documentInfo, edited) {
     const circuit = openDesignAsSaved();
     return { svg: drawingSvg(circuit), index: designIndex(circuit), revision: null };
   }
-  const key = documentInfo.revision && renderingKey(documentInfo.path, documentInfo.revision, drawingCache());
-  const indexKey = documentInfo.revision && renderingKey(documentInfo.path, documentInfo.revision, INDEX_CACHE);
+  const [key, indexKey] = drawingKeys(documentInfo);
   const [cached, cachedIndex] = key ? await Promise.all([cacheGet(key), cacheGet(indexKey)]) : [null, null];
   if (cached && cachedIndex) return { svg: cached, index: cachedIndex, revision: documentInfo.revision };
   const data = await persistence.load(documentInfo.path);
@@ -458,6 +460,9 @@ function loadSymbols() {
   return true;
 }
 
+/** The desk loads its designs for this long before the page draws a frame. */
+const LOAD_SLICE_MS = 100;
+
 async function loadWorkspace(generation) {
   restStatus('Reading the workspace…');
   const workspace = await persistence.workspace();
@@ -469,8 +474,11 @@ async function loadWorkspace(generation) {
   titleEl.title = folder;
   // A browser-only file waiting for permission again cannot be read yet.
   const documents = (workspace.documents || []).filter((doc) => doc.kind === 'circuit' && !doc.locked && !doc.missing);
+  await cacheWarm(documents.flatMap(drawingKeys));
+  if (!state || state.generation !== generation) return false;
   const entries = [];
   const unreadable = [];
+  let paused = performance.now();
   for (const [index, doc] of documents.entries()) {
     const current = doc.path === editor.currentDocumentPath;
     try {
@@ -486,9 +494,12 @@ async function loadWorkspace(generation) {
       logLine(`Atlas: cannot draw ${doc.name}: ${err.message}`, 'error');
     }
     if (!state || state.generation !== generation) return false;
-    if (index % 4 === 3) {
+    // The page draws a frame between designs that take time to draw. Designs
+    // from the cache take none.
+    if (performance.now() - paused > LOAD_SLICE_MS) {
       restStatus(`Drawing ${index + 1} of ${documents.length}…`);
       await new Promise((resolve) => setTimeout(resolve));
+      paused = performance.now();
     }
   }
   // The desk shows the editor's copy of the open design at the glass. The one

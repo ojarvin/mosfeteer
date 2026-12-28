@@ -69,6 +69,21 @@ export async function cacheGet(key) {
   return record?.value ?? null;
 }
 
+/** Read many values in one transaction: each `cacheGet` of them then has its
+ *  answer in memory. One transaction for each value made a large workspace
+ *  slow to open. */
+export async function cacheWarm(keys) {
+  const missing = keys.filter((key) => !memory.has(key));
+  const db = missing.length ? await openDatabase() : null;
+  if (!db) return;
+  await transact(db, 'readonly', (store) => {
+    for (const key of missing) {
+      const request = store.get(key);
+      request.onsuccess = () => { if (request.result && !memory.has(key)) memory.set(key, request.result.value); };
+    }
+  });
+}
+
 export async function cachePut(key, value) {
   memory.set(key, value);
   const db = await openDatabase();
