@@ -3,7 +3,6 @@ import { INFINITY_NAMES, ONE, isNumber, isZero, keyOf, polynomialCoefficients } 
 import { numberTex } from '../number-text.js';
 
 const PRECEDENCE = Object.freeze({ sum: 10, product: 20, power: 30, atom: 40 });
-const PARALLEL_KINDS = new Set(['parallel', 'parallel-resistance']);
 
 function isNegativeNumber(value) {
   return isNumber(value) && value.numerator < 0n;
@@ -61,11 +60,11 @@ function composedFraction(value, context, options) {
     if (++visited > 256) throw new RangeError('fraction presentation limit');
     if (explicitParallel(node, options)) return { n: [node], d: [] };
     const key = structuralKey(node);
-    const proof = !path.has(key) && options.equivalences?.get?.(key);
+    const proof = !path.has(key) && options.equivalences?.get(key);
     const nestedPath = new Set([...path, key]);
     let kind = node.kind;
     let operands;
-    if (proof?.proven && ['product', 'quotient', 'sum'].includes(proof.kind)) {
+    if (proof && ['product', 'quotient', 'sum'].includes(proof.kind)) {
       kind = proof.kind;
       operands = proof.operands;
       usedProofs.add(key);
@@ -123,8 +122,7 @@ function composedFraction(value, context, options) {
     if (isNumber(denominator) && denominator.numerator === 1n) return null;
     const numerator = displayProduct(n);
     const negative = isNegative(numerator) !== isNegative(denominator);
-    const equivalences = new Map(options.equivalences instanceof Map
-      ? options.equivalences : Object.entries(options.equivalences || {}));
+    const equivalences = new Map(options.equivalences);
     usedProofs.forEach((key) => equivalences.delete(key));
     const nested = { ...options, equivalences };
     return `${negative ? '-' : ''}\\frac{${render(unsigned(numerator), 0, context, nested)}}{${render(unsigned(denominator), 0, context, nested)}}`;
@@ -434,7 +432,7 @@ function renderProduct(value, context, options) {
 
 /** A sum shown as a named symbol (`definitions.js`), which needs no parentheses. */
 function isDefined(value, options) {
-  return value?.kind === 'add' && Boolean(options.definitions?.get?.(structuralKey(value)));
+  return value?.kind === 'add' && Boolean(options.definitions?.get(structuralKey(value)));
 }
 
 function renderSum(value, context, options) {
@@ -465,30 +463,19 @@ function renderRational(value, context, options) {
   return negative ? `-${markedBody(denominatorText) === '1' && precedence(numerator) === PRECEDENCE.sum ? parenthesize(fraction) : fraction}` : fraction;
 }
 
-function operandsOf(metadata) {
-  if (!metadata || metadata.proven !== true || !PARALLEL_KINDS.has(metadata.kind)) return null;
-  const operands = metadata.operands || [metadata.left, metadata.right];
-  return Array.isArray(operands) && operands.length >= 2 && metadata.equivalent !== undefined ? operands : null;
-}
-
 /**
- * `options.equivalence`/`options.parallel` proves parallel notation for one
- * specific value (checked at each recursive `render` call, so it can match
- * a nested sub-expression, not just the top-level one). `options.equivalences`
- * additionally carries a whole table of such proofs — for example from a network's
- * general series/parallel pre-reduction (`reduce.js`), which can prove many
- * unrelated sub-networks immediately — keyed by `structuralKey` of the value each
- * one proves, for the same reason `equivalent()` below reduces to that key.
+ * The branches of a value proven to be in parallel, or null. `options.equivalence`
+ * proves it for one specific value (checked at each recursive `render` call,
+ * so it can match a nested sub-expression, not just the top-level one).
+ * `options.equivalences` additionally carries a whole table of such proofs
+ * (`equivalenceTable`) -- for example from a network's general series/parallel
+ * pre-reduction (`reduce.js`) -- keyed by `structuralKey` of the value each
+ * one proves, for the same reason `equivalent()` above reduces to that key.
  */
 function explicitParallel(value, options) {
-  const direct = options.equivalence || options.parallel;
-  const directOperands = operandsOf(direct);
-  if (directOperands && equivalent(value, direct.equivalent)) return directOperands;
-  const table = options.equivalences;
-  if (!table) return null;
-  const key = structuralKey(value);
-  const entry = table instanceof Map ? table.get(key) : table[key];
-  return operandsOf(entry);
+  if (options.equivalence && equivalent(value, options.equivalence.equivalent)) return options.equivalence.operands;
+  const proof = options.equivalences?.get(structuralKey(value));
+  return proof?.kind === 'parallel-resistance' ? proof.operands : null;
 }
 
 function renderParallel(value, context, options) {
@@ -535,8 +522,8 @@ function renderNode(value, parentPrecedence, context, options = {}) {
   if (isDefined(value, options)) return options.definitions.get(structuralKey(value));
   if (value?.kind === 'quadratic-formula') return renderQuadraticFormula(value, context, options);
   let text;
-  const proof = options.equivalences?.get?.(structuralKey(value));
-  if (proof?.proven === true && ['quotient', 'sum'].includes(proof.kind)) {
+  const proof = options.equivalences?.get(structuralKey(value));
+  if (['quotient', 'sum'].includes(proof?.kind)) {
     const equivalences = new Map(options.equivalences);
     equivalences.delete(structuralKey(value));
     const nested = { ...options, equivalences };
@@ -545,7 +532,7 @@ function renderNode(value, parentPrecedence, context, options = {}) {
     const body = renderSum({ kind: 'add', terms: proof.operands }, context, { ...nested, orderedSum: true });
     return parentPrecedence > PRECEDENCE.sum ? parenthesize(body) : body;
   }
-  if (proof?.proven === true && proof.kind === 'product') {
+  if (proof?.kind === 'product') {
     // Remove this identity when visiting its factors: a unit factor must
     // never make a display proof recurse back into itself.
     const equivalences = new Map(options.equivalences);
@@ -604,11 +591,10 @@ function render(value, parentPrecedence, context, options = {}) {
 function grouped(value, options) {
   if (options.grouping === false) return [value, options];
   // A value with a proof of its own (a Miller identity, a stage product) keeps that structure.
-  const table = options.equivalences;
-  if (value && typeof value === 'object' && (table instanceof Map ? table.has(structuralKey(value)) : table?.[structuralKey(value)])) return [value, options];
+  if (options.equivalences?.has(structuralKey(value))) return [value, options];
   const { value: shown, proofs } = groupForDisplay(value);
   if (!proofs.length) return [value, options];
-  const equivalences = new Map(options.equivalences instanceof Map ? options.equivalences : Object.entries(options.equivalences || {}));
+  const equivalences = new Map(options.equivalences);
   for (const proof of proofs) equivalences.set(structuralKey(proof.equivalent), proof);
   return [shown, { ...options, equivalences }];
 }
@@ -729,27 +715,9 @@ export function equivalenceTable(proofs) {
   return table;
 }
 
-/** Build explicit metadata for a caller-proven parallel-resistance display. */
-export function provenParallel(equivalent, ...operands) {
-  return Object.freeze({
-    kind: 'parallel-resistance',
-    proven: true,
-    equivalent,
-    operands: Object.freeze(operands),
-  });
-}
-
-/** A factored identity established by the circuit's linear port model. */
-export function provenProduct(equivalent, ...operands) {
-  return Object.freeze({ kind: 'product', proven: true, equivalent, operands: Object.freeze(operands) });
-}
-
-/** Ratios and sums whose recombination the caller has checked exactly. */
-export function provenQuotient(equivalent, numerator, denominator) {
-  return Object.freeze({ kind: 'quotient', proven: true, equivalent, operands: Object.freeze([numerator, denominator]) });
-}
-
-export function provenSum(equivalent, ...operands) {
-  return Object.freeze({ kind: 'sum', proven: true, equivalent, operands: Object.freeze(operands) });
-}
-
+/** An identity the caller has checked exactly: `equivalent` shown as its `operands`. */
+const proven = (kind) => (equivalent, ...operands) => Object.freeze({ kind, equivalent, operands: Object.freeze(operands) });
+export const provenParallel = proven('parallel-resistance');
+export const provenProduct = proven('product');
+export const provenQuotient = proven('quotient');
+export const provenSum = proven('sum');

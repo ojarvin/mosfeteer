@@ -373,7 +373,7 @@ function groupFraction(top, bottom, variable, proofs) {
   let changed = false;
   const parallelOf = (operands, sum) => {
     const node = { kind: 'rational', numerator: product(operands), denominator: sum, variable };
-    proofs.push({ kind: 'parallel-resistance', proven: true, equivalent: node, operands });
+    proofs.push({ kind: 'parallel-resistance', equivalent: node, operands });
     return node;
   };
   const symbolsIn = (factors) => factors.filter((factor) => factor?.kind === 'symbol');
@@ -466,7 +466,7 @@ function groupFraction(top, bottom, variable, proofs) {
     const outside = new Set(rest.filter((f) => f?.kind === 'symbol').map((f) => f.name));
     if (found.branches.some((branch) => branch?.kind === 'rational' && [...expressionSymbols(branch.denominator, null)].some((name) => outside.has(name)))) continue;
     const node = { kind: 'rational', numerator: product(found.resistances), denominator: bottom[i], variable };
-    proofs.push({ kind: 'parallel-resistance', proven: true, equivalent: node, operands: found.branches });
+    proofs.push({ kind: 'parallel-resistance', equivalent: node, operands: found.branches });
     top = [...rest, node];
     bottom = [...bottom.slice(0, i), ...bottom.slice(i + 1)];
     changed = true;

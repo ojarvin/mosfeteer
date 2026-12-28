@@ -742,7 +742,7 @@ function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSu
       ? `of stage ${k}, at ${stage.coupledNames.slice(0, -1).join(', ')} and ${stage.coupledNames.at(-1)}${nodeSuffix}`
       : `at ${node}`;
     const options = stage.branches?.length > 1
-      ? { ...presentation, equivalences: new Map([[structuralKey(stage.impedance), { kind: 'parallel-resistance', proven: true, equivalent: stage.impedance, operands: stage.branches }]]) }
+      ? { ...presentation, equivalences: new Map([[structuralKey(stage.impedance), { kind: 'parallel-resistance', equivalent: stage.impedance, operands: stage.branches }]]) }
       : presentation;
     // An impedance with no branches to show (a coupled block's) and two poles or more: N(s)/D(s).
     const fraction = !(stage.branches?.length > 1) && dynamic ? fractionRows(z, `Impedance at ${node}`, stage.impedance, relation !== '=', presentation) : null;

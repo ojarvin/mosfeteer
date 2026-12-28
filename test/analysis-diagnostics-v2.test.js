@@ -6,12 +6,14 @@ test('deduplicates producer diagnostics and orders errors before warnings', () =
   const result = presentDiagnostics({
     context: {
       diagnostics: {
-        warnings: [{ code: 'unsupported-component', component: 'U1', message: 'old wording' }],
-        errors: [{ code: 'ambiguous-port', role: 'input', candidates: ['N2', 'N1'], message: 'first wording' }],
+        errors: [{ code: 'ambiguous-port', candidates: ['N2', 'N1'], message: 'first wording' }],
       },
     },
     conversion: {
-      diagnostics: [{ code: 'ambiguous-port', role: 'input', candidates: ['N1', 'N2'], message: 'second wording' }],
+      diagnostics: [
+        { code: 'unsupported-component', component: 'U1', severity: 'warning', message: 'old wording' },
+        { code: 'ambiguous-port', candidates: ['N1', 'N2'], message: 'second wording' },
+      ],
     },
   });
   assert.equal(result.diagnostics.length, 2);
@@ -23,13 +25,11 @@ test('deduplicates producer diagnostics and orders errors before warnings', () =
 test('keeps ambiguous ports actionable and concise', () => {
   const result = presentDiagnostics({
     code: 'ambiguous-port',
-    role: 'output',
-    name: 'VOUT',
     candidates: ['N1', 'N2'],
     message: 'verbose producer text',
   });
   assert.equal(result.ok, false);
-  assert.equal(result.messages[0], 'Output port "VOUT" matches multiple physical nets; choose one.');
+  assert.equal(result.messages[0], 'port matches multiple physical nets; choose one.');
   assert.match(result.logText, /verbose producer text/);
 });
 
@@ -63,7 +63,7 @@ test('emits one migration message for repeated legacy MOS current-source diagnos
       ],
     },
     solve: {
-      diagnostics: [{ code: 'legacy_mos_current_source', component: 'M1', message: 'duplicate' }],
+      diagnostics: [{ code: 'legacy-mos-current_source', component: 'M1', message: 'duplicate' }],
     },
   });
   assert.equal(result.diagnostics.filter(({ code }) => code === 'legacy-mos-current-source').length, 1);

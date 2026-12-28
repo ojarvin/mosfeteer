@@ -583,7 +583,7 @@ function refineSeparableQueries(queries, solveContext) {
   const { context } = solveContext;
   if (typeof solveContext.ops.s === 'function') solveContext = {
     ...solveContext,
-    ops: createRationalOps({ variable: solveContext.ops.variable || 's', maxOperations: 12000 }),
+    ops: createRationalOps({ maxOperations: 12000 }),
   };
   const outputSplit = trySplitImpedance(context.output.node, {
     ...solveContext,

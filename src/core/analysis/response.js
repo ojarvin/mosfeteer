@@ -10,7 +10,6 @@ import {
   symbol,
 } from './rational.js';
 
-const DEFAULT_VARIABLE = 's';
 const ZERO = integer(0);
 const ONE = integer(1);
 
@@ -51,31 +50,14 @@ function polynomialInfo(expression, variable, options) {
   });
 }
 
-/** A limit from its order -- the power of s (or 1/s) the ratio grows by:
- *  a pole when it grows, a zero when it shrinks, else the finite ratio of
- *  the leading coefficients. */
-function limitOfOrder(order, numeratorCoefficient, denominatorCoefficient) {
-  const coefficient = quotient(numeratorCoefficient, denominatorCoefficient);
-  if (order > 0) return Object.freeze({ kind: 'pole', value: null, order, coefficient });
-  if (order < 0) return Object.freeze({ kind: 'zero', value: ZERO, order: -order, coefficient });
-  return Object.freeze({ kind: coefficient === ZERO ? 'zero' : 'finite', value: coefficient, order: 0, coefficient });
-}
-
-/** The limit at s = 0 (`end` 'valuation': the lowest powers lead) or at
- *  infinity ('degree': the highest). */
-function limitAt(end, numeratorInfo, denominatorInfo) {
-  const numeratorPower = numeratorInfo?.[end];
-  const denominatorPower = denominatorInfo?.[end];
-  if (denominatorInfo && numeratorPower === null) return Object.freeze({ kind: 'zero', value: ZERO, order: null, coefficient: ZERO });
-  if (!numeratorInfo || !denominatorInfo || denominatorPower === null) {
-    return Object.freeze({ kind: 'unknown', value: null, order: null, coefficient: null });
-  }
-  const growth = numeratorPower - denominatorPower;
-  return limitOfOrder(
-    end === 'degree' ? growth : -growth,
-    coefficientAt(numeratorInfo.coefficients, numeratorPower),
-    coefficientAt(denominatorInfo.coefficients, denominatorPower),
-  );
+/** The limit at s = 0, where the lowest powers lead: a pole when the ratio
+ *  grows there, a zero when it shrinks, else the ratio of the leading coefficients. */
+function dcLimit(numerator, denominator) {
+  if (denominator && numerator?.valuation === null) return Object.freeze({ kind: 'zero', value: ZERO });
+  if (!numerator || !denominator) return Object.freeze({ kind: 'unknown', value: null });
+  if (numerator.valuation < denominator.valuation) return Object.freeze({ kind: 'pole', value: null });
+  if (numerator.valuation > denominator.valuation) return Object.freeze({ kind: 'zero', value: ZERO });
+  return Object.freeze({ kind: 'finite', value: quotient(numerator.coefficients.at(-1).coefficient, denominator.coefficients.at(-1).coefficient) });
 }
 
 function polynomialExpression(coefficients, variable) {
@@ -203,9 +185,6 @@ function rootRecords(coefficients, role, variable) {
           sign,
           numerator: { kind: 'quadratic-numerator', linear, discriminant: shownDiscriminant },
           denominator,
-          a,
-          b,
-          c,
           discriminant: shownDiscriminant,
         },
       };
@@ -218,8 +197,9 @@ function isOneExpression(value) {
   return value?.kind === 'number' && value.numerator === 1n && value.denominator === 1n;
 }
 
-function responseRecord(value, options = {}) {
-  const variable = options.variable || value?.variable || DEFAULT_VARIABLE;
+/** Canonicalize one exact response and derive its DC limit, degrees, poles, and zeros. */
+export function analyzeResponse(value, options = {}) {
+  const variable = options.variable || value?.variable || 's';
   const expression = asRational(value, variable, options);
   const numeratorInfo = polynomialInfo(expression.numerator, variable, options);
   const denominatorInfo = polynomialInfo(expression.denominator, variable, options);
@@ -235,20 +215,11 @@ function responseRecord(value, options = {}) {
     denominatorCoefficients: denominatorInfo?.coefficients || null,
     numeratorDegree: numeratorInfo?.degree ?? null,
     denominatorDegree: denominatorInfo?.degree ?? null,
-    numeratorValuation: numeratorInfo?.valuation ?? null,
-    denominatorValuation: denominatorInfo?.valuation ?? null,
-    degrees: Object.freeze({ numerator: numeratorInfo?.degree ?? null, denominator: denominatorInfo?.degree ?? null }),
-    dc: limitAt('valuation', numeratorInfo, denominatorInfo),
-    infinity: limitAt('degree', numeratorInfo, denominatorInfo),
+    dc: dcLimit(numeratorInfo, denominatorInfo),
     hasFrequency,
     poles: hasFrequency ? rootRecords(denominatorInfo?.coefficients, 'pole', variable) : [],
     zeros: hasFrequency ? rootRecords(numeratorInfo?.coefficients, 'zero', variable) : [],
   });
-}
-
-/** Canonicalize one exact response and derive limits, degrees, poles, and zeros. */
-export function analyzeResponse(value, options = {}) {
-  return responseRecord(value, options);
 }
 
 /**
@@ -257,7 +228,7 @@ export function analyzeResponse(value, options = {}) {
  * uses this form when the poles are far apart (|p_0| << |p_1| << ...).
  * Null below second order, or when a coefficient is missing (a pole at 0).
  */
-export function splitPoles(response, variable = DEFAULT_VARIABLE) {
+export function splitPoles(response, variable = 's') {
   const degree = response?.denominatorDegree || 0;
   const coefficient = (k) => (response?.denominatorCoefficients || []).find(({ power: exponent }) => exponent === k)?.coefficient;
   if (degree < 2 || !Array.from({ length: degree + 1 }, (_, k) => coefficient(k)).every(Boolean)) return null;

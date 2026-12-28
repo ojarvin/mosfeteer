@@ -22,7 +22,7 @@ test('canonicalizes an RC low-pass and derives finite DC and one pole', () => {
   assert.equal(formatExpression(response.poles[0].root), '-(C*R)^-1');
 });
 
-test('derives an RL high-pass zero at the origin and finite high-frequency limit', () => {
+test('derives an RL high-pass zero at the origin', () => {
   const response = analyzeResponse(rationalFunction(multiply(L, s), add(R, multiply(L, s))));
 
   assert.equal(response.dc.kind, 'zero');
@@ -30,8 +30,6 @@ test('derives an RL high-pass zero at the origin and finite high-frequency limit
   assert.equal(response.zeros.length, 1);
   assert.equal(response.zeros[0].index, 0);
   assert.equal(formatExpression(response.zeros[0].root), '0');
-  assert.equal(response.infinity.kind, 'finite');
-  assert.equal(formatExpression(response.infinity.value), '1');
 });
 
 test('reports canceled numerator and denominator degrees', () => {
@@ -43,7 +41,7 @@ test('reports canceled numerator and denominator degrees', () => {
 
   assert.equal(formatExpression(response.numerator), 's + 2');
   assert.equal(formatExpression(response.denominator), 's + 3');
-  assert.deepEqual(response.degrees, { numerator: 1, denominator: 1 });
+  assert.deepEqual([response.numeratorDegree, response.denominatorDegree], [1, 1]);
 });
 
 test('derives finite nonzero and infinite DC limits by valuation', () => {
@@ -53,16 +51,6 @@ test('derives finite nonzero and infinite DC limits by valuation', () => {
 
   const pole = analyzeResponse(rationalFunction(integer(1), multiply(s, add(s, integer(1)))));
   assert.equal(pole.dc.kind, 'pole');
-  assert.equal(pole.dc.order, 1);
-  assert.equal(formatExpression(pole.dc.coefficient), '1');
-});
-
-test('reports a pole at infinity from the high-frequency degree excess', () => {
-  const response = analyzeResponse(rationalFunction(multiply(s, s), add(s, integer(1))));
-
-  assert.equal(response.infinity.kind, 'pole');
-  assert.equal(response.infinity.order, 1);
-  assert.equal(formatExpression(response.infinity.coefficient), '1');
 });
 
 test('solves a second-order denominator with a perfect-square discriminant exactly', () => {

@@ -25,47 +25,32 @@ function rationalEqual(left, right) {
     && equals(left.denominator, right.denominator);
 }
 
+/** The terms of `value` that grow fastest, each symbol of `scales` growing
+ *  by its degree there: { degree, expression }, or null when there are none. */
 function leadingExpression(value, scales) {
   if (value.kind === 'number') return { degree: 0, expression: value };
-  if (value.kind === 'symbol') return {
-    degree: scales.get(value.name) || 0,
-    expression: value,
-    supported: true,
-  };
+  if (value.kind === 'symbol') return { degree: scales.get(value.name) || 0, expression: value };
   if (value.kind === 'power') {
     const base = leadingExpression(value.base, scales);
-    if (base.supported === false) return base;
-    return {
-      degree: base.degree * value.exponent,
-      expression: power(base.expression, value.exponent),
-      supported: true,
-    };
+    return base && { degree: base.degree * value.exponent, expression: power(base.expression, value.exponent) };
   }
+  const parts = (value.factors || value.terms || [null]).map((part) => part && leadingExpression(part, scales));
+  if (!parts.every(Boolean)) return null;
   if (value.kind === 'multiply') {
-    const parts = value.factors.map((factor) => leadingExpression(factor, scales));
-    if (parts.some((part) => part.supported === false)) return { supported: false };
     return {
       degree: parts.reduce((sum, part) => sum + part.degree, 0),
       expression: multiply(parts.map((part) => part.expression)),
-      supported: true,
     };
   }
-  if (value.kind === 'add') {
-    const parts = value.terms.map((term) => leadingExpression(term, scales));
-    if (parts.some((part) => part.supported === false)) return { supported: false };
-    const degree = Math.max(...parts.map((part) => part.degree));
-    const expression = add(parts.filter((part) => part.degree === degree).map((part) => part.expression));
-    if (equals(expression, ZERO)) return { supported: false };
-    return { degree, expression, supported: true };
-  }
-  return { supported: false };
+  const degree = Math.max(...parts.map((part) => part.degree));
+  const expression = add(parts.filter((part) => part.degree === degree).map((part) => part.expression));
+  return equals(expression, ZERO) ? null : { degree, expression };
 }
 
 function leadingRational(current, scales) {
   const numerator = leadingExpression(current.numerator, scales);
   const denominator = leadingExpression(current.denominator, scales);
-  if (numerator.supported === false || denominator.supported === false) return null;
-  return rationalFunction(numerator.expression, denominator.expression, { variable: current.variable });
+  return numerator && denominator && rationalFunction(numerator.expression, denominator.expression, { variable: current.variable });
 }
 
 function monomial(value) {
@@ -293,7 +278,7 @@ function reduceIntrinsicProducts(current, pairs) {
 export function applyApproximations(input, options = {}) {
   const exact = input?.kind === 'rational'
     ? input
-    : rationalFunction(input, integer(1), { variable: options.variable || 's', ...(options.rational || {}) });
+    : rationalFunction(input, integer(1), { budget: options.budget });
   let selected = exact;
   const assumptions = [];
   const records = deviceRecords(options);
