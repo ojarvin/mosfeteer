@@ -595,6 +595,61 @@ test('on a phone a loupe above the finger shows a wire as it is drawn', async ()
   }
 });
 
+test('on a phone a pinch in the middle of a wire takes the loupe and the glow of the net away', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tap, tapAt, world } = helpers(h);
+    const touch = (type, ...pts) => h.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(({ x, y }, id) => ({ x, y, id })) });
+    const shown = () => h.evaluate(`({ loupe: !!document.querySelector('.loupe:not([hidden])'), glow: document.querySelectorAll('.gesture-hover-net').length > 0 })`);
+    await tap('#btn-mode-wire');
+    await tapAt(await world(0, -80));
+    const [from, over] = [await world(-300, -160), await world(0, -160)];
+    await touch('touchStart', from);
+    for (let k = 1; k <= 6; k += 1) await touch('touchMove', { x: from.x + ((over.x - from.x) * k) / 6, y: over.y });
+    await h.settle();
+    assert.deepEqual(await shown(), { loupe: true, glow: true });
+    const second = { x: over.x + 80, y: over.y + 60 };
+    await touch('touchStart', over, second);
+    for (let k = 1; k <= 6; k += 1) await touch('touchMove', { x: over.x - 4 * k, y: over.y }, { x: second.x + 4 * k, y: second.y });
+    await h.settle();
+    assert.deepEqual(await shown(), { loupe: false, glow: false });
+    await touch('touchEnd');
+    await h.settle();
+    assert.deepEqual(await shown(), { loupe: false, glow: false });
+    const wire = await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.wire?.source?.refdes)`);
+    assert.equal(wire, 'M1', 'the wire goes on');
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on a phone a net or a part tapped in Parts and nets glows only as long as it is selected', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tap, tapAt } = helpers(h);
+    const glow = () => h.evaluate(`document.querySelectorAll('.gesture-hover-net, .gesture-hover-comp').length`);
+    for (const list of ['nets', 'components']) {
+      await tap('#btn-document-menu');
+      await tap('#document-menu [data-proxy-for="btn-side-panel"]');
+      await h.passTime(400);
+      await h.evaluate(`[...document.querySelectorAll('.side-panel button')].find((b) => b.textContent.startsWith('${list === 'nets' ? 'Nets' : 'Parts'}')).click()`);
+      await h.settle();
+      await tap(`#${list}-list .row`);
+      const picked = await h.evaluate(`document.querySelectorAll('#${list}-list .row.selected').length`);
+      assert.equal(picked, 1);
+      await tapAt({ x: 60, y: 200 });
+      assert.equal(await h.evaluate(`document.body.classList.contains('side-panel-open')`), false, 'the tap closes the panel');
+      assert.equal(await glow(), 0, list);
+    }
+  } finally {
+    await h.stop();
+  }
+});
+
 test('on a phone a tap near a pin at a small zoom starts a wire from the pin', async () => {
   const h = await start({ docs: { amp: amplifier() }, ...PHONE });
   try {

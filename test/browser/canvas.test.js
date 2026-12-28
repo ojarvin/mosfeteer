@@ -82,6 +82,34 @@ describe('canvas editing', { skip: browserSkip() }, () => {
     assert.equal((await editorNow()).y, still.y);
   });
 
+  test('Select in the middle of a box or an arrow drops it: the view stays still at an edge', async () => {
+    const pane = await paneBox();
+    const middle = { x: (pane.left + pane.right) / 2, y: (pane.top + pane.bottom) / 2 };
+    for (const tool of ['box', 'arrow']) {
+      await h.evaluate(`document.getElementById('btn-mode-${tool}').click()`);
+      const p = await viewPoint(0.2, 0.8);
+      await clickAt(p.x, p.y);
+      assert.ok(await h.evaluate(`${h.module('editor-state.js')}.then((m) => !!m.editor.annotationStart)`), 'the first corner is down');
+      await h.evaluate(`document.getElementById('btn-mode-select').click()`);
+      await hover(middle);
+      const { y } = await editorNow();
+      await hover({ x: middle.x, y: pane.bottom - 2 });
+      for (let i = 0; i < 10; i += 1) await h.settle();
+      assert.equal((await editorNow()).y, y, tool);
+    }
+  });
+
+  test('the pin handles of a part go when the mouse leaves the drawing', async () => {
+    const pins = () => h.evaluate(`document.querySelectorAll('.gesture-pin').length`);
+    await hover(await at(0, 0));
+    await h.settle();
+    assert.equal(await pins(), 3);
+    const save = await h.evaluate(`(() => { const r = document.getElementById('btn-save').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await hover(save);
+    await h.settle();
+    assert.equal(await pins(), 0);
+  });
+
   test('a part that is dragged to an edge goes on with the view, and one undo puts it back', async () => {
     const middle = await viewPoint(0.7, 0.5);
     await h.evaluate(`window.__run('add resistor RX --at ${middle.x} ${middle.y}')`);

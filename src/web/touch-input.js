@@ -143,6 +143,7 @@ export function createTouchInput(host) {
     press = null;
     if (phase === 'drag' || phase === 'radial') host.cancel();
     else if (phase === 'pan') host.panEnd();
+    else if (phase === 'aim') host.aimEnd?.();
   }
 
   function startPinch(from = firstTwo()) {

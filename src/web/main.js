@@ -136,7 +136,7 @@ import { copyHoveredReference, fitHoveredReference, installReferenceWindows, tog
 import { enterLinkedDesign, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles } from './hierarchy.js';
 import { askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines } from './annotation-tools.js';
 import { refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste } from './copy-paste.js';
-import { endCanvasHover, hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover } from './hover-preview.js';
+import { endCanvasHover, hoverMoves, netMarkerRefs, updateCanvasHover } from './hover-preview.js';
 import { syncSnapPulse, annotationReach, cutAlong, withGestureOverlay } from './gesture-overlay.js';
 import { setHidden } from './dom.js';
 
@@ -2829,8 +2829,9 @@ export function render() {
   const canvasModelKey = previewTransaction ? `${modelKey}:preview:${previewRevision}` : modelKey;
   renderCanvas(canvasModelKey);
   // The panel's lists are built for the drawing; a change of the selection
-  // alone marks their rows again.
-  const nextPanelStateKey = String(modelKey);
+  // alone marks their rows again. They show no places: a drag of a label or a
+  // wire leaves them as they are until the drop.
+  const nextPanelStateKey = drag?.moved && panelStateKey ? panelStateKey : String(modelKey);
   const nextPanelSelectionKey = `${selected || ''}|${selLabel || ''}|${[...multi].join(',')}|${[...selLabels].join(',')}|${[...selectedNets].join(',')}`;
   if (nextPanelStateKey !== panelStateKey) {
     panelStateKey = nextPanelStateKey;
@@ -3536,7 +3537,7 @@ function newCrossNetOverlap(beforeSnapshot, touchedNetIds) {
   return null;
 }
 
-/** Name a new wire-through-body violation on the nets changed by a drag.
+/** The part that a drag newly takes a wire of the changed nets through, or null.
  * Existing violations are tolerated so an unrelated pre-existing error does
  * not make this gesture impossible; a newly created geometry violation still
  * rejects the final drop. */
@@ -3545,7 +3546,7 @@ function newWireBodyViolation(beforeSnapshot, touchedNetIds) {
     .filter((issue) => issue.kind === 'wire-through-body' && touchedNetIds.has(issue.netId));
   const issueKey = (issue) => JSON.stringify([issue.netId, issue.refs || [], issue.points || []]);
   const before = new Set(bodyIssues(snapshotCircuit(beforeSnapshot)).map(issueKey));
-  return bodyIssues(circuit).find((issue) => !before.has(issueKey(issue)))?.message || null;
+  return bodyIssues(circuit).find((issue) => !before.has(issueKey(issue)))?.refs[0] || null;
 }
 
 /** Drags that change the open circuit itself, with no preview copy: a cancel
@@ -6126,6 +6127,19 @@ function dragLabels(movedWorld, movedOut) {
   scheduleInteractionRender();
 }
 
+/** A test of a wire path: true when it stays more than a cell away from
+ *  each part that is not in `moved`. */
+function restingBodies(moved) {
+  const near = [...circuit.components.values()]
+    .filter((c) => c.type !== 'solder' && !moved.has(c.refdes))
+    .map((c) => { const b = c.bboxWorld(); return { x0: b.x - GRID, y0: b.y - GRID, x1: b.x + b.w + GRID, y1: b.y + b.h + GRID }; });
+  return (path) => path.every((p, i) => {
+    const q = path[i - 1] || p;
+    const [x0, x1, y0, y1] = [Math.min(p.x, q.x), Math.max(p.x, q.x), Math.min(p.y, q.y), Math.max(p.y, q.y)];
+    return !near.some((r) => x0 <= r.x1 && x1 >= r.x0 && y0 <= r.y1 && y1 >= r.y0);
+  });
+}
+
 /** One frame of a part move, its wires and labels with it. */
 function dragParts(movedWorld, movedOut) {
   if (movedOut) drag.moved = true;
@@ -6232,9 +6246,16 @@ function dragParts(movedWorld, movedOut) {
       }
       // Restore the pre-drag wire geometry and re-anchor from it with the total
       // delta, so wires follow the component without accumulating or detaching.
+      const clearOfRest = restingBodies(moved);
       for (const [id, saved] of drag.netRoutes || []) {
         const net = circuit.nets.get(id);
         if (!net) continue;
+        // A net with all its pins in the move goes along as it is drawn. The
+        // router sees it only when it comes near a part that does not move.
+        if ((net.branches?.length || net.route?.length) && net.terminals.length && net.terminals.every((t) => moved.has(t.comp))) {
+          translateNetGeometry(net, saved, delta.dx, delta.dy);
+          if (net.paths().every(clearOfRest)) continue;
+        }
         translateNetGeometry(net, saved, 0, 0);
         const selectedOnly = drag.selectedNetIds?.has(id) && !drag.touchedNetIds?.has(id);
         if (selectedOnly && !net.terminals.length) {
@@ -6245,7 +6266,12 @@ function dragParts(movedWorld, movedOut) {
           if (rerouteNet(net, netMoved) === false) ok = false;
         }
       }
-      if (ok) circuit.separateMovedNets([...(drag.netRoutes || new Map()).keys()]);
+      // Only a wire that is now on the wire of a different net needs a new way.
+      if (ok) {
+        const overlapping = new Set(crossNetOverlaps([...circuit.nets.values()].map((net) => ({ id: net.id, paths: net.paths() })))
+          .flatMap(({ key, otherKey }) => [key, otherKey].map((name) => name.split(':')[0])));
+        circuit.separateMovedNets([...(drag.netRoutes || new Map()).keys()].filter((id) => overlapping.has(id)));
+      }
       for (const [id, saved] of drag.detachedWireRoutes || []) {
         const net = circuit.nets.get(id);
         if (net) translateNetGeometry(net, saved, delta.dx, delta.dy);
@@ -6652,8 +6678,8 @@ function dropWireRuns() {
     // merged: a drop that creates one is rejected, not committed.
     const collision = newCrossNetOverlap(drag.startSnapshot, touchedNets);
     if (collision) throw new Error(`the wire overlaps net ${collision}`);
-    const bodyViolation = newWireBodyViolation(drag.startSnapshot, touchedNets);
-    if (bodyViolation) throw new Error(bodyViolation);
+    const body = newWireBodyViolation(drag.startSnapshot, touchedNets);
+    if (body) throw new Error(`the wire goes through ${body}`);
     if (snapshot() !== drag.startSnapshot) {
       markModelChanged(); // committed wire drag changed net geometry
       recordHistoryEntry(drag.startSnapshot, 'none');
@@ -7291,6 +7317,13 @@ const touchInput = touchSurface(canvasEl, {
     edgePan.follow(event);
     syncTouchLoupe(ev);
   },
+  /** The aim ended with no release: a pinch began, or the browser took the
+   *  finger. The tool stays armed, and what shows at the finger goes. */
+  aimEnd() {
+    edgePan.stop();
+    hideLoupe();
+    endCanvasHover();
+  },
   move: (ev) => {
     const event = touchPress(ev);
     canvasMouseMove(event);
@@ -7452,7 +7485,7 @@ canvasEl.addEventListener('mouseenter', () => {
 });
 canvasEl.addEventListener('mouseleave', () => {
   cursorInCanvas = false;
-  if (!hoverFromPanel) setHoverTarget(null);
+  endCanvasHover();
   scheduleInteractionRender();
 });
 // A right press is a tap, a hold, or a drag (right-press.js); its menus open
@@ -8261,7 +8294,6 @@ function onNormalKey(key, shiftKey = false) {
     }
     pendingKey = null;
     disarmTools();
-    annotationStart = null;
     setLabelSelection([]);
     selectedNets.clear();
     render();
@@ -8412,7 +8444,6 @@ function activateLabelPlacement(kind) {
   clearNetLabelPaste();
   disarmTools();
   labelMode = kind;
-  annotationStart = null;
   hintLine(kind === 'net'
     ? 'NET LABEL: click a physical wire; stays active until Esc'
     : kind === 'highlight'
@@ -8530,6 +8561,7 @@ function disarmTools() {
   movePending = false;
   copyPending = false;
   labelMode = null;
+  annotationStart = null;
   annotationPoints = [];
 }
 

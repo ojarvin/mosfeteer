@@ -4,7 +4,7 @@
  * presenter. The beat model is core/beats.js.
  */
 
-import { element, setText } from './dom.js';
+import { element, setHidden, setText } from './dom.js';
 import { DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, sameEdge, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources } from '../core/timing-diagram.js';
 import { addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, sameFrame, samePhase, complementKey, phaseKey, switchPhases } from '../core/beats.js';
 import { svgString, texToLabelMarkup } from '../core/render.js';
@@ -449,7 +449,7 @@ export function renderBeatStrip() {
   }
   editor.beatStripKey = key;
   const opening = visible && beatStripEl.hidden;
-  beatStripEl.hidden = !visible;
+  setHidden(beatStripEl, !visible);
   document.getElementById('btn-beats')?.setAttribute('aria-checked', String(visible));
   document.getElementById('btn-window-beats')?.setAttribute('aria-pressed', String(visible));
   if (!visible) return;

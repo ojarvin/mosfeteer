@@ -9,6 +9,7 @@ import { componentsListEl, netsListEl } from './elements.js';
 import { updateAlignHover } from './align-tool.js';
 import { editor } from './editor-state.js';
 import { syncNetBeams } from './net-beams.js';
+import { usingTouch } from './touch-bar.js';
 import { isAnnotationTarget, namedGroupNets, nearestTerminal, pickAt, pickLabel, pickWire, removableVertexAt, scheduleInteractionRender, targetAt } from './main.js';
 
 let hoverMove = false; // pointer rests where a press moves a block or box
@@ -50,13 +51,21 @@ export function setHoverTarget(next, fromPanel = false) {
 }
 
 export function bindHoverPreview(row, target) {
-  row.addEventListener('mouseenter', () => setHoverTarget(target(), true));
+  // A tap also sends a mouse that enters, but none that leaves.
+  row.addEventListener('mouseenter', () => { if (!usingTouch()) setHoverTarget(target(), true); });
   row.addEventListener('mouseleave', () => { if (editor.hoverFromPanel) setHoverTarget(null); });
 }
 
-/** A finger that lifts points at nothing: what glows under a pointer goes. */
+/** A finger that lifts, and a mouse that leaves the drawing, point at
+ *  nothing: what shows under a pointer goes. */
 export function endCanvasHover() {
   if (editor.hoverFromPanel) return;
+  if (editor.hoverPinsRef || editor.hoverAnnotationId || hoverMove) {
+    editor.hoverPinsRef = null;
+    editor.hoverAnnotationId = null;
+    hoverMove = false;
+    scheduleInteractionRender();
+  }
   setHoverTarget(null);
   syncNetBeams();
 }

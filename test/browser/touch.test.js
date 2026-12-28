@@ -523,6 +523,15 @@ describe('touch', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`getComputedStyle(document.getElementById('touch-clear-highlights')).display`), 'none');
   });
 
+  test('a tap of the highlight tool on a part leaves no pin handles on it', async () => {
+    await slowTap(await middle('#btn-mode-highlight'));
+    await slowTap(await center('M1'));
+    const pins = () => h.evaluate(`document.querySelectorAll('.gesture-pin').length`);
+    assert.equal(await pins(), 0);
+    await slowTap(await middle('#btn-mode-select'));
+    assert.equal(await pins(), 0);
+  });
+
   test('a menu row that a finger touches keeps its look, as in a native list', async () => {
     await slowTap(paper);
     await slowTap(await middle('#btn-document-menu'));

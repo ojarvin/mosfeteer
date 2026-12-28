@@ -10,7 +10,7 @@ afterEach(() => mock.timers.reset());
 function rig(answers = {}) {
   const log = [];
   const host = { idle: () => true, dragKind: () => 'press', hold: () => 'radial', down: () => false, ghost: () => false, ...answers };
-  for (const name of ['tap', 'press', 'box', 'pick', 'aim', 'move', 'release', 'cancel', 'doubleTap', 'radialEnd', 'panStart', 'pan', 'panEnd', 'pinchStart', 'pinch', 'pinchEnd']) {
+  for (const name of ['tap', 'press', 'box', 'pick', 'aim', 'aimEnd', 'move', 'release', 'cancel', 'doubleTap', 'radialEnd', 'panStart', 'pan', 'panEnd', 'pinchStart', 'pinch', 'pinchEnd']) {
     host[name] = () => { log.push(name); };
   }
   host.fingersTap = (count) => { log.push(`fingers ${count}`); };
@@ -54,6 +54,17 @@ test('two quick taps are a double tap; slow ones, far ones, and taps of a tool a
   const tool = rig({ idle: () => false });
   for (let i = 0; i < 2; i += 1) { tool.down(1, 100, 100); tool.up(1, 100, 100); }
   assert.deepEqual(tool.log, ['tap', 'tap']);
+});
+
+test('an aim that a pinch or the browser stops is told to the editor, and acts nowhere', () => {
+  for (const stop of [(t) => t.down(2, 200, 100), (t) => t.cancel(1)]) {
+    const t = rig({ dragKind: () => 'aim' });
+    t.down(1, 100, 100); t.move(1, 130, 100);
+    mock.timers.tick(TOGETHER_MS + 10);
+    stop(t);
+    assert.deepEqual(t.log.slice(0, 2), ['aim', 'aimEnd']);
+    assert.ok(!t.log.includes('tap'));
+  }
 });
 
 test('a drag is an edit, the view, a box, or an aim, as the editor answers', () => {
