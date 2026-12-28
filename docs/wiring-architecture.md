@@ -35,7 +35,9 @@ no-waypoint request already connected by explicit topology is a no-op; an
 explicit target path can instead split that path and record a deliberate
 same-net join at a crossing. Existing geometry otherwise changes only through
 an explicit wire edit, transform, reroute, or another operation whose purpose
-is to repair geometry.
+is to repair geometry. `connect` draws between the pins that it names. A net
+gets no loop from a wire without waypoints (`withoutLoop`), or from a part that
+moves or turns (`hasLoop` in `_rerouted`): a load removes loops too.
 
 ## Automatic routing
 
