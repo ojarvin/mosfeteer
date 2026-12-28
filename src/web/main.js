@@ -136,7 +136,7 @@ import { copyHoveredReference, fitHoveredReference, installReferenceWindows, tog
 import { enterLinkedDesign, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles } from './hierarchy.js';
 import { askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines } from './annotation-tools.js';
 import { refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste } from './copy-paste.js';
-import { hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover } from './hover-preview.js';
+import { endCanvasHover, hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover } from './hover-preview.js';
 import { syncSnapPulse, annotationReach, cutAlong, withGestureOverlay } from './gesture-overlay.js';
 import { setHidden } from './dom.js';
 
@@ -7260,6 +7260,7 @@ const touchInput = touchSurface(canvasEl, {
     if (aimsAtRelease()) canvasMouseMove(event);
     canvasMouseDown(event);
     canvasMouseUp(event);
+    endCanvasHover();
     if (editorIdle() && copySelectionExists()) noteTip('touch-select');
   },
   press(ev) {
@@ -7305,6 +7306,7 @@ const touchInput = touchSurface(canvasEl, {
       commitCopyGhost();
       render();
     }
+    endCanvasHover();
   },
   ghost: turnableGhost,
   turn: (direction) => {
@@ -7318,6 +7320,7 @@ const touchInput = touchSurface(canvasEl, {
     hideLoupe();
     if (drag?.mode === 'sketch') sketchCancel();
     cancelDrag();
+    endCanvasHover();
   },
   doubleTap(ev) {
     const w = clientToWorld(ev.clientX, ev.clientY);

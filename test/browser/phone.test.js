@@ -1535,3 +1535,31 @@ test('taps on a cross-coupled pair draw an X; one Undo gives the square wires, a
     await h.stop();
   }
 });
+
+test('the glow of a net goes when the finger that draws a wire lifts', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    await h.evaluate(`(() => { for (const [ref, at] of [['R91', '0 2000'], ['R92', '400 2000'], ['R93', '0 2240']]) window.__run('add resistor ' + ref + ' --at ' + at); })()`);
+    const { tap, world } = helpers(h);
+    const glow = () => h.evaluate(`document.querySelectorAll('.gesture-hover-net').length`);
+    const touch = (type, ...points) => h.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p) => ({ ...p, id: 0 })) });
+    const drag = async (from, to) => {
+      await touch('touchStart', from);
+      for (let k = 1; k <= 6; k += 1) await touch('touchMove', { x: from.x + ((to.x - from.x) * k) / 6, y: from.y + ((to.y - from.y) * k) / 6 });
+      await touch('touchEnd');
+      await h.settle();
+    };
+    await tap('#btn-fit');
+    await tap('#btn-mode-wire');
+    await drag(await world(80, 2000), await world(320, 2000));
+    // The second wire ends on a pin that has a wire: that net glows below the finger.
+    await drag(await world(80, 2240), await world(320, 2000));
+    const pins = await h.evaluate(`window.__circuit().nets.find((net) => net.terminals.includes('R93.b'))?.terminals.length`);
+    assert.equal(pins, 3, 'the two wires are drawn');
+    assert.equal(await glow(), 0);
+  } finally {
+    await h.stop();
+  }
+});

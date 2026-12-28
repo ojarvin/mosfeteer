@@ -104,7 +104,9 @@ through a label costs four cells for each cell of it, and a wire keeps two cells
 short detour gives that (`BESIDE_WIRE_COST`). `cross` draws two mirrored nets
 that change sides as an X on their center line (`drawMirroredCross`,
 `src/core/cross-coupling.js`): up to four cells wide and high, clear of
-bodies, pins, and other wires, and at most twice as wide as high where one fits. Two wires become the same X
+bodies, pins, and other wires, and at most twice as wide as high where one fits. Two pairs that face each other, as in a latch, get one half of the
+gap each, so their X have one size in each order of wiring; they share the row in the middle
+only when the facing pins are already on one net (`facingRoom`). Two wires become the same X
 on their own when `connect`, `wireTo`, or a wire of the editor completes the second one, the two
 are mirror images, and each goes to the other side of the center line (`crossNet`, `crossPins`):
 between the parts of a transistor circuit, or the feedback of gates (`canCross`). Wires that go

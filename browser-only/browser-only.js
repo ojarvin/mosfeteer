@@ -25966,16 +25966,35 @@ if (height < 2 * GRID) continue;
 const lead = inward ? [[side * w, near.v]] : [[near.u, start]];
 const path = [[near.u, near.v], ...lead, [side * w, start], [-side * w, end], [-side * e, end], [far.u, far.v]];
 const square = Math.max(height, 2 * w) / Math.min(height, 2 * w);
+const spike = inward && i && Math.sign(end - start) !== from ? 1 : 0;
 const sharp = !inward && w === s && Math.sign(end - start) !== near.dv ? 1 : 0;
-yield { path, rank: [Math.max(FLAT, square), -Math.min(height, FULL_SIZE) - Math.min(2 * w, FULL_SIZE), sharp, square, i, j] };
+yield { path, end, rank: [spike, Math.max(FLAT, square), -Math.min(height, FULL_SIZE) - Math.min(2 * w, FULL_SIZE), sharp, square, i, j] };
 if (height <= FLAT * 2 * w) continue;
 const middle = snap((start + end) / 2 - offset) + offset;
 const half = Math.sign(end - start) * w;
 const long = [[near.u, near.v], ...lead, [side * w, start], [side * w, middle - half], [-side * w, middle + half], [-side * w, end], [-side * e, end], [far.u, far.v]];
-yield { path: long, rank: [FLAT, -2 * Math.min(2 * w, FULL_SIZE), sharp, FLAT, i, j] };
+yield { path: long, end, rank: [spike, FLAT, -2 * Math.min(2 * w, FULL_SIZE), sharp, FLAT, i, j] };
 }
 }
 }
+}
+function facingRoom(frame, nets, wires, pins, env) {
+const far = frame.pairs[0][1];
+const at = frame.world(far.u, far.v);
+const [along, across] = frame.world(1, 0).x === frame.world(0, 0).x ? ['y', 'x'] : ['x', 'y'];
+const cells = (v) => ((v - far.v) * far.dv) / GRID;
+const [facing] = pins.filter((pin) => pin.at[along] === at[along] && cells(pin.at[across]) > 0).sort((p, q) => cells(p.at[across]) - cells(q.at[across]));
+if (!facing || env.pins.get(`${facing.at.x},${facing.at.y}`)?.[across] !== -far.dv) return () => 0;
+const gap = cells(facing.at[across]);
+const joined = !!facing.net && facing.net === nets[0][1];
+const rows = new Set(!facing.net ? [] : wires.filter(({ net, ends: [p, q] }) => net === facing.net && p[across] === q[across] && [p, q].some((end) => end[along] === at[along]))
+.map(({ ends }) => cells(ends[0][across])).filter((row) => row > 0 && row < gap));
+if (rows.size === 1) {
+const same = gap - [...rows][0];
+if (joined || same < gap / 2) return (end) => Math.abs(cells(end) - same);
+}
+const half = joined ? gap / 2 : Math.ceil(gap / 2) - 1;
+return (end) => Math.max(0, cells(end) - half);
 }
 function drawMirroredCross(circuit, refs) {
 const env = circuit._netEnv();
@@ -26015,14 +26034,15 @@ else if (segmentsIntersect(p, q, ...ends)) crossings++;
 const wire = drawn !== points && pins.some((pin) => samePoint(pin.at, target)) ? points : drawn;
 return { drawn, wire, crossings, names, passed };
 };
+const room = facingRoom(frame, nets, wires, pins, env);
 let best = null;
 const flip = (path) => path.map(([u, v]) => [-u, v]);
-for (const { path, rank } of candidates(frame.pairs[0], frame.offset)) {
+for (const { path, end, rank } of candidates(frame.pairs[0], frame.offset)) {
 const legs = [path, flip(path)].map((one, i) => examine(one, nets[i], frame.pairs[i].map(({ ref }) => `${ref.comp}.${ref.term}`)));
 if (legs.some((leg) => !leg)) continue;
 const meets = segments(legs[0].drawn).flatMap((p) => segments(legs[1].drawn).filter((q) => segmentsIntersect(...p, ...q)));
 if (meets.length !== 1) continue;
-const order = [legs[0].crossings + legs[1].crossings, legs[0].names + legs[1].names, legs[0].passed + legs[1].passed, ...rank];
+const order = [legs[0].crossings + legs[1].crossings, legs[0].names + legs[1].names, legs[0].passed + legs[1].passed, room(end), ...rank];
 const first = best && order.findIndex((value, i) => value !== best.order[i]);
 if (!best || (first >= 0 && order[first] < best.order[first])) best = { order, legs };
 }
@@ -73098,6 +73118,7 @@ __modules["src/web/hover-preview.js"] = function (__require, __exports) {
 __exports.netMarkerRefs = netMarkerRefs;
 __exports.setHoverTarget = setHoverTarget;
 __exports.bindHoverPreview = bindHoverPreview;
+__exports.endCanvasHover = endCanvasHover;
 __exports.updateCanvasHover = updateCanvasHover;
 let INTERFACE_PIN_TYPES, isReferenceMarker; __bind(() => { ({ INTERFACE_PIN_TYPES, isReferenceMarker } = __require("src/core/model.js")); });
 let isPinDragCandidate; __bind(() => { ({ isPinDragCandidate } = __require("src/web/gestures.js")); });
@@ -73138,6 +73159,11 @@ scheduleInteractionRender();
 function bindHoverPreview(row, target) {
 row.addEventListener('mouseenter', () => setHoverTarget(target(), true));
 row.addEventListener('mouseleave', () => { if (editor.hoverFromPanel) setHoverTarget(null); });
+}
+function endCanvasHover() {
+if (editor.hoverFromPanel) return;
+setHoverTarget(null);
+syncNetBeams();
 }
 function updateCanvasHover(w) {
 if (editor.hoverFromPanel) return;
@@ -75968,7 +75994,7 @@ let copyHoveredReference, fitHoveredReference, installReferenceWindows, toggleRe
 let enterLinkedDesign, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles; __bind(() => { ({ enterLinkedDesign, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles } = __require("src/web/hierarchy.js")); });
 let askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines; __bind(() => { ({ askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines } = __require("src/web/annotation-tools.js")); });
 let refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste; __bind(() => { ({ refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste } = __require("src/web/copy-paste.js")); });
-let hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover; __bind(() => { ({ hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover } = __require("src/web/hover-preview.js")); });
+let endCanvasHover, hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover; __bind(() => { ({ endCanvasHover, hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover } = __require("src/web/hover-preview.js")); });
 let syncSnapPulse, annotationReach, cutAlong, withGestureOverlay; __bind(() => { ({ syncSnapPulse, annotationReach, cutAlong, withGestureOverlay } = __require("src/web/gesture-overlay.js")); });
 let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
 Object.defineProperties(editor, {
@@ -81680,6 +81706,7 @@ ghostLifted = false;
 if (aimsAtRelease()) canvasMouseMove(event);
 canvasMouseDown(event);
 canvasMouseUp(event);
+endCanvasHover();
 if (editorIdle() && copySelectionExists()) noteTip('touch-select');
 },
 press(ev) {
@@ -81723,6 +81750,7 @@ if (drag?.mode === 'copyghost' && drag.moved) {
 commitCopyGhost();
 render();
 }
+endCanvasHover();
 },
 ghost: turnableGhost,
 turn: (direction) => {
@@ -81736,6 +81764,7 @@ ghostLifted = false;
 hideLoupe();
 if (drag?.mode === 'sketch') sketchCancel();
 cancelDrag();
+endCanvasHover();
 },
 doubleTap(ev) {
 const w = clientToWorld(ev.clientX, ev.clientY);

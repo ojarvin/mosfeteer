@@ -54,6 +54,13 @@ export function bindHoverPreview(row, target) {
   row.addEventListener('mouseleave', () => { if (editor.hoverFromPanel) setHoverTarget(null); });
 }
 
+/** A finger that lifts points at nothing: what glows under a pointer goes. */
+export function endCanvasHover() {
+  if (editor.hoverFromPanel) return;
+  setHoverTarget(null);
+  syncNetBeams();
+}
+
 export function updateCanvasHover(w) {
   if (editor.hoverFromPanel) return;
   if (editor.alignTool) {

@@ -107,3 +107,20 @@ test('a gate gets its wire from the front, not through its own transistor', () =
   const gate = circuit.getComponent('M7').terminalWorld('g');
   assert.ok(pathsOf(circuit, 'M7.g').flat().every((p) => p.x <= gate.x), text(pathsOf(circuit, 'M7.g')));
 });
+
+test('the two X of a latch have one size, whichever is wired first', () => {
+  const nmos = [['M1.d', 'M2.g'], ['M2.d', 'M1.g']];
+  const pmos = [['M3.d', 'M4.g'], ['M4.d', 'M3.g']];
+  const drains = [['M1.d', 'M3.d'], ['M2.d', 'M4.d']];
+  const orders = { 'nmos, pmos, drains': [nmos, pmos, drains], 'pmos, nmos, drains': [pmos, nmos, drains], 'nmos, drains, pmos': [nmos, drains, pmos],
+    'pmos, drains, nmos': [pmos, drains, nmos], 'drains, nmos, pmos': [drains, nmos, pmos], 'drains, pmos, nmos': [drains, pmos, nmos] };
+  for (const [name, order] of Object.entries(orders)) {
+    const circuit = drawn('add pmos M3 --at -200 0 --mirrorX', 'add pmos M4 --at 200 0', 'add nmos M1 --at -200 320 --mirrorX', 'add nmos M2 --at 200 320');
+    for (const [from, to] of order.flat()) circuit.wireTo(from, circuit.getComponent(to.split('.')[0]).terminalWorld(to.split('.')[1]));
+    const slopes = [...circuit.nets.values()].flatMap((net) => net.paths()).flatMap((path) => path.slice(1).map((p, i) => [path[i], p])).filter(([a, b]) => a.x !== b.x && a.y !== b.y);
+    assert.equal(slopes.length, 4, name);
+    assert.equal(new Set(slopes.map(([a, b]) => Math.abs(a.y - b.y))).size, 1, name);
+    // Each X starts on the row of its gates.
+    assert.deepEqual([...new Set(slopes.flat().map((p) => p.y))].filter((y) => y <= 0 || y >= 320).sort((a, b) => a - b), [0, 320], name);
+  }
+});
