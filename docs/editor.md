@@ -28,8 +28,12 @@ file, or Decide later. A newer revision whose drawing is the window's base
 and `src/web/persistence.js` are the persistence boundary; `data/` is not a
 fixture directory. Each browser window keeps its own local draft
 (`src/web/window-session.js`). A closed window's draft is dropped once a
-new window starts, unless it holds unsaved changes; a full storage gives up
-closed windows' drafts first, and a failed draft write is reported once. When the CLI switches the active document, only
+new window starts, unless it holds unsaved changes; a new window adopts those
+before a newer draft without any. An open window holds a browser lock, so a
+window that a phone ended without `pagehide` counts as closed at once
+(`adoptEnded`). A draft holds each picture one time (`packDraft`); a full
+storage gives up the save history's packed drawing, then closed windows'
+drafts, and a failed draft write is reported once. When the CLI switches the active document, only
 the most recently focused window follows, and none does while another window
 already shows it. A window with unsaved changes never follows: it says so in
 the log.
