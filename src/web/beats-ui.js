@@ -4,7 +4,7 @@
  * presenter. The beat model is core/beats.js.
  */
 
-import { element, setHidden, setText } from './dom.js';
+import { appendMarkupText, element, followPointer, setHidden, setText } from './dom.js';
 import { DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, sameEdge, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources } from '../core/timing-diagram.js';
 import { addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, sameFrame, samePhase, complementKey, phaseKey, switchPhases } from '../core/beats.js';
 import { svgString, texToLabelMarkup } from '../core/render.js';
@@ -17,7 +17,6 @@ import { animateViewTo, fitView, fittedView } from './canvas-view.js';
 import { afterMenu, closeComponentContextMenu, appendContextItem, openMenuAt } from './context-menu.js';
 import { noteFigureAction } from './notes-window.js';
 import { editor } from './editor-state.js';
-import { appendMarkupText } from './dom.js';
 import { commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo } from './main.js';
 import { noteTip } from './onboarding.js';
 import { chooseAction } from './file-dialog.js';
@@ -278,10 +277,7 @@ function beginBeatChipDrag(index, chip, ev) {
     if (before === -1) groups.at(-1)?.classList.add('drop-after');
     else groups[before].classList.add('drop-before');
   };
-  const up = (upEv) => {
-    window.removeEventListener('pointermove', move);
-    window.removeEventListener('pointerup', up);
-    window.removeEventListener('pointercancel', up);
+  followPointer(window, null, move, (upEv) => {
     clear();
     if (!dragging) return;
     // The click that ends a drag is not a click on the chip.
@@ -292,10 +288,7 @@ function beginBeatChipDrag(index, chip, ev) {
     logLine(`Moved beat ${index + 1} to position ${target + 1}. Each beat looks the same as before.`);
     editor.beatStripKey = '';
     render();
-  };
-  window.addEventListener('pointermove', move);
-  window.addEventListener('pointerup', up);
-  window.addEventListener('pointercancel', up);
+  });
 }
 
 function moveBeatBy(index, delta) {
@@ -401,7 +394,6 @@ function beatHintText(index, ids) {
 /** The buttons under the beats, as the selection looks in the beat on the
  *  screen: show, dim, hide, and its switches. */
 function syncBeatLook(index, ids) {
-  if (!beatLookEl) return;
   beatLookEl.hidden = !editor.circuit.beats.length;
   for (const button of beatLookEl.querySelectorAll('[data-beat-look]')) {
     button.disabled = index === null || !ids.length;
@@ -422,7 +414,6 @@ function beatDotState(view, ids) {
 }
 
 export function renderBeatStrip() {
-  if (!beatStripEl || !beatListEl) return;
   const visible = beatStripVisible();
   const index = activeBeatIndex();
   if (editor.activeBeatId && index === null) editor.activeBeatId = null;
@@ -450,8 +441,8 @@ export function renderBeatStrip() {
   editor.beatStripKey = key;
   const opening = visible && beatStripEl.hidden;
   setHidden(beatStripEl, !visible);
-  document.getElementById('btn-beats')?.setAttribute('aria-checked', String(visible));
-  document.getElementById('btn-window-beats')?.setAttribute('aria-pressed', String(visible));
+  document.getElementById('btn-beats').setAttribute('aria-checked', String(visible));
+  document.getElementById('btn-window-beats').setAttribute('aria-pressed', String(visible));
   if (!visible) return;
   if (opening) beatWindow?.place();
   const views = ids.length ? allBeatViews() : [];
@@ -644,8 +635,8 @@ const TIMING_KEYS = [
 const EMPTY_SIGNAL_SLOTS = 4;
 
 function syncTimingToggle() {
-  document.getElementById('btn-timing-diagram')?.setAttribute('aria-checked', String(!!timingEditor));
-  document.getElementById('btn-window-timing')?.setAttribute('aria-pressed', String(!!timingEditor));
+  document.getElementById('btn-timing-diagram').setAttribute('aria-checked', String(!!timingEditor));
+  document.getElementById('btn-window-timing').setAttribute('aria-pressed', String(!!timingEditor));
 }
 
 // The beats float over the drawing, at the bottom until moved.
@@ -1818,7 +1809,6 @@ export function appendBeatContextItems(group, target) {
 // ----- presenting --------------------------------------------------------------
 
 export function openPresenter(start = activeBeatIndex() ?? 0) {
-  if (!presenterEl) return;
   if (!editor.circuit.beats.length) {
     logLine('There are no beats to present. Press + to add a beat.', 'status');
     return;
@@ -1853,7 +1843,7 @@ let presenterBarTimer = 0;
 
 /** Show the presenter's bar for a moment; when sketching, it stays. */
 function showPresenterBar() {
-  if (!editor.presenter || !presenterBarEl) return;
+  if (!editor.presenter) return;
   const { blank, sketch, erasing, index } = editor.presenter;
   const button = (name) => presenterBarEl.querySelector(`[data-present="${name}"]`);
   button('back').disabled = index === 0 && !blank;
@@ -1974,10 +1964,8 @@ function showPresenterFrame(animate = true) {
   }
   presenterStageEl.appendChild(frame);
   const beat = editor.circuit.beats[editor.presenter.index];
-  if (presenterCountEl) {
-    presenterCountEl.replaceChildren(editor.presenter.blank ? '' : `${editor.presenter.index + 1} / ${editor.circuit.beats.length}${beat?.name ? ' · ' : ''}`);
-    if (!editor.presenter.blank && beat?.name) appendMarkupText(presenterCountEl, texToLabelMarkup(beat.name));
-  }
+  presenterCountEl.replaceChildren(editor.presenter.blank ? '' : `${editor.presenter.index + 1} / ${editor.circuit.beats.length}${beat?.name ? ' · ' : ''}`);
+  if (!editor.presenter.blank && beat?.name) appendMarkupText(presenterCountEl, texToLabelMarkup(beat.name));
 }
 
 function presenterStep(delta) {
@@ -1993,16 +1981,12 @@ function presenterStep(delta) {
 function swipePresenter(ev) {
   if (ev.pointerType === 'mouse' || editor.presenter?.sketch || !ev.isPrimary) return;
   const start = { x: ev.clientX, y: ev.clientY };
-  const end = (upEv) => {
-    window.removeEventListener('pointerup', end);
-    window.removeEventListener('pointercancel', end);
+  followPointer(window, null, () => {}, (upEv) => {
     const across = upEv.clientX - start.x;
     if (upEv.type === 'pointercancel' || Math.abs(across) < SWIPE_PX || Math.abs(across) < Math.abs(upEv.clientY - start.y)) return;
     presenterSwipedAt = performance.now();
     presenterStep(across < 0 ? 1 : -1);
-  };
-  window.addEventListener('pointerup', end);
-  window.addEventListener('pointercancel', end);
+  });
 }
 const SWIPE_PX = 4 * TOUCH_SLOP;
 // A click this soon after a swipe is a part of the swipe.
@@ -2044,7 +2028,7 @@ function setPresenterSketch(on) {
 }
 
 function presenterSketchDown(ev) {
-  if (!editor.presenter?.sketch || ev.button !== 0 || !ev.isPrimary || presenterBarEl?.contains(ev.target)) return;
+  if (!editor.presenter?.sketch || ev.button !== 0 || !ev.isPrimary || presenterBarEl.contains(ev.target)) return;
   const world = presenterWorld(ev);
   if (!world) return;
   ev.preventDefault();
@@ -2118,40 +2102,40 @@ export function onPresenterKey(ev) {
 
 export function installBeatsUi() {
   // Sketching, a click draws; otherwise it steps on (and a right click back).
-  presenterEl?.addEventListener('click', () => {
+  presenterEl.addEventListener('click', () => {
     if (editor.presenter?.sketch || performance.now() - presenterSwipedAt < SWIPE_CLICK_MS) return;
     presenterStep(1);
     if (usingTouch()) showPresenterBar();
   });
-  presenterEl?.toggleAttribute('data-hold-menu', true);
-  presenterEl?.addEventListener('pointerdown', swipePresenter);
-  presenterEl?.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && !presenterStroke) showPresenterBar(); });
+  presenterEl.toggleAttribute('data-hold-menu', true);
+  presenterEl.addEventListener('pointerdown', swipePresenter);
+  presenterEl.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && !presenterStroke) showPresenterBar(); });
   // A button leaves the keys with the presenter, and its click is no step.
-  presenterBarEl?.addEventListener('mousedown', (ev) => ev.preventDefault());
-  presenterBarEl?.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
-  presenterBarEl?.addEventListener('click', (ev) => {
+  presenterBarEl.addEventListener('mousedown', (ev) => ev.preventDefault());
+  presenterBarEl.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+  presenterBarEl.addEventListener('click', (ev) => {
     ev.stopPropagation();
     const action = ev.target.closest('[data-present]')?.dataset.present;
     if (!action || !editor.presenter) return;
     PRESENTER_ACTIONS[action]();
     showPresenterBar();
   });
-  presenterEl?.addEventListener('contextmenu', (ev) => {
+  presenterEl.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
     if (!editor.presenter?.sketch) presenterStep(-1);
   });
-  presenterEl?.addEventListener('pointerdown', presenterSketchDown);
-  presenterEl?.addEventListener('pointermove', presenterSketchMove);
-  presenterEl?.addEventListener('pointerup', presenterSketchUp);
-  presenterEl?.addEventListener('pointercancel', presenterSketchUp);
+  presenterEl.addEventListener('pointerdown', presenterSketchDown);
+  presenterEl.addEventListener('pointermove', presenterSketchMove);
+  presenterEl.addEventListener('pointerup', presenterSketchUp);
+  presenterEl.addEventListener('pointercancel', presenterSketchUp);
   // Leaving full screen (the browser owns Escape there) ends the presentation.
   document.addEventListener('fullscreenchange', () => {
     if (editor.presenter?.fullscreen && document.fullscreenElement !== presenterEl) closePresenter();
   });
-  document.getElementById('beat-add')?.addEventListener('click', addBeatHere);
+  document.getElementById('beat-add').addEventListener('click', addBeatHere);
   // The canvas keeps the keyboard, as with the beats.
-  beatLookEl?.addEventListener('mousedown', (ev) => ev.preventDefault());
-  beatLookEl?.addEventListener('click', (ev) => {
+  beatLookEl.addEventListener('mousedown', (ev) => ev.preventDefault());
+  beatLookEl.addEventListener('click', (ev) => {
     const look = ev.target.closest('[data-beat-look]')?.dataset.beatLook;
     const index = activeBeatIndex();
     if (look && index !== null) setSelectionPresence(index, beatSelectionIds(), look);
@@ -2161,14 +2145,14 @@ export function installBeatsUi() {
       openBeatMenu(editor.selectedBeatIds.size > 1 ? selectedBeatIndices()[0] : index, at.left, at.bottom);
     }
   });
-  document.getElementById('beat-present')?.addEventListener('click', () => openPresenter());
-  document.getElementById('btn-present')?.addEventListener('click', () => openPresenter());
-  document.getElementById('btn-phase-beats')?.addEventListener('click', addPhaseBeats);
-  document.getElementById('btn-timing-diagram')?.addEventListener('click', toggleTimingDialog);
-  document.getElementById('beat-strip-close')?.addEventListener('click', closeBeatStrip);
+  document.getElementById('beat-present').addEventListener('click', () => openPresenter());
+  document.getElementById('btn-present').addEventListener('click', () => openPresenter());
+  document.getElementById('btn-phase-beats').addEventListener('click', addPhaseBeats);
+  document.getElementById('btn-timing-diagram').addEventListener('click', toggleTimingDialog);
+  document.getElementById('beat-strip-close').addEventListener('click', closeBeatStrip);
   // Escape in the window closes it, as in the other windows -- after it has
   // let go of beats picked there, and not when a beat's name is typed.
-  beatStripEl?.addEventListener('keydown', (ev) => {
+  beatStripEl.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape' || ev.defaultPrevented || ['INPUT', 'TEXTAREA', 'SELECT'].includes(ev.target.tagName)) return;
     if (editor.selectedBeatIds.size > 1) return;
     ev.preventDefault();
@@ -2176,8 +2160,8 @@ export function installBeatsUi() {
     closeBeatStrip();
     canvasEl.focus({ preventScroll: true });
   });
-  document.getElementById('btn-beats')?.addEventListener('click', toggleBeatStrip);
-  document.getElementById('btn-window-beats')?.addEventListener('click', toggleBeatStrip);
-  document.getElementById('btn-window-timing')?.addEventListener('click', toggleTimingDialog);
-  if (beatStripEl) beatWindow = floatingWindow(beatStripEl, { key: 'beats', place: PLACE.bottomCenter, toggleKey: 'B', help: 'beats', short: true });
+  document.getElementById('btn-beats').addEventListener('click', toggleBeatStrip);
+  document.getElementById('btn-window-beats').addEventListener('click', toggleBeatStrip);
+  document.getElementById('btn-window-timing').addEventListener('click', toggleTimingDialog);
+  beatWindow = floatingWindow(beatStripEl, { key: 'beats', place: PLACE.bottomCenter, toggleKey: 'B', help: 'beats', short: true });
 }

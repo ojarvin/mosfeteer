@@ -4,6 +4,8 @@
  * own size again. The size is kept in this browser.
  */
 
+import { followPointer } from './dom.js';
+
 /** Make `handle` size `panel` through the CSS variable `cssVar`. It is on
  *  the panel's left edge (`axis` 'x', its width) or its top edge ('y', its
  *  height). `max()` is the largest size now; `onStart` runs before a size
@@ -36,26 +38,18 @@ export function bindResizer(panel, handle, { key, cssVar, axis = 'x', min, max, 
   handle.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
     ev.preventDefault();
-    handle.setPointerCapture(ev.pointerId);
     onStart?.();
     const start = at(ev);
     const startSize = size();
     let moved = false;
     panel.classList.add('resizing');
-    const move = (moveEv) => {
+    followPointer(handle, ev, (moveEv) => {
       moved = moved || at(moveEv) !== start;
       if (moved) setSize(startSize + start - at(moveEv), false);
-    };
-    const end = () => {
+    }, () => {
       panel.classList.remove('resizing');
-      handle.removeEventListener('pointermove', move);
-      handle.removeEventListener('pointerup', end);
-      handle.removeEventListener('pointercancel', end);
       if (moved) setSize(size());
-    };
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', end);
-    handle.addEventListener('pointercancel', end);
+    });
   });
   handle.addEventListener('dblclick', () => setSize(null));
   const [larger, smaller] = axis === 'x' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];

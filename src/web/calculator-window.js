@@ -134,7 +134,7 @@ function build() {
   node.style.setProperty('--calculator-rows', String(SHOWN));
   input.addEventListener('keydown', onKey);
   canvasEl.closest('.canvas-pane').append(node);
-  const chrome = floatingWindow(node, { key: 'calculator', onClose: hide, resizable: true, place: PLACE.bottomLeft, toggleKey: 'E', help: 'calculator', typeInto: () => win.input });
+  const chrome = floatingWindow(node, { key: 'calculator', onClose: hide, place: PLACE.bottomLeft, toggleKey: 'E', help: 'calculator', typeInto: () => win.input });
   win = { el: node, list, empty, input, chrome };
 }
 
@@ -154,7 +154,7 @@ const { hide } = calculatorWindow;
 export const toggleCalculator = calculatorWindow.toggle;
 
 export function installCalculator() {
-  document.getElementById('btn-window-calculator')?.addEventListener('click', toggleCalculator);
+  document.getElementById('btn-window-calculator').addEventListener('click', toggleCalculator);
   // Each design has its own results, and the names they gave.
   onDocumentShown(() => {
     names = replayNames(history().filter((entry) => !entry.error).map((entry) => entry.input));

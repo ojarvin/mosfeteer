@@ -4,7 +4,7 @@
  * can be saved back in place (a browser file input only yields contents).
  */
 
-import { element } from './dom.js';
+import { element, showDialog } from './dom.js';
 
 const DOCUMENT_EXTENSION = '.json';
 
@@ -197,24 +197,15 @@ export function showFileDialog(persistence, { mode = 'open', dir = '', name = ''
     }
     dialog.close();
   });
-  // Keep editor hotkeys out of the dialog.
   dialog.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { event.preventDefault(); dialog.close(); }
-    event.stopPropagation();
   });
-
-  document.body.append(dialog);
   updateAction();
-  dialog.showModal();
+  const closed = showDialog(dialog);
   // The folder it starts in can have been renamed or moved after that: start in
   // the nearest one above it that still exists, so there is somewhere to go.
   navigate(dir, { nearest: true }).then(() => (mode === 'save' ? nameInput : list).focus());
-  return new Promise((resolve) => {
-    dialog.addEventListener('close', () => {
-      dialog.remove();
-      resolve(result);
-    }, { once: true });
-  });
+  return closed.then(() => result);
 }
 
 /** Small promise-based confirmation, styled like the other editor dialogs. */
@@ -224,7 +215,7 @@ export async function confirmChoice({ title, message, confirmLabel = 'OK', cance
 
 /** Ask which of several `choices` ({ value, label, danger }) to take, the
  *  last one the default. Resolves to its value, or null on Cancel/Escape. */
-export function chooseAction({ title, message, choices, cancelLabel = 'Cancel' }) {
+export async function chooseAction({ title, message, choices, cancelLabel = 'Cancel' }) {
   const dialog = element('dialog', { class: 'confirm-dialog', 'aria-label': title }, [
     element('form', { method: 'dialog' }, [
       element('h2', { text: title }),
@@ -239,14 +230,7 @@ export function chooseAction({ title, message, choices, cancelLabel = 'Cancel' }
       ]),
     ]),
   ]);
-  dialog.addEventListener('keydown', (event) => event.stopPropagation());
-  document.body.append(dialog);
-  dialog.showModal();
-  return new Promise((resolve) => {
-    dialog.addEventListener('close', () => {
-      dialog.remove();
-      const picked = /^choice:(\d+)$/.exec(dialog.returnValue || '');
-      resolve(picked ? choices[Number(picked[1])].value : null);
-    }, { once: true });
-  });
+  await showDialog(dialog);
+  const picked = /^choice:(\d+)$/.exec(dialog.returnValue || '');
+  return picked ? choices[Number(picked[1])].value : null;
 }

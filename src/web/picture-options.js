@@ -4,7 +4,7 @@
  * (`[[#name]]`, report.js namePicture).
  */
 
-import { element as el } from './dom.js';
+import { element as el, showDialog } from './dom.js';
 import { editor } from './editor-state.js';
 import { commit, render } from './main.js';
 import { pictureName } from '../core/model.js';
@@ -41,7 +41,6 @@ export function openPictureOptions(label) {
     event.preventDefault();
     dialog.querySelector('form').requestSubmit(dialog.querySelector('#picture-submit'));
   });
-  dialog.addEventListener('keydown', (event) => event.stopPropagation());
   dialog.querySelector('form').addEventListener('submit', (event) => {
     if (event.submitter?.value !== 'save') return;
     event.preventDefault();
@@ -54,10 +53,8 @@ export function openPictureOptions(label) {
     dialog.close();
     render();
   });
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
   show();
-  document.body.append(dialog);
-  dialog.showModal();
+  void showDialog(dialog);
   input.focus();
   input.select();
 }

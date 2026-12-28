@@ -8,6 +8,7 @@
  * the side panel as one of its sections.
  */
 
+import { element, followPointer } from './dom.js';
 import { watchScrollEdges } from './scroll-edges.js';
 import { reducedMotion } from './motion.js';
 import { EASE_OUT, cssEase } from './easing.js';
@@ -234,7 +235,7 @@ const DOCK_ICON = '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d=
 
 /**
  * Make `el` a floating window. `onClose` runs for its ×; `place` gives its
- * default position; `resizable` keeps the size the user drags an edge or a corner to.
+ * default position. It keeps the size the user drags an edge or a corner to.
  * Each window can also dock: its dock button puts it in the side panel as a section, full width and sharing
  * the column's height; the button again, or dragging its title bar out,
  * floats it where it was. A click on a docked window's title bar folds it
@@ -249,15 +250,15 @@ const DOCK_ICON = '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d=
  * for a small screen where half of the pane is too low. Returns { place() }, to call after showing it (it also comes to
  * the front, popping into place), and dispose(), for a window that is removed rather than hidden.
  */
-export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null, typeInto = null, short = false, sheetMin = 0 }) {
+export function floatingWindow(el, { key, onClose, place = PLACE.topRight, toggleKey = null, help = null, typeInto = null, short = false, sheetMin = 0 }) {
   const pane = el.closest('.canvas-pane') || el.parentElement;
   const panel = document.getElementById('side-panel');
   const header = el.querySelector('.floating-window-header');
   const closeButton = el.querySelector('.floating-window-close');
-  closeButton?.addEventListener('click', () => onClose?.());
+  closeButton.addEventListener('click', () => onClose?.());
   let stored = readPlace(key);
   const sizeFromStore = () => {
-    if (resizable && stored?.w && stored?.h) {
+    if (stored?.w && stored?.h) {
       el.style.width = `${stored.w}px`;
       if (!short) el.style.height = `${stored.h}px`;
     }
@@ -285,7 +286,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
     // A sheet floats above the dock, clear of it and of the top by a gap.
     const dockTop = compactLandscape() || !rail ? pane.getBoundingClientRect().bottom : rail.getBoundingClientRect().top;
     const room = dockTop - pane.getBoundingClientRect().top - 2 * floatGap();
-    const peek = (header?.offsetHeight || 40) + 2;
+    const peek = (header.offsetHeight || 40) + 2;
     const full = Math.max(peek, room - MARGIN);
     return { peek, half: Math.min(full, Math.max(peek, sheetMin, Math.round(room / 2))), full };
   };
@@ -319,32 +320,24 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   };
 
   // ----- docking -----
-  const dockButton = document.createElement('button');
-  dockButton.type = 'button';
-  dockButton.className = 'floating-window-dock';
-  dockButton.append(iconSvg(DOCK_ICON));
-  if (closeButton) header?.insertBefore(dockButton, closeButton);
-  else header?.append(dockButton);
-  if (help && header) {
-    const helpButton = document.createElement('button');
-    helpButton.type = 'button';
-    helpButton.className = 'floating-window-help';
-    helpButton.textContent = '?';
-    helpButton.title = 'Help';
-    helpButton.setAttribute('aria-label', 'Help');
-    helpButton.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      const id = typeof help === 'function' ? help() : help;
-      if (id) el.dispatchEvent(new CustomEvent('guide-request', { bubbles: true, detail: { id } }));
-    });
-    header.insertBefore(helpButton, dockButton);
+  const dockButton = element('button', { type: 'button', class: 'floating-window-dock' }, [iconSvg(DOCK_ICON)]);
+  header.insertBefore(dockButton, closeButton);
+  if (help) {
+    header.insertBefore(element('button', {
+      type: 'button', class: 'floating-window-help', text: '?', title: 'Help', 'aria-label': 'Help',
+      onclick: (ev) => {
+        ev.stopPropagation();
+        const id = typeof help === 'function' ? help() : help;
+        if (id) el.dispatchEvent(new CustomEvent('guide-request', { bubbles: true, detail: { id } }));
+      },
+    }), dockButton);
   }
   const syncDockButton = () => {
     const on = docked();
     dockButton.setAttribute('aria-pressed', String(on));
     dockButton.setAttribute('aria-label', on ? 'Float over the drawing' : 'Dock in the side panel');
     dockButton.title = on ? 'Float this window over the drawing again (or drag its title bar out)' : 'Dock this window in the side panel';
-    header?.setAttribute('aria-expanded', String(!el.classList.contains('folded')));
+    header.setAttribute('aria-expanded', String(!el.classList.contains('folded')));
   };
   // A docked window's height, when its top edge was dragged: a fixed share
   // of the column, the rest of which the panel's sections share.
@@ -358,16 +351,11 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       delete el.dataset.dockSized;
     }
   };
-  const resizer = document.createElement('div');
-  resizer.className = 'floating-window-dock-resizer';
-  resizer.setAttribute('role', 'separator');
-  resizer.setAttribute('aria-orientation', 'horizontal');
-  resizer.title = 'Resize';
+  const resizer = element('div', { class: 'floating-window-dock-resizer', role: 'separator', 'aria-orientation': 'horizontal', title: 'Resize' });
   el.prepend(resizer);
   resizer.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0 || !docked()) return;
     ev.preventDefault();
-    resizer.setPointerCapture(ev.pointerId);
     const start = { y: ev.clientY, h: el.offsetHeight };
     // It grows by what the column's other sections can still give up.
     const spare = [...panel.children].reduce((sum, child) => {
@@ -385,24 +373,17 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       stored = { ...stored, dockH: Math.round(Math.min(max, Math.max(96, start.h - (lastY - start.y)))) };
       dockHeight();
     };
-    const move = (e) => {
+    followPointer(resizer, ev, (e) => {
       lastY = e.clientY;
       if (!frame) frame = requestAnimationFrame(step);
-    };
-    const end = () => {
+    }, () => {
       if (frame) {
         cancelAnimationFrame(frame);
         step();
       }
-      resizer.removeEventListener('pointermove', move);
-      resizer.removeEventListener('pointerup', end);
-      resizer.removeEventListener('pointercancel', end);
       panel.classList.remove('resizing');
       writePlace(key, stored);
-    };
-    resizer.addEventListener('pointermove', move);
-    resizer.addEventListener('pointerup', end);
-    resizer.addEventListener('pointercancel', end);
+    });
   });
   resizer.addEventListener('dblclick', () => {
     stored = { ...stored, dockH: undefined };
@@ -413,7 +394,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   // A window docks only by its dock button. `remember` is false when a
   // window goes back to the dock that it had.
   const setDocked = (on, { remember = true } = {}) => {
-    if (!panel || on === docked()) return;
+    if (on === docked()) return;
     if (on) {
       el.classList.add('docked');
       el.classList.toggle('folded', !!stored?.folded);
@@ -462,7 +443,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       typeInto()?.focus({ preventScroll: true });
       return;
     }
-    if (!closeButton || ev.defaultPrevented) return;
+    if (ev.defaultPrevented) return;
     const escape = ev.key === 'Escape' && !typing(ev.target);
     const toggle = toggleKey && ev.key === toggleKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !typing(ev.target);
     if (!escape && !toggle) return;
@@ -493,18 +474,15 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
     applySheet();
   };
   // The touch is the sheet's alone. A fling from it eats the next tap.
-  header?.addEventListener('touchstart', (ev) => {
+  header.addEventListener('touchstart', (ev) => {
     if (compactLayout() && !docked() && ev.cancelable && !ev.target.closest('button, input, select, textarea, a')) ev.preventDefault();
   }, { passive: false });
-  header?.addEventListener('pointerdown', (ev) => {
+  header.addEventListener('pointerdown', (ev) => {
     if (!compactLayout() || docked() || ev.button !== 0 || ev.target.closest('input, select, textarea')) return;
     // A button in the title bar (a picker, Close) keeps its tap; a drag
     // that starts on it sets the height.
     const button = ev.target.closest('button, a');
-    if (!button) {
-      ev.preventDefault();
-      header.setPointerCapture(ev.pointerId);
-    }
+    if (!button) ev.preventDefault();
     ev.stopImmediatePropagation();
     const start = { y: ev.clientY, h: el.offsetHeight };
     const heights = sheetHeights();
@@ -514,7 +492,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       c.preventDefault();
       window.removeEventListener('click', swallow, true);
     };
-    const move = (e) => {
+    followPointer(header, button ? null : ev, (e) => {
       // A panel at the right has no height to drag: a tap folds it.
       if (compactLandscape()) return;
       if (!moved && Math.abs(e.clientY - start.y) < SHEET_TAP) return;
@@ -526,11 +504,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       moved = true;
       el.classList.add('dragging');
       el.style.height = `${Math.min(heights.full, Math.max(heights.peek, start.h - (e.clientY - start.y)))}px`;
-    };
-    const end = (e) => {
-      header.removeEventListener('pointermove', move);
-      header.removeEventListener('pointerup', end);
-      header.removeEventListener('pointercancel', end);
+    }, (e) => {
       el.classList.remove('dragging');
       // The click of the drag comes soon after its pointerup, or not at all.
       if (moved && button) setTimeout(() => window.removeEventListener('click', swallow, true), SHEET_CLICK_MS);
@@ -542,15 +516,11 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       const next = SHEET_DETENTS.reduce((best, name) => (Math.abs(heights[name] - h) < Math.abs(heights[best] - h) ? name : best), 'half');
       if (next !== 'peek') stored = { ...stored, opened: next };
       setDetent(next);
-    };
-    header.addEventListener('pointermove', move);
-    header.addEventListener('pointerup', end);
-    header.addEventListener('pointercancel', end);
+    });
   });
-  header?.addEventListener('pointerdown', (ev) => {
+  header.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0 || ev.target.closest('button, input, select, textarea, a')) return;
     ev.preventDefault();
-    header.setPointerCapture(ev.pointerId);
     const press = { x: ev.clientX, y: ev.clientY };
     // Floating, the title bar drags the window; docked, a click folds it and
     // a drag pulls it out, under the pointer, to go on dragging.
@@ -584,7 +554,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
         el.style.top = `${at.y}px`;
       }
     };
-    const move = (e) => {
+    followPointer(header, ev, (e) => {
       if (!start) {
         if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < UNDOCK_DRAG) return;
         const grab = e.clientX - el.getBoundingClientRect().left;
@@ -602,11 +572,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       el.classList.add('dragging');
       pending = e;
       if (!frame) frame = requestAnimationFrame(follow);
-    };
-    const end = (e) => {
-      header.removeEventListener('pointermove', move);
-      header.removeEventListener('pointerup', end);
-      header.removeEventListener('pointercancel', end);
+    }, (e) => {
       settle();
       el.classList.remove('dragging');
       if (!start) {
@@ -616,82 +582,67 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       }
       if (at) stored = { ...stored, x: at.x, y: at.y };
       writePlace(key, stored);
-    };
-    header.addEventListener('pointermove', move);
-    header.addEventListener('pointerup', end);
-    header.addEventListener('pointercancel', end);
+    });
   });
   // ----- resizing from any edge or corner -----
   // A grip on each edge and in each corner: dragged, that edge or corner
   // follows the pointer and the opposite one stays put, within the
   // window's least size and the pane. An edge changes one size alone.
-  if (resizable) {
-    for (const side of short ? ['e', 'w'] : ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se']) {
-      const grip = document.createElement('div');
-      grip.className = `floating-window-grip grip-${side}`;
-      grip.setAttribute('aria-hidden', 'true');
-      el.append(grip);
-      grip.addEventListener('pointerdown', (ev) => {
-        if (ev.button !== 0 || docked()) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        grip.setPointerCapture(ev.pointerId);
-        const style = getComputedStyle(el);
-        const least = { w: parseFloat(style.minWidth) || 160, h: parseFloat(style.minHeight) || 100 };
-        const start = { x: ev.clientX, y: ev.clientY, left: el.offsetLeft, top: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
-        const room = paneSize();
-        const west = side.includes('w');
-        const north = side.includes('n');
-        const across = west || side.includes('e');
-        const down = north || side.includes('s');
-        el.classList.add('resizing');
-        const move = (e) => {
-          const dx = e.clientX - start.x;
-          const dy = e.clientY - start.y;
-          let w = across ? Math.max(least.w, start.w + (west ? -dx : dx)) : start.w;
-          let h = down ? Math.max(least.h, start.h + (north ? -dy : dy)) : start.h;
-          let left = west ? start.left + start.w - w : start.left;
-          let top = north ? start.top + start.h - h : start.top;
-          // Within the pane: a corner stops at its edge, and beside the tool
-          // rail at the rail (the window is never placed over it: past it,
-          // it is put back and its other side move instead).
-          if (top < MARGIN) { h -= MARGIN - top; top = MARGIN; }
-          const rail = railRect();
-          const besideRail = rail && top < rail.y + rail.h + MARGIN && top + h > rail.y - MARGIN;
-          const leftmost = besideRail ? rail.x + rail.w + MARGIN : MARGIN;
-          if (left < leftmost) { w -= leftmost - left; left = leftmost; }
-          w = Math.min(w, room.w - MARGIN - left);
-          h = Math.min(h, room.h - MARGIN - top);
-          if (across) {
-            el.style.maxWidth = '';
-            el.style.width = `${w}px`;
-          }
-          if (down) el.style.height = `${h}px`;
-          el.style.left = `${left}px`;
-          el.style.top = `${top}px`;
-          // Its place too, immediately: the window's own resize observer places
-          // it from there, and can put a west or north edge back.
-          stored = { ...stored, x: left, y: top };
-        };
-        const end = () => {
-          grip.removeEventListener('pointermove', move);
-          grip.removeEventListener('pointerup', end);
-          grip.removeEventListener('pointercancel', end);
-          el.classList.remove('resizing');
-          stored = { ...stored, x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
-          writePlace(key, stored);
-        };
-        grip.addEventListener('pointermove', move);
-        grip.addEventListener('pointerup', end);
-        grip.addEventListener('pointercancel', end);
+  for (const side of short ? ['e', 'w'] : ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se']) {
+    const grip = element('div', { class: `floating-window-grip grip-${side}`, 'aria-hidden': 'true' });
+    el.append(grip);
+    grip.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0 || docked()) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const style = getComputedStyle(el);
+      const least = { w: parseFloat(style.minWidth) || 160, h: parseFloat(style.minHeight) || 100 };
+      const start = { x: ev.clientX, y: ev.clientY, left: el.offsetLeft, top: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+      const room = paneSize();
+      const west = side.includes('w');
+      const north = side.includes('n');
+      const across = west || side.includes('e');
+      const down = north || side.includes('s');
+      el.classList.add('resizing');
+      followPointer(grip, ev, (e) => {
+        const dx = e.clientX - start.x;
+        const dy = e.clientY - start.y;
+        let w = across ? Math.max(least.w, start.w + (west ? -dx : dx)) : start.w;
+        let h = down ? Math.max(least.h, start.h + (north ? -dy : dy)) : start.h;
+        let left = west ? start.left + start.w - w : start.left;
+        let top = north ? start.top + start.h - h : start.top;
+        // Within the pane: a corner stops at its edge, and beside the tool
+        // rail at the rail (the window is never placed over it: past it,
+        // it is put back and its other side move instead).
+        if (top < MARGIN) { h -= MARGIN - top; top = MARGIN; }
+        const rail = railRect();
+        const besideRail = rail && top < rail.y + rail.h + MARGIN && top + h > rail.y - MARGIN;
+        const leftmost = besideRail ? rail.x + rail.w + MARGIN : MARGIN;
+        if (left < leftmost) { w -= leftmost - left; left = leftmost; }
+        w = Math.min(w, room.w - MARGIN - left);
+        h = Math.min(h, room.h - MARGIN - top);
+        if (across) {
+          el.style.maxWidth = '';
+          el.style.width = `${w}px`;
+        }
+        if (down) el.style.height = `${h}px`;
+        el.style.left = `${left}px`;
+        el.style.top = `${top}px`;
+        // Its place too, immediately: the window's own resize observer places
+        // it from there, and can put a west or north edge back.
+        stored = { ...stored, x: left, y: top };
+      }, () => {
+        el.classList.remove('resizing');
+        stored = { ...stored, x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+        writePlace(key, stored);
       });
-    }
+    });
   }
 
   // Double-clicking the title bar puts a floating window back in its default place.
-  header?.addEventListener('dblclick', (ev) => {
+  header.addEventListener('dblclick', (ev) => {
     if (docked() || compactLayout() || ev.target.closest('button, input, select, textarea, a')) return;
-    stored = resizable && stored?.w ? { w: stored.w, h: stored.h } : null;
+    stored = stored?.w ? { w: stored.w, h: stored.h } : null;
     opened = null;
     writePlace(key, stored);
     apply();
@@ -701,32 +652,29 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   // its own new size (content, or a grip) can push it out too.
   // A size dragged from a grip is saved after it rests, not each frame.
   let saveTimer = 0;
-  const observers = typeof ResizeObserver === 'function'
-    ? [new ResizeObserver(apply), new ResizeObserver(() => {
-      if (resizable && !el.hidden && !docked() && !compactLayout() && el.style.width && !el.style.maxHeight) {
-        stored = { ...stored, w: el.offsetWidth, h: el.offsetHeight };
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => writePlace(key, stored), 250);
-      }
-      apply();
-    })]
-    : [];
+  const placer = new ResizeObserver(apply);
+  const sizer = new ResizeObserver(() => {
+    if (!el.hidden && !docked() && !compactLayout() && el.style.width && !el.style.maxHeight) {
+      stored = { ...stored, w: el.offsetWidth, h: el.offsetHeight };
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => writePlace(key, stored), 250);
+    }
+    apply();
+  });
   const stopScrollEdges = watchScrollEdges(el);
   document.addEventListener('touch-bar', apply);
-  observers[0]?.observe(pane);
-  observers[1]?.observe(el);
+  placer.observe(pane);
+  sizer.observe(el);
   // A sheet has a height of its own: what it holds tells of a change.
-  if (short) for (const part of el.children) observers[0]?.observe(part);
+  if (short) for (const part of el.children) placer.observe(part);
   if (stored?.docked && !compactLayout()) setDocked(true, { remember: false });
   syncDockButton();
   // The touch layout has no side panel beside the drawing: a docked window is
   // a sheet there, and docks again when the window grows.
   // Shown or hidden by any path, the sheets choose the one that shows.
   // A window that shows comes to the front.
-  const shownWatch = typeof MutationObserver === 'function'
-    ? new MutationObserver(() => (el.hidden ? syncSheets() : raise()))
-    : null;
-  shownWatch?.observe(el, { attributes: true, attributeFilter: ['hidden'] });
+  const shownWatch = new MutationObserver(() => (el.hidden ? syncSheets() : raise()));
+  shownWatch.observe(el, { attributes: true, attributeFilter: ['hidden'] });
   const stopCompact = onCompactLayoutChange((compact) => {
     if (compact && docked()) {
       setDocked(false, { remember: false });
@@ -745,7 +693,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   // switched on. Docked, it simply appears in its column.
   let shownAt = 0;
   const arrive = () => {
-    if (docked() || el.hidden || reducedMotion() || typeof el.animate !== 'function') return;
+    if (docked() || el.hidden || reducedMotion()) return;
     if (performance.now() - shownAt < 400) return;
     shownAt = performance.now();
     el.animate([
@@ -773,9 +721,10 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       if (at >= 0) raisedOrder.splice(at, 1);
       stopCompact();
       stopScrollEdges();
-      shownWatch?.disconnect();
+      shownWatch.disconnect();
       document.removeEventListener('touch-bar', apply);
-      observers.forEach((observer) => observer.disconnect());
+      placer.disconnect();
+      sizer.disconnect();
       // The caller removes the window next. The sheet behind it then shows.
       queueMicrotask(syncSheets);
     },
@@ -814,7 +763,7 @@ export function windowToggle({ get, build, buttons, onShow = () => {}, onHide = 
     get().el.hidden = true;
     syncSheets();
     sync();
-    document.getElementById('canvas')?.focus({ preventScroll: true });
+    document.getElementById('canvas').focus({ preventScroll: true });
   };
   // Its key or button opens it with the keyboard in it; shown otherwise (a
   // design's windows reopened), the drawing keeps the keyboard.
