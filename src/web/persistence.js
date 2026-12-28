@@ -55,6 +55,12 @@ function browserName(path) {
   return String(path || '').replace(/^browser:\/\//, '');
 }
 
+/** The design's name in a path: no folder, no extension, and not the number
+ *  that uniqueOpenedPath gives to a second file of the same name. */
+function documentNameFromPath(path) {
+  return documentNameFromFile({ name: browserName(path).split('/').pop().replace(/(\.json)#\d+$/i, '$1') });
+}
+
 function documentNameFromFile(file) {
   return String(file?.name || 'circuit.json').replace(/\.json$/i, '') || 'circuit';
 }
@@ -619,6 +625,25 @@ export function createBrowserPersistenceAdapter({
     setLocation(record.handle);
   }
 
+  /**
+   * The record of a folder document that is not in the list now: after a
+   * reload the folder waits for permission, or its file was removed. Asks for
+   * the permission. `created` tells that there was no file. Null for a path
+   * that is not in this folder.
+   */
+  async function folderRecord(path) {
+    if (!writable() || !path.startsWith(folderPath(''))) return null;
+    await requireAccess(null, 'readwrite', true);
+    const fileName = path.slice(folderPath('').length);
+    let handle = null;
+    try { handle = await folder.handle.getFileHandle(fileName); } catch (error) { if (error?.name !== 'NotFoundError') throw error; }
+    const created = !handle;
+    handle ||= await folder.handle.getFileHandle(fileName, { create: true });
+    const record = { path, name: documentNameFromPath(path), handle };
+    folderDocs.set(path, record);
+    return { record, created };
+  }
+
   /** What a document's file holds before it is written over, or null. */
   async function previousState(record) {
     if (!record?.handle) return record?.state || null;
@@ -648,7 +673,16 @@ export function createBrowserPersistenceAdapter({
       await requireAccess(record, 'readwrite', true);
       try { await record.handle.getFile(); } catch (error) { throw missingFile(error, `${record.name}.json`); }
     }
-    const name = validDocumentName(target.name || record?.name || documentNameFromFile({ name: browserName(target.path) })) || 'circuit';
+    if (!record && target.path) {
+      const found = await folderRecord(target.path);
+      record = found?.record || null;
+      // The file is gone: the save writes it again.
+      if (found?.created) force = true;
+      // The path is of a different folder: a file of that name in this one is
+      // a different design.
+      if (!record && !force) overwrite = false;
+    }
+    const name = validDocumentName(target.name || record?.name || documentNameFromPath(target.path)) || 'circuit';
     if (!record && writable() && (!target.dir || target.dir === folder.name)) {
       // A new document goes into the workspace folder, as in Node mode.
       await requireAccess(null, 'readwrite', true);

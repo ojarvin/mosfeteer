@@ -576,7 +576,7 @@ async function writeCircuit(chosen, overwriteNewer) {
       if (err.code !== 'exists' && err.code !== 'changed') throw err;
       const replace = await confirmChoice(err.code === 'exists' ? {
         title: 'Replace existing design?',
-        message: `A design named "${name}" already exists in ${displayPath(target.dir || editor.currentDocumentDir || editor.workspaceState?.workspace)}. Replacing it overwrites its contents.`,
+        message: `A design named "${name}" already exists in ${displayPath(target.dir || (!persistence.browserOnly && editor.currentDocumentDir) || editor.workspaceState?.workspace)}. Replacing it overwrites its contents.`,
         confirmLabel: 'Replace',
         danger: true,
       } : {

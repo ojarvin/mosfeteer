@@ -318,6 +318,44 @@ test('a folder is the workspace: listed, saved into, and deleted from in place',
   assert.equal((await reloaded.workspace()).documents.length, 2);
 });
 
+test('a Save goes to the design\'s own file when the list does not have it', async () => {
+  const disk = fakeDisk();
+  const other = new Circuit();
+  other.addComponent('resistor', { refdes: 'R1', x: 0, y: 0 });
+  const designs = disk.folder('designs', { 'amp.json': json(drawing()), 'circuit.json': json(other.toJSON()) });
+  let picked = designs;
+  const options = { storage: memoryStorage(), windowImpl: { showDirectoryPicker: async () => picked }, handleStore: memoryHandleStore() };
+  const before = createBrowserPersistenceAdapter(options);
+  await before.pickFile({ mode: 'folder' });
+  const { path, revision } = (await before.workspace()).documents[0];
+  const others = () => designs.files.get('circuit.json').text;
+  const kept = others();
+
+  // After a reload the folder waits for permission, and lists nothing.
+  disk.permission = 'prompt';
+  const reloaded = createBrowserPersistenceAdapter(options);
+  await reloaded.workspace();
+  await assert.rejects(reloaded.save({ path }, drawing(), { overwrite: true, baseRevision: revision }), { code: 'needs-access' });
+  disk.activation = true;
+  const saved = await reloaded.save({ path }, drawing(), { overwrite: true, baseRevision: revision });
+  assert.equal(saved.path, path);
+  assert.equal(saved.name, 'amp');
+
+  // A different window removed the file: the save writes it again.
+  designs.files.delete('amp.json');
+  await reloaded.workspace();
+  assert.equal((await reloaded.save({ path }, drawing(), { overwrite: true, baseRevision: saved.revision })).path, path);
+  assert.ok(designs.files.has('amp.json'));
+  assert.equal(others(), kept, 'the design "circuit" is as it was');
+
+  // A different folder has a design of the same name: that one is not replaced.
+  picked = disk.folder('more', { 'amp.json': json(other.toJSON()) });
+  await reloaded.pickFile({ mode: 'folder' });
+  await assert.rejects(reloaded.save({ path }, drawing(), { overwrite: true, baseRevision: saved.revision }), { code: 'exists' });
+  picked.files.delete('amp.json');
+  assert.equal((await reloaded.save({ path }, drawing(), { overwrite: true, baseRevision: saved.revision })).path, 'browser://more/amp.json');
+});
+
 test('a Save in a folder adds a save point read against the file it replaces', async () => {
   const { historyEntries, historyText } = await import('../src/core/save-history.js');
   const disk = fakeDisk();
