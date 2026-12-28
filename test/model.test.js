@@ -842,6 +842,15 @@ test('diagonal wirePointTo keeps a component terminal touched at its origin', ()
   ]);
 });
 
+test('a straight vertical wire between two wires is drawn', () => {
+  const c = new Circuit();
+  const upper = c.wirePointTo({ x: 0, y: 0 }, { x: 400, y: 0 });
+  c.wirePointTo({ x: 0, y: 200 }, { x: 400, y: 200 });
+  const net = c.wirePointTo({ x: 200, y: 0 }, { x: 200, y: 200 }, [], upper.id);
+  assert.equal(c.nets.size, 1);
+  assert.ok(net.paths().some((path) => path[0].x === 200 && path.at(-1).x === 200));
+});
+
 test('diode-connected managed nets merge through a visible safe bridge', () => {
   const c = new Circuit();
   const m1 = c.addComponent('nmos', { x: 400, y: 400 });

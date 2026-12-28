@@ -6850,7 +6850,7 @@ export class Circuit {
       this._syncInterfacePinLabels(originNet, { enforceName: true });
       return originNet;
     }
-    if (P0.x === P.x && originNet && targetNet && originNet !== targetNet) {
+    if (samePoint(P0, P) && originNet && targetNet && originNet !== targetNet) {
       // Re-attaching a detached island at an existing terminal is a topology
       // operation, not a routing request. Preserve both drawn geometries and
       // only merge membership/junction state.

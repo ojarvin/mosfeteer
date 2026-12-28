@@ -107,3 +107,17 @@ test('one source: style.css sets the drawing\'s colors as style.js names them', 
   assert.equal(cssVar(dark, 'grid'), DARK_EXPORT.grid);
   assert.equal(cssVar(dark, 'svg-dim'), DARK_EXPORT.dim);
 });
+
+/** The most lines that the program and its tests can have. A new feature makes
+ *  room for itself: remove or merge code. Only the owner raises a limit. */
+const SIZE_LIMITS = { src: 134500, test: 62000 };
+
+test('the program and its tests stay below their size limits', () => {
+  for (const [dir, limit] of Object.entries(SIZE_LIMITS)) {
+    let lines = 0;
+    for (const name of readdirSync(join(ROOT, dir), { recursive: true })) {
+      if (/\.(js|css|html)$/.test(name)) lines += readFileSync(join(ROOT, dir, name), 'utf8').split('\n').length - 1;
+    }
+    assert.ok(lines <= limit, `${dir}/ has ${lines} lines, and its limit is ${limit}`);
+  }
+});

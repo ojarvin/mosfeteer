@@ -166,6 +166,10 @@ history follows the drawing; only the editor's Save adds a save point.
   and leave the full `npm run test:browser` to CI, which runs it on a pull
   request and on `main`. Run it all here only for a change to `harness.js` or
   `fixtures.js`, or when asked. Say which browser files you ran.
+- `src/` and `test/` have a size limit in lines (`SIZE_LIMITS`,
+  `test/single-source.test.js`). A new feature makes room for itself: look
+  for code to reuse, merge, or remove first. Only the owner raises a limit;
+  ask, never raise it to pass.
 - Rebuild `browser-only/` (`npm run browser-only`) and commit it with the
   change; `test/browser-only-build.test.js` fails on a stale build.
 - Browser-visible changes get a test in `test/browser/` (its `harness.js`
