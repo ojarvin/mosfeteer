@@ -5,6 +5,7 @@
 import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, sleep, stillDesk, browserSkip } from './harness.js';
+import { closeDesk, deskClosed, deskUntil, openDesk, snapshot } from './desk.js';
 import { linkedTop, tagged, wideAmplifier, withBeats } from './fixtures.js';
 import { join } from 'node:path';
 import { Circuit } from '../../src/core/model.js';
@@ -13,11 +14,10 @@ import { runCommand } from '../../src/core/commands.js';
 describe('the Atlas desk keeps its own shape, whatever the window', { skip: browserSkip() }, () => {
   const docs = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`d${i}`, i % 2 ? wideAmplifier() : tagged(`T${i}`)]));
   const desk = async (h) => {
+    await openDesk(h, 's.tiles.length === 9', 15000);
+    const tiles = (await snapshot(h)).tiles.map((t) => [t.name, t.x, t.y]);
     await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy && s.tiles.length === 9; })`, 15000);
-    const tiles = await h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasSnapshot().tiles.map((t) => [t.name, t.x, t.y]))`);
-    await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot())`, 15000);
+    await deskClosed(h, 15000);
     return Object.fromEntries(tiles.map(([name, x, y]) => [name, [x, y]]));
   };
   const fresh = async (width, height) => {
@@ -62,14 +62,12 @@ describe('the workspace check', { skip: browserSkip() }, () => {
     h = await start({ docs: { system: system(), 'ota-v2': { ...wideAmplifier(), names: ['opamp'] } }, width: 1400, height: 900 });
   });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
-  const snapshot = () => h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasSnapshot())`);
   const link = (ref) => h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.get(${JSON.stringify(ref)}).link)`);
   const menuItems = () => h.evaluate(`[...document.querySelectorAll('#atlas-check-menu [role="menuitem"]')].map((b) => b.textContent)`);
 
   test('in the editor, Design Check lists the open design\'s broken links and relinks the one it can', async () => {
     await h.open('system');
-    await h.evaluate(`${h.module('atlas.js')}.then((m) => { if (m.atlasSnapshot()) document.getElementById('app-mark').click(); })`);
-    await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot())`, 10000);
+    await closeDesk(h);
     const report = await h.evaluate(`${h.module('design-check-ui.js')}.then((m) => m.runCheck().brokenLinks)`);
     assert.deepEqual(report, ['OA1 → opamp', 'R1 → nothing']);
     const fixes = await h.evaluate(`[...document.querySelectorAll('#check-summary .check-fix')].map((b) => b.textContent)`);
@@ -84,8 +82,7 @@ describe('the workspace check', { skip: browserSkip() }, () => {
 
   test('in the Atlas, Check counts what needs a look, relinks in the files, and opens a design at its broken parts', async () => {
     await h.open('ota-v2');
-    await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy; })`, 10000);
+    await openDesk(h);
     assert.equal(await h.evaluate(`document.getElementById('atlas-check').dataset.findings`), '2');
     assert.equal(await h.evaluate(`document.getElementById('atlas-check').classList.contains('atlas-check-findings')`), true, 'amber while there is something');
     await h.click('#atlas-check');
@@ -100,9 +97,9 @@ describe('the workspace check', { skip: browserSkip() }, () => {
     // Opening it lands on the part to relink by hand.
     await h.evaluate(`[...document.querySelectorAll('#atlas-check-menu [role="menuitem"]')][0].click()`);
     await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.currentCircuitName === 'system')`, 10000);
-    await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot())`, 10000);
+    await deskClosed(h);
     assert.deepEqual(await h.evaluate(`${h.module('main.js')}.then((m) => m.selectedComps().map((c) => c.refdes))`), ['R1']);
-    assert.equal(await snapshot(), null);
+    assert.equal(await snapshot(h), null);
   });
 });
 
@@ -125,8 +122,7 @@ describe('the workspace check reads the notes\' links', { skip: browserSkip() },
 
   test('Design Check lists them, relinks the one it can in the notes, and shows the notes for the rest', async () => {
     await h.open('system');
-    await h.evaluate(`${h.module('atlas.js')}.then((m) => { if (m.atlasSnapshot()) document.getElementById('app-mark').click(); })`);
-    await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot())`, 10000);
+    await closeDesk(h);
     const report = await h.evaluate(`${h.module('design-check-ui.js')}.then((m) => m.runCheck().brokenLinks)`);
     assert.deepEqual(report, ['R1, notes → nowhere', 'notes → OpAmp']);
     await h.evaluate(`[...document.querySelectorAll('#check-summary .check-fix')].find((b) => b.textContent === 'Relink to ota-v2').click()`);
@@ -142,8 +138,7 @@ describe('the workspace check reads the notes\' links', { skip: browserSkip() },
 
   test('the Atlas Check relinks the notes in the file', async () => {
     await h.open('ota-v2');
-    await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy; })`, 10000);
+    await openDesk(h);
     assert.equal(await h.evaluate(`document.getElementById('atlas-check').dataset.findings`), '2');
     await h.click('#atlas-check');
     assert.deepEqual(await menuItems(), ['Open system: R1, notes → nowhere', 'Relink system: notes → OpAmp to ota-v2']);
@@ -171,15 +166,14 @@ describe('a design keeps its place on the desk whether or not it is open', { ski
   });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
   const tiles = async ({ repack = false } = {}) => {
-    await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy && s.tiles.length === 3; })`, 10000);
+    await openDesk(h, 's.tiles.length === 3');
     if (repack) {
       await h.evaluate(`document.getElementById('atlas').dispatchEvent(new KeyboardEvent('keydown', { key: 'T', shiftKey: true, bubbles: true }))`);
       await stillDesk(h);
     }
-    const s = await h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasSnapshot())`);
+    const s = await snapshot(h);
     await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot())`, 10000);
+    await deskClosed(h);
     return Object.fromEntries(s.tiles.map((t) => [t.name, { x: t.x, y: t.y, w: t.w, h: t.h }]));
   };
 
@@ -232,8 +226,7 @@ describe('the Atlas listing', { skip: browserSkip() }, () => {
 
   test('lists every design with its tags and what it holds, sorts both ways, and renames as the editor does', async () => {
     await h.open('top');
-    if (!await h.evaluate(`${h.module('atlas.js')}.then((m) => !!m.atlasSnapshot())`)) await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy && s.tiles.length === 5; })`, 10000);
+    await openDesk(h, 's.tiles.length === 5');
     await h.click('#atlas-list');
     assert.equal(await h.evaluate(`!document.getElementById('atlas-list-panel').hidden`), true);
     assert.deepEqual(await names(), ['alpha', 'child', 'gamma', 'timed', 'top'], 'by name');
@@ -241,10 +234,10 @@ describe('the Atlas listing', { skip: browserSkip() }, () => {
     await h.settle();
     const fit = await h.evaluate(`(() => { const r = document.getElementById('atlas-list-panel').getBoundingClientRect(); return { left: r.left, right: r.right, width: innerWidth }; })()`);
     assert.ok(fit.left >= 0 && fit.right <= fit.width, JSON.stringify(fit));
-    const view = (await h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasSnapshot().view)`));
+    const view = (await snapshot(h)).view;
     const swallowed = await h.evaluate(`(() => { const ev = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }); document.querySelector('#atlas-list-panel tbody tr').dispatchEvent(ev); return ev.defaultPrevented; })()`);
     assert.equal(swallowed, false, 'the listing scrolls');
-    assert.deepEqual(await h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasSnapshot().view)`), view, 'the desk stays');
+    assert.deepEqual((await snapshot(h)).view, view, 'the desk stays');
     const byName = Object.fromEntries((await rows()).map((row) => [row[0], row]));
     // name, saved, tags, beats, timing, links, notes, checkpoints, used in
     assert.equal(byName.alpha[2], '#filters');
@@ -286,7 +279,7 @@ describe('the Atlas listing', { skip: browserSkip() }, () => {
     await assert.rejects(access(join(h.workspace, 'child.json')));
     const top = JSON.parse(await readFile(join(h.workspace, 'top.json'), 'utf8'));
     assert.equal(top.components.find((c) => c.refdes === 'OA1').link, 'child-amp');
-    assert.equal((await h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasSnapshot().tiles.find((t) => t.selected)?.name)`)), 'child-amp', 'picked on the desk');
+    assert.equal((await snapshot(h)).tiles.find((t) => t.selected)?.name, 'child-amp', 'picked on the desk');
   });
 
   test('Shift+L opens it for the keys: arrows step through the designs, # edits tags, Enter opens one', async () => {
@@ -307,7 +300,7 @@ describe('the Atlas listing', { skip: browserSkip() }, () => {
     assert.equal(await picked(), 'child-amp');
     await listKey('ArrowUp');
     assert.equal(await picked(), 'alpha');
-    assert.equal((await h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasSnapshot().tiles.find((t) => t.selected)?.name)`)), 'alpha', 'picked on the desk too');
+    assert.equal((await snapshot(h)).tiles.find((t) => t.selected)?.name, 'alpha', 'picked on the desk too');
     // # edits the picked design's tags, saved as # on the desk saves them.
     await listKey('#');
     await h.evaluate(`(() => { const input = document.querySelector('#atlas-list-panel .atlas-list-edit'); input.value = 'filters audio'; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
@@ -321,15 +314,14 @@ describe('the Atlas listing', { skip: browserSkip() }, () => {
     await listKey('ArrowDown');
     await listKey('Enter');
     await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.currentCircuitName === 'child-amp')`, 10000);
-    await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot())`, 10000);
+    await deskClosed(h);
   });
 
   test('Shift and Ctrl pick several; # then adds tags to each of them, never twice', async () => {
     const atlasKey = (key, init = {}) => h.evaluate(`document.getElementById('atlas').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, ...${JSON.stringify(init)} }))`);
     const listKey = (key, init = {}) => h.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true, ...${JSON.stringify(init)} }))`);
     const picked = () => h.evaluate(`[...document.querySelectorAll('#atlas-list-panel tr.picked .atlas-list-name')].map((n) => n.textContent)`);
-    await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy; })`, 10000);
+    await openDesk(h);
     await atlasKey('Escape');
     await atlasKey('L', { shiftKey: true });
     await listKey('ArrowDown');
@@ -337,7 +329,7 @@ describe('the Atlas listing', { skip: browserSkip() }, () => {
     await listKey('ArrowDown', { shiftKey: true });
     assert.deepEqual(await picked(), ['alpha', 'child-amp', 'gamma']);
     // The desk picks them too.
-    assert.deepEqual((await h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasSnapshot().tiles.filter((t) => t.selected).map((t) => t.name).sort())`)), ['alpha', 'child-amp', 'gamma']);
+    assert.deepEqual((await snapshot(h)).tiles.filter((t) => t.selected).map((t) => t.name).sort(), ['alpha', 'child-amp', 'gamma']);
     // Ctrl+click takes one out, and puts it back.
     const click = (name, init) => h.evaluate(`[...document.querySelectorAll('#atlas-list-panel tbody tr')].find((tr) => tr.querySelector('.atlas-list-name').textContent === ${JSON.stringify(name)}).dispatchEvent(new MouseEvent('click', { bubbles: true, ...${JSON.stringify(init)} }))`);
     await click('child-amp', { ctrlKey: true });
@@ -372,8 +364,7 @@ describe('a long Atlas listing scrolls with its keys', { skip: browserSkip() }, 
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   test('up to the top row, it shows whole below the header; down to the last, at the bottom', async () => {
-    if (!await h.evaluate(`${h.module('atlas.js')}.then((m) => !!m.atlasSnapshot())`)) await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy && s.tiles.length === 30; })`, 15000);
+    await openDesk(h, 's.tiles.length === 30', 15000);
     await h.evaluate(`document.getElementById('atlas').dispatchEvent(new KeyboardEvent('keydown', { key: 'L', shiftKey: true, bubbles: true }))`);
     await h.settle();
     const key = (k) => h.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true }))`);
@@ -404,8 +395,7 @@ describe('a long Atlas listing scrolls with its keys', { skip: browserSkip() }, 
   });
 
   test("open, it leaves the bar's buttons as they were and stays inside the window as the window changes", async () => {
-    if (!await h.evaluate(`${h.module('atlas.js')}.then((m) => !!m.atlasSnapshot())`)) await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy; })`, 10000);
+    await openDesk(h);
     if (await h.evaluate(`!document.getElementById('atlas-list-panel').hidden`)) await h.click('#atlas-list');
     const compact = () => h.evaluate(`document.querySelector('.toolbar').dataset.compact`);
     const inside = async () => {
@@ -455,16 +445,15 @@ describe('Atlas hierarchy chain', { skip: browserSkip() }, () => {
 
   test("the pick's children lift less a level at a time, three levels down, with fainter beams", async () => {
     await h.open('top');
-    await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy && s.tiles.length === 7; })`, 10000);
+    await openDesk(h, 's.tiles.length === 7');
     await h.evaluate(`${h.module('atlas.js')}.then(async (m) => {
       for (let i = 0; i < 12 && m.atlasSnapshot().tiles.find((t) => t.selected)?.name !== 'top'; i++) {
         document.getElementById('atlas').dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
         await new Promise((r) => setTimeout(r, 30));
       }
     })`);
-    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return s.tiles.find((t) => t.name === 'top').lift === 1 && s.tiles.every((t) => t.lift === 0 || t.lift > 0.05) && s.beams.length >= 4; })`);
-    const s = await h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasSnapshot())`);
+    await deskUntil(h, `s.tiles.find((t) => t.name === 'top').lift === 1 && s.tiles.every((t) => t.lift === 0 || t.lift > 0.05) && s.beams.length >= 4`);
+    const s = await snapshot(h);
     const t = Object.fromEntries(s.tiles.map((tile) => [tile.name, tile]));
     assert.ok(t.top.lift > t.mid.lift && t.mid.lift > t.leaf.lift && t.leaf.lift > t.deep.lift && t.deep.lift > 0, JSON.stringify(s.tiles.map((x) => [x.name, x.lift])));
     assert.equal(t.user.lift, t.mid.lift, 'a design using the pick lifts as its children do');
@@ -501,8 +490,7 @@ describe('a desk of more designs than large images comes to rest', { skip: brows
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   test('the images baked stop changing: none evicts another still on screen', async () => {
-    await h.click('#app-mark');
-    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy && s.tiles.length === 40; })`, 20000);
+    await openDesk(h, 's.tiles.length === 40', 20000);
     // Baking done, however long a busy machine takes: images evicting each
     // other would keep it baking.
     const done = `${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !s.baking && s.baked; })`;
@@ -527,8 +515,8 @@ describe('a desk of more designs than large images comes to rest', { skip: brows
       };
     })()`);
     const key = (value, init = {}) => h.evaluate(`document.getElementById('atlas').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(value)}, bubbles: true, ...${JSON.stringify(init)} }))`);
-    const selected = () => h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasSnapshot().tiles.find((t) => t.selected)?.name)`);
-    const baked = async () => { await h.settle(); await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot().baking)`, 20000); };
+    const selected = async () => (await snapshot(h)).tiles.find((t) => t.selected)?.name;
+    const baked = async () => { await h.settle(); await deskUntil(h, '!s.baking', 20000); };
     for (let i = 0; i < 40 && await selected() !== name; i++) await key('Tab');
     await key('z');
     await baked();
