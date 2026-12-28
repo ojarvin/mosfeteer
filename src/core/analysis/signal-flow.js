@@ -248,10 +248,7 @@ const isDelayName = (name) => DELAYS.has(name);
 
 /** Whether a result has a delay e^{-sT} in it. */
 export function hasDelays(value) {
-  const names = new Set();
-  expressionSymbols(value.numerator, value.variable, names);
-  expressionSymbols(value.denominator, value.variable, names);
-  return [...names].some(isDelayName);
+  return [...expressionSymbols(value, value.variable)].some(isDelayName);
 }
 
 /** An expression AST (transfer-function.js parseExpression) as an exact
@@ -1146,7 +1143,7 @@ function sampledResult(spec) {
 
 /** A sampled result as an entry, its equation at these numbers. */
 function presentSampled(value, values, source, output) {
-  const label = `\\frac{${texName(output.display)}}{${texName(source.name)}}`;
+  const label = `\\frac{${output.display}}{${source.name}}`;
   const entry = { input: source.id, inputName: source.name, value, label, sampled: true, continuous: value.continuous, ...(source.quantizer ? { quantizer: source.id } : {}) };
   Object.assign(entry, sampledEquation(entry, values));
   return entry;
@@ -1553,7 +1550,7 @@ export function noiseGain(value) {
 
 function present(value, variable, source, output) {
   const tex = transferTex(value, variable);
-  const label = `\\frac{${texName(output.display)}}{${texName(source.name)}}`;
+  const label = `\\frac{${output.display}}{${source.name}}`;
   return {
     input: source.id,
     ...(source.quantizer ? { quantizer: source.id } : {}),
@@ -1564,11 +1561,6 @@ function present(value, variable, source, output) {
     equation: `${label} = ${tex}`,
     ...numericRootsOf(value),
   };
-}
-
-/** A signal's name in TeX, as it was written (V_{OUT} keeps its markup). */
-function texName(name) {
-  return String(name);
 }
 
 // ----- frequency response -------------------------------------------------------------
@@ -1656,11 +1648,8 @@ function withPointsAt(curve, fs, hAt) {
 
 /** The numeric delays of a result (its symbols' values all given). */
 function numericDelays(value) {
-  const names = new Set();
-  expressionSymbols(value.numerator, 's', names);
-  expressionSymbols(value.denominator, 's', names);
   const delays = [];
-  for (const name of names) {
+  for (const name of expressionSymbols(value, 's')) {
     if (!isDelayName(name)) return null;
     try { delays.push(evaluateExpression(DELAYS.get(name), {})); } catch { return null; }
   }
@@ -1686,7 +1675,7 @@ function delayedCurve(value, { pointsPerDecade, sAxis }) {
     low = Math.log10(0.1 / tmax);
     high = Math.log10(100 / tmin);
     // Corners of the delay-free part (the delays set to 1) widen the range.
-    const replacements = new Map([...expressionSymbols(value.numerator, 's'), ...expressionSymbols(value.denominator, 's')].filter(isDelayName).map((name) => [name, ONE]));
+    const replacements = new Map([...expressionSymbols(value, 's')].filter(isDelayName).map((name) => [name, ONE]));
     try {
       const bare = substituteRational(value, replacements);
       const num = denseCoefficients(bare.numerator, 's');
@@ -2046,11 +2035,8 @@ export function responsePlot(traces, variable, { sAxis = 'omega', band = null, q
  *  a delay e^{-sT} contributes the symbols of its T. */
 export function resultSymbols(value, variable) {
   if (value?.kind === 'sampled') return value.symbols;
-  const found = new Set();
-  expressionSymbols(value.numerator, variable, found);
-  expressionSymbols(value.denominator, variable, found);
   const out = new Set();
-  for (const name of found) {
+  for (const name of expressionSymbols(value, variable)) {
     if (isDelayName(name)) expressionSymbols(DELAYS.get(name), variable, out);
     else out.add(name);
   }
@@ -2115,10 +2101,7 @@ export function withCoefficients(value, values) {
     if (Number.isFinite(number)) replacements.set(name, exactFloat(number));
   }
   if (!replacements.size) return value;
-  const found = new Set();
-  expressionSymbols(value.numerator, value.variable, found);
-  expressionSymbols(value.denominator, value.variable, found);
-  for (const name of found) {
+  for (const name of expressionSymbols(value, value.variable)) {
     if (!isDelayName(name)) continue;
     const delay = DELAYS.get(name);
     const given = substitute(delay, replacements);
@@ -2254,11 +2237,7 @@ export function timingSymbols(circuit) {
     try {
       if (component.type === 'sampler') expressionSymbols(coefficientValue(parseGain(component.value || 'T')), 's', out);
       else if (TRANSFER_FUNCTION_TYPES[component.type] === 's') {
-        const value = blockTransferFunction(component);
-        const found = new Set();
-        expressionSymbols(value.numerator, 's', found);
-        expressionSymbols(value.denominator, 's', found);
-        for (const name of found) if (isDelayName(name)) expressionSymbols(DELAYS.get(name), 's', out);
+        for (const name of expressionSymbols(blockTransferFunction(component), 's')) if (isDelayName(name)) expressionSymbols(DELAYS.get(name), 's', out);
       }
     } catch { /* a part that does not read names nothing */ }
   }
