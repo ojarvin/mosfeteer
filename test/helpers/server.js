@@ -74,3 +74,10 @@ export async function startServer({ env = {} } = {}) {
     },
   };
 }
+
+/** A test with a server of its own, `fn(app, t)`, stopped at the end. */
+export const appTest = (name, fn, options) => serverTest(name, async (t) => {
+  const app = await startServer(options);
+  t.after(() => app.stop());
+  await fn(app, t);
+});
