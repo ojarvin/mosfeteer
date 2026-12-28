@@ -54,9 +54,16 @@ export function bindHoverPreview(row, target) {
   row.addEventListener('mouseleave', () => { if (editor.hoverFromPanel) setHoverTarget(null); });
 }
 
-/** A finger that lifts points at nothing: what glows under a pointer goes. */
+/** A finger that lifts, and a mouse that leaves the drawing, point at
+ *  nothing: what shows under a pointer goes. */
 export function endCanvasHover() {
   if (editor.hoverFromPanel) return;
+  if (editor.hoverPinsRef || editor.hoverAnnotationId || hoverMove) {
+    editor.hoverPinsRef = null;
+    editor.hoverAnnotationId = null;
+    hoverMove = false;
+    scheduleInteractionRender();
+  }
   setHoverTarget(null);
   syncNetBeams();
 }

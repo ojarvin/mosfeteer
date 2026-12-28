@@ -136,7 +136,7 @@ import { copyHoveredReference, fitHoveredReference, installReferenceWindows, tog
 import { enterLinkedDesign, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles } from './hierarchy.js';
 import { askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines } from './annotation-tools.js';
 import { refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste } from './copy-paste.js';
-import { endCanvasHover, hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover } from './hover-preview.js';
+import { endCanvasHover, hoverMoves, netMarkerRefs, updateCanvasHover } from './hover-preview.js';
 import { syncSnapPulse, annotationReach, cutAlong, withGestureOverlay } from './gesture-overlay.js';
 import { setHidden } from './dom.js';
 
@@ -7291,6 +7291,13 @@ const touchInput = touchSurface(canvasEl, {
     edgePan.follow(event);
     syncTouchLoupe(ev);
   },
+  /** The aim ended with no release: a pinch began, or the browser took the
+   *  finger. The tool stays armed, and what shows at the finger goes. */
+  aimEnd() {
+    edgePan.stop();
+    hideLoupe();
+    endCanvasHover();
+  },
   move: (ev) => {
     const event = touchPress(ev);
     canvasMouseMove(event);
@@ -7452,7 +7459,7 @@ canvasEl.addEventListener('mouseenter', () => {
 });
 canvasEl.addEventListener('mouseleave', () => {
   cursorInCanvas = false;
-  if (!hoverFromPanel) setHoverTarget(null);
+  endCanvasHover();
   scheduleInteractionRender();
 });
 // A right press is a tap, a hold, or a drag (right-press.js); its menus open
@@ -8261,7 +8268,6 @@ function onNormalKey(key, shiftKey = false) {
     }
     pendingKey = null;
     disarmTools();
-    annotationStart = null;
     setLabelSelection([]);
     selectedNets.clear();
     render();
@@ -8412,7 +8418,6 @@ function activateLabelPlacement(kind) {
   clearNetLabelPaste();
   disarmTools();
   labelMode = kind;
-  annotationStart = null;
   hintLine(kind === 'net'
     ? 'NET LABEL: click a physical wire; stays active until Esc'
     : kind === 'highlight'
@@ -8530,6 +8535,7 @@ function disarmTools() {
   movePending = false;
   copyPending = false;
   labelMode = null;
+  annotationStart = null;
   annotationPoints = [];
 }
 
