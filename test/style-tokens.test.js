@@ -19,7 +19,7 @@ test('colors live in the theme tokens: no raw color outside a custom property', 
 test('every text field and select takes its size from the field tokens, dense rows a smaller one', () => {
   const base = css.slice(css.indexOf('select,\ninput[type="text"],'), css.indexOf('}', css.indexOf('select,\ninput[type="text"],')));
   assert.match(base, /height: var\(--field-h\);/);
-  assert.match(base, /padding: 0 var\(--field-pad-x\);/);
+  assert.match(base, /padding: 0 var\(--field-pad-end, var\(--field-pad-x\)\) 0 var\(--field-pad-x\);/);
   assert.match(css, /\.signal-flow-section, \.plots-window[^{]*\{\s*--field-h: var\(--control-h-sm\);/);
   // No field rule sets its own height beside the tokens.
   assert.doesNotMatch(css, /(?:input|select)[^{}]*\{[^}]*\bheight: var\(--control-h(?:-sm)?\)/);

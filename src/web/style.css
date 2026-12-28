@@ -166,6 +166,11 @@
   --field-w: 16rem;
   --unit-w: 3em;
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+  /* The chevron of each select, and the shapes of the close cross and the
+     fold chevron, which take the color of their text. The lines are as thick as those of the icons. */
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%236e6e73' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  --cross-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='m6 6 12 12M18 6 6 18'/%3E%3C/svg%3E");
+  --fold-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 2.5 3.5 3.5-3.5 3.5'/%3E%3C/svg%3E");
   --shadow-window: 0 12px 40px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
   /* Small raised things (a chip, a banner). */
   --shadow-sm: 0 2px 8px rgba(20, 24, 34, 0.16);
@@ -390,7 +395,54 @@ input[type="number"] {
   border-radius: var(--radius-sm);
   height: var(--field-h);
   min-height: 0;
-  padding: 0 var(--field-pad-x);
+  padding: 0 var(--field-pad-end, var(--field-pad-x)) 0 var(--field-pad-x);
+}
+
+/* One chevron on each select, in place of the one of the browser. */
+select {
+  --field-pad-end: 24px;
+  appearance: none;
+  background: var(--bg-panel) var(--select-chevron) right 7px center / 12px no-repeat;
+  text-overflow: ellipsis;
+}
+
+/* What folds has one chevron at its left, which turns as it opens. */
+summary,
+.panel-toggle {
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before,
+.panel-toggle::before,
+.side-panel > .floating-window.docked .floating-window-header::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask: var(--fold-shape) center / contain no-repeat;
+  mask: var(--fold-shape) center / contain no-repeat;
+  transition: transform var(--motion) var(--ease-out);
+}
+
+summary::before {
+  margin-right: var(--space-2);
+  vertical-align: -0.12em;
+}
+
+details[open] > summary::before,
+.panel-toggle::before,
+.side-panel > .floating-window.docked .floating-window-header::before {
+  transform: rotate(90deg);
+}
+
+:root[data-reduce-motion] :is(summary, .panel-toggle, .floating-window-header)::before {
+  transition: none;
 }
 
 /* Dense rows: fields among words, a line of controls, a table of numbers. */
@@ -427,7 +479,6 @@ textarea {
 
 .name-field.rich > :is(select, input) {
   color: transparent !important;
-  appearance: none;
 }
 
 .name-field-text {
@@ -456,18 +507,6 @@ textarea {
   padding-right: calc(3 * var(--space-4));
   cursor: pointer;
   pointer-events: auto;
-}
-
-.name-field-pick::after {
-  content: '';
-  position: absolute;
-  top: calc(50% - 5px);
-  right: 9px;
-  width: 5px;
-  height: 5px;
-  border: solid var(--text-dim);
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(45deg);
 }
 
 .name-field > select:disabled + .name-field-text {
@@ -1489,6 +1528,13 @@ button:disabled {
   border-top: 1px solid var(--border);
 }
 
+.window-footer > button {
+  height: var(--control-h);
+  min-height: 0;
+  padding: 0 var(--space-5);
+  font-size: var(--text-md);
+}
+
 .window-footer-spacer {
   flex: 1 1 auto;
 }
@@ -1566,6 +1612,7 @@ button:disabled {
 }
 
 .notes-body {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -1733,10 +1780,6 @@ html.dark.invert-pictures .light-picture {
   max-height: 60vh;
   resize: none;
   font: var(--text-md)/1.45 var(--font-mono);
-}
-
-.notes-body {
-  position: relative;
 }
 
 /* Completion at the text cursor (notes-completion.js). */
@@ -1921,7 +1964,9 @@ html.dark.invert-pictures .light-picture {
 }
 
 .export-dialog fieldset,
-.page-guide-dialog fieldset {
+.page-guide-dialog fieldset,
+.data-plot-axis,
+.data-plot-y {
   display: grid;
   gap: var(--space-4);
   margin: 0 0 var(--space-8);
@@ -1931,8 +1976,8 @@ html.dark.invert-pictures .light-picture {
   padding: var(--space-5) var(--space-6);
 }
 
-.export-dialog legend,
-.page-guide-dialog legend {
+/* The name of a group of settings, in its card. */
+:is(.export-dialog, .page-guide-dialog, .analysis-dock, .plots-window, .data-plot-axis, .data-plot-y) legend {
   float: left;
   width: 100%;
   margin: 0 0 var(--space-1);
@@ -2690,7 +2735,10 @@ html.dark.invert-pictures .light-picture {
   line-height: 1.4;
 }
 
-.help-commands summary {
+.help-commands summary,
+.analysis-options > summary,
+.signal-flow-optimize > summary,
+.signal-flow-limits > summary {
   cursor: pointer;
   color: var(--text-dim);
   font-size: var(--text-xs);
@@ -2893,8 +2941,30 @@ html.dark.invert-pictures .light-picture {
   border-radius: var(--radius-sm);
   color: var(--text-dim);
   background: transparent;
-  font: 400 var(--text-lg)/1 var(--font-ui);
   cursor: pointer;
+}
+
+/* Each × that closes a window or removes a row is drawn as an icon: in the
+   middle of its button, as large as the icons beside it. */
+:is(.floating-window-close, .tutorial-close, .signal-flow-legend-remove, .data-plot-trace-remove, .notes-find-close) {
+  display: inline-grid;
+  place-content: center;
+  place-items: center;
+  font-size: 0;
+}
+
+:is(.floating-window-close, .tutorial-close, .signal-flow-legend-remove, .data-plot-trace-remove, .notes-find-close)::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  -webkit-mask: var(--cross-shape) center / contain no-repeat;
+  mask: var(--cross-shape) center / contain no-repeat;
+}
+
+:is(.signal-flow-legend-remove, .data-plot-trace-remove)::before {
+  width: 13px;
+  height: 13px;
 }
 
 :where(:root:not([data-touch])) .floating-window-close:hover,
@@ -2957,7 +3027,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .analysis-dock .dialog-actions button {
-  height: 30px;
+  height: var(--control-h);
 }
 
 /* A field row in the analysis window: its name, then its control, as the
@@ -3070,14 +3140,14 @@ html.dark.invert-pictures .light-picture {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   font: inherit;
-  background: var(--bg-panel);
+  background-color: var(--bg-panel);
 }
 
 :is(.analysis-dock, .plots-window) :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select) {
   height: var(--field-h);
   min-height: 0;
   font-size: var(--field-font);
-  padding: 0 var(--field-pad-x);
+  padding: 0 var(--field-pad-end, var(--field-pad-x)) 0 var(--field-pad-x);
 }
 
 /* A checkbox or radio keeps its own size, whatever the fields around it. */
@@ -3094,18 +3164,6 @@ html.dark.invert-pictures .light-picture {
   resize: vertical;
   min-height: 64px;
   padding: var(--space-3);
-}
-
-:is(.analysis-dock, .plots-window) legend {
-  float: left;
-  width: 100%;
-  margin: 0 0 var(--space-1);
-  padding: 0;
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 :is(.analysis-dock, .plots-window) fieldset {
@@ -3144,6 +3202,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 :is(.analysis-dock, .plots-window) .math-inline {
+  font-size: 1.15em;
   color: var(--text);
   font-family: "Latin Modern Math", "Computer Modern", "CMU Serif", "STIX Two Math", "Cambria Math", "DejaVu Serif", serif;
 }
@@ -3265,29 +3324,15 @@ html.dark.invert-pictures .light-picture {
   cursor: pointer;
 }
 
-.analysis-equation-group > summary::-webkit-details-marker {
-  display: none;
-}
-
 :where(:root:not([data-touch])) .analysis-equation-group > summary:hover {
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
 .analysis-equation-group > summary::before {
-  content: "";
-  flex: none;
-  box-sizing: border-box;
-  width: 9px;
-  height: 9px;
-  margin: 0 var(--space-2) 0 1px;
-  border-right: 2px solid var(--text-dim);
-  border-bottom: 2px solid var(--text-dim);
-  transform: rotate(-45deg);
-  transition: transform 120ms var(--ease-out);
-}
-
-.analysis-equation-group[open] > summary::before {
-  transform: translateY(-2px) rotate(45deg);
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  color: var(--text-dim);
 }
 
 .analysis-equation-label[hidden] {
@@ -3437,10 +3482,6 @@ html.dark.invert-pictures .light-picture {
   font: var(--text-sm)/1.45 var(--font-ui);
 }
 
-:is(.analysis-dock, .plots-window) .math-inline {
-  font-size: 1.15em;
-}
-
 .analysis-details {
   margin: 0;
   padding: 0;
@@ -3507,7 +3548,9 @@ html.dark.invert-pictures .light-picture {
 }
 
 .canvas-pane {
+  position: relative;
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   background: var(--bg-panel);
   user-select: none;
@@ -4038,7 +4081,10 @@ button.app-mark-button:active {
 }
 
 .panel-filter {
+  display: flex;
   flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
   padding: var(--space-4) var(--space-4) var(--space-2);
 }
 
@@ -4127,18 +4173,8 @@ button.app-mark-button:active {
   text-transform: inherit;
 }
 
-.panel-toggle::before {
-  content: "";
-  width: 0;
-  height: 0;
-  border-left: 4px solid transparent;
-  border-right: 4px solid transparent;
-  border-top: 5px solid currentColor;
-  transition: transform 120ms var(--ease-out);
-}
-
 .panel-group.collapsed .panel-toggle::before {
-  transform: rotate(-90deg);
+  transform: none;
 }
 
 :where(:root:not([data-touch])) .panel-toggle:hover {
@@ -4283,6 +4319,7 @@ button.app-mark-button:active {
   color: var(--text-dim);
   font-size: var(--text-md);
   font-style: italic;
+  text-wrap: balance;
 }
 
 .detail {
@@ -4431,6 +4468,20 @@ button.app-mark-button:active {
   border-bottom: 1px solid var(--glass-rule);
   color: var(--text-dim);
   line-height: 1.35;
+}
+
+summary.check-category {
+  align-items: center;
+  justify-content: flex-start;
+  cursor: pointer;
+}
+
+summary.check-category::before {
+  margin-right: calc(-1 * var(--space-1));
+}
+
+summary.check-category > .check-group-count {
+  margin-left: auto;
 }
 
 .check-category.issue {
@@ -5300,6 +5351,7 @@ html.dark {
   --glass-shadow: 0 10px 32px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-window: 0 16px 48px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
   --segment-selected: #45454b;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2398989f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
 
@@ -5322,11 +5374,6 @@ button.off {
 }
 
 /* ----- compact responsive workspace -------------------------------- */
-.canvas-pane {
-  position: relative;
-  min-width: 0;
-}
-
 .mode-toolbar {
   position: absolute;
   z-index: 5;
@@ -5592,10 +5639,6 @@ button.off {
 :is(.mode-toolbar, .rail-flyout) .mode-control:focus-visible {
   outline: 2px solid var(--accent-strong);
   outline-offset: 1px;
-}
-
-.layout {
-  min-height: 0;
 }
 
 /* The tool rail follows the canvas, not the window: it stays vertical when
@@ -6855,8 +6898,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   background: none;
   border-color: transparent;
   color: var(--text-dim);
-  font-size: var(--text-xl);
-  line-height: 1;
   min-height: 0;
 }
 
@@ -7773,12 +7814,6 @@ html.dark .presenter svg [stroke="#fff"] { stroke: var(--paper); }
 
 /* ----- find and replace --------------------------------------------------- */
 
-.panel-filter {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
 .panel-filter-row {
   display: flex;
   align-items: center;
@@ -7841,15 +7876,6 @@ html.dark .presenter svg [stroke="#fff"] { stroke: var(--paper); }
    cards inside are spaced by margins, as the column spaces its sections. */
 details.analysis-options > * + * {
   margin-top: var(--space-6);
-}
-
-.analysis-options > summary {
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  cursor: pointer;
 }
 
 .analysis-options-summary {
@@ -8211,19 +8237,12 @@ dialog.data-plot-dialog {
 }
 
 .data-plot-y {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-6);
   margin: 0;
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   font-size: var(--text-sm);
-}
-
-.data-plot-y legend {
-  padding: 0 var(--space-2);
-  color: var(--text-dim);
 }
 
 .data-plot-table {
@@ -8236,7 +8255,7 @@ dialog.data-plot-dialog {
 
 .data-plot-table table {
   border-collapse: collapse;
-  font-family: 'DejaVu Sans Mono', Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-sm);
   white-space: nowrap;
 }
@@ -8258,18 +8277,14 @@ dialog.data-plot-dialog {
 
 .data-plot-axis {
   margin: 0;
-  padding: var(--space-2) var(--space-4) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
 }
 
-.data-plot-axis legend {
-  padding: 0 var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-dim);
+.data-plot-axis > legend {
+  grid-column: 1 / -1;
 }
 
 .data-plot-traces {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -8984,8 +8999,14 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 .floating-window-help {
+  min-height: 0;
   font-size: var(--text-md);
   font-weight: 600;
+  line-height: 1;
+}
+
+:root[data-touch] :is(.floating-window-help, .floating-window-dock) {
+  font-size: var(--text-lg);
 }
 
 .floating-window-dock .button-icon {
@@ -9051,19 +9072,11 @@ body.chrome-away [data-editor-edge="right"] {
 
 /* The panel sections' fold triangle, inviting the click that folds it. */
 .side-panel > .floating-window.docked .floating-window-header::before {
-  content: "";
-  flex: none;
-  width: 0;
-  height: 0;
-  border-left: 4px solid transparent;
-  border-right: 4px solid transparent;
-  border-top: 5px solid currentColor;
   color: var(--text-dim);
-  transition: transform 120ms var(--ease-out);
 }
 
 .side-panel > .floating-window.docked.folded .floating-window-header::before {
-  transform: rotate(-90deg);
+  transform: none;
 }
 
 /* Its top edge drags its height, as the panel's own edge drags its width. */
@@ -9187,9 +9200,12 @@ body.chrome-away [data-editor-edge="right"] {
   display: none;
 }
 
+/* One name column for all the sources, the longest setting its width. */
 .signal-flow-sources {
   display: grid;
-  gap: var(--space-3);
+  grid-template-columns: minmax(calc(var(--name-w) + 12px), max-content) minmax(0, var(--field-w)) auto;
+  justify-content: start;
+  gap: var(--space-3) 0;
 }
 
 .signal-flow-source {
@@ -9213,13 +9229,6 @@ body.chrome-away [data-editor-edge="right"] {
 
 .signal-flow-source .signal-flow-constant {
   margin-left: var(--space-4);
-}
-
-/* One name column for all the sources, the longest setting its width. */
-.signal-flow-sources {
-  grid-template-columns: minmax(calc(var(--name-w) + 12px), max-content) minmax(0, var(--field-w)) auto;
-  justify-content: start;
-  column-gap: 0;
 }
 
 .signal-flow-sources > .signal-flow-source {
@@ -9780,16 +9789,6 @@ body.chrome-away [data-editor-edge="right"] {
   flex-direction: row;
   align-items: center;
   gap: var(--space-3);
-}
-
-.signal-flow-optimize > summary,
-.signal-flow-limits > summary {
-  cursor: pointer;
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .signal-flow-limits[open] > summary {
@@ -11008,7 +11007,6 @@ html.dark[data-accent] {
 .data-plot-trace-row > .data-plot-trace-pane:empty { display: block; }
 .data-plot-trace-row > .data-plot-trace-draw { width: 100%; }
 /* Narrow (the window docked), the rows wrap, and an empty slot takes no room. */
-.data-plot-traces { container-type: inline-size; }
 @container (max-width: 360px) {
   .data-plot-trace-row { display: flex; flex-wrap: wrap; }
   .data-plot-trace-row > .data-plot-slot,
@@ -12166,6 +12164,8 @@ html.dark[data-accent] {
   width: 40px;
   min-width: 0;
   padding: 0;
+  background-color: transparent;
+  border-color: transparent;
   justify-content: center;
   gap: 0;
   font-size: 0;
