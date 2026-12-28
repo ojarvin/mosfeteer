@@ -4,7 +4,7 @@
  * can be saved back in place (a browser file input only yields contents).
  */
 
-import { element, showDialog } from './dom.js';
+import { editInPlace, element, showDialog } from './dom.js';
 
 const DOCUMENT_EXTENSION = '.json';
 
@@ -138,9 +138,12 @@ export function showFileDialog(persistence, { mode = 'open', dir = '', name = ''
     if (!listing || list.querySelector('.file-dialog-new-folder')) return;
     const input = element('input', { type: 'text', 'aria-label': 'New folder name', placeholder: 'New folder name', spellcheck: 'false' });
     const row = element('li', { class: 'file-dialog-entry folder file-dialog-new-folder', html: svgIcon('folder') }, [input]);
-    const finish = async (create) => {
+    list.prepend(row);
+    editInPlace(input, async (create) => {
       const folderName = input.value.trim();
+      const typing = document.activeElement === input;
       row.remove();
+      if (!create && typing) list.focus();
       if (!create || !folderName) return;
       try {
         const { path } = await persistence.createFolder(listing.dir, folderName);
@@ -148,15 +151,7 @@ export function showFileDialog(persistence, { mode = 'open', dir = '', name = ''
       } catch (error) {
         setStatus(error.message, true);
       }
-    };
-    input.addEventListener('keydown', (event) => {
-      event.stopPropagation();
-      if (event.key === 'Enter') { event.preventDefault(); finish(true); }
-      if (event.key === 'Escape') { event.preventDefault(); finish(false); list.focus(); }
     });
-    input.addEventListener('blur', () => { if (row.isConnected) finish(false); });
-    list.prepend(row);
-    input.focus();
   }
 
   pathInput.addEventListener('keydown', (event) => {

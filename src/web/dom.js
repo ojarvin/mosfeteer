@@ -51,6 +51,29 @@ export function followPointer(target, press, move, end) {
   return stop;
 }
 
+/** Edit in place in the field `input`: Enter ends it with `end(true)`, Escape
+ *  with `end(false)`, and leaving the field with `end(leave)`, one time only
+ *  (a field that is removed is left too). The keys typed in it go nowhere
+ *  else. */
+export function editInPlace(input, end, leave = false) {
+  let open = true;
+  const finish = (apply) => {
+    if (open) {
+      open = false;
+      end(apply);
+    }
+  };
+  input.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    if (ev.key !== 'Enter' && ev.key !== 'Escape') return;
+    ev.preventDefault();
+    finish(ev.key === 'Enter');
+  });
+  input.addEventListener('blur', () => finish(leave));
+  input.focus();
+  input.select();
+}
+
 /** The tags of the form fields. A field has an id or a name: the browser
  *  reports one without. */
 const FORM_FIELDS = new Set(['input', 'select', 'textarea']);

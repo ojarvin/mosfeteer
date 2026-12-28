@@ -16,7 +16,7 @@ import { relinkNotes } from '../core/notes.js';
 import { showNotes } from './notes-window.js';
 import { noteTip } from './onboarding.js';
 import { brokenLinkPlaces, brokenLinks } from '../core/workspace-check.js';
-import { element as el, darkTheme } from './dom.js';
+import { editInPlace, element as el, darkTheme } from './dom.js';
 import { svgString, wireHopsOn } from '../core/render.js';
 import { designIndex, parseTags, searchDesign, tagsText } from '../core/design-index.js';
 import { DRAWING_EXPORT_OPTIONS } from '../core/selection-drawing.js';
@@ -429,34 +429,29 @@ async function drawingFor(documentInfo, edited) {
  *  own under its name. */
 function loadDrawings() {
   noteTip('built-in-drawings-open');
-  titleEl.textContent = 'Built-in drawings';
-  scheduleToolbarFit();
-  titleEl.title = '';
-  const entries = builtInDrawings().map(({ circuit, name }, index) => {
-    const svg = drawingSvg(circuit);
-    return { id: `drawing-${index}`, name, path: null, revision: null, current: false, svg, box: viewBoxOf(svg) };
-  });
-  const { tiles, bounds } = placeDrawings(entries);
-  state.entries = new Map(entries.map((entry) => [entry.id, entry]));
-  state.tiles = tiles;
-  state.bounds = bounds;
-  restStatus(`${entries.length} built-in drawings`);
-  return true;
+  const drawings = builtInDrawings();
+  return showSheet('Built-in drawings', drawings.map(({ circuit, name }, index) => ({ id: `drawing-${index}`, name, circuit })), `${drawings.length} built-in drawings`);
 }
 
 /** The symbol reference: one sheet, built from the registry on the spot. */
 function loadSymbols() {
-  titleEl.textContent = 'Symbols';
+  const circuit = symbolSheet();
+  return showSheet('Symbols', [{ id: 'symbols', name: 'Symbols', circuit }], `${circuit.components.size} symbols`,
+    ([{ id, box }]) => ({ tiles: [{ id, ...box }], bounds: { ...box } }));
+}
+
+/** A desk of drawings that are no files. */
+function showSheet(title, drawings, status, place = placeDrawings) {
+  titleEl.textContent = title;
   scheduleToolbarFit();
   titleEl.title = '';
-  const sheet = symbolSheet();
-  const svg = drawingSvg(sheet);
-  const box = viewBoxOf(svg);
-  const entry = { id: 'symbols', name: 'Symbols', path: null, revision: null, current: false, svg, box };
-  state.entries = new Map([[entry.id, entry]]);
-  state.tiles = [{ id: entry.id, x: box.x, y: box.y, w: box.w, h: box.h }];
-  state.bounds = { ...box };
-  restStatus(`${sheet.components.size} symbols`);
+  const entries = drawings.map(({ id, name, circuit }) => {
+    const svg = drawingSvg(circuit);
+    return { id, name, path: null, revision: null, current: false, svg, box: viewBoxOf(svg) };
+  });
+  state.entries = new Map(entries.map((entry) => [entry.id, entry]));
+  ({ tiles: state.tiles, bounds: state.bounds } = place(entries));
+  restStatus(status);
   return true;
 }
 
@@ -732,10 +727,6 @@ async function warmSmallImages(generation, budget) {
   // The open design's images are never cached: bake them now, so the
   // flight back can show them.
   const current = state.tiles.map((tile) => state.entries.get(tile.id)).find((entry) => entry.current);
-  const baking = current && hasImages(current) ? IMAGE_LEVELS.map(async (level) => {
-    const key = bitmapKey(current, level);
-    if (!state.bitmaps.has(key)) state.bitmaps.set(key, await bake(current, level));
-  }) : [];
   // Each design's small image, from the cache or drawn now: the desk is
   // still, so drawing costs no frames, and the flight shows them all.
   const loads = state.tiles.map(async (tile) => {
@@ -749,7 +740,7 @@ async function warmSmallImages(generation, budget) {
   // The open design's own images always finish: the flight draws it from
   // them. The rest are given `budget` ms.
   await Promise.all([
-    Promise.allSettled(baking),
+    bakeOpenDesign(current),
     Promise.race([Promise.allSettled(loads), new Promise((resolve) => setTimeout(resolve, budget))]),
   ]);
 }
@@ -954,6 +945,9 @@ function colors() {
   };
 }
 
+/** Tags as the desk writes them. */
+const tagLine = (tags) => tags.map((tag) => `#${tag}`).join(' ');
+
 /** The hint bar names the pick -- the design Enter opens, with its tags --
  *  and the keys for it; with nothing picked it shows the keys that get around. */
 function syncHint() {
@@ -966,10 +960,10 @@ function syncHint() {
   const key = `${usingTouch()}|${state.source}|${hovered ? `hover:${describe(hovered)}` : names.map(describe).join('|')}`;
   if (state.hintKey === key) return;
   state.hintKey = key;
-  const name = (entry) => Object.assign(document.createElement('b'), { className: 'atlas-hint-name', textContent: entry.name });
+  const name = (entry) => el('b', { class: 'atlas-hint-name', text: entry.name });
   const tagsOf = (entry) => {
     const tags = entry.index?.tags || [];
-    return tags.length ? [' ', Object.assign(document.createElement('span'), { className: 'atlas-hint-tags', textContent: tags.map((tag) => `#${tag}`).join(' ') })] : [];
+    return tags.length ? [' ', el('span', { class: 'atlas-hint-tags', text: tagLine(tags) })] : [];
   };
   if (hovered) {
     hintEl.replaceChildren(name(hovered), ...tagsOf(hovered), inputHint(' · Click to select · Double-click to open'));
@@ -1014,6 +1008,14 @@ function draw() {
   } finally {
     frameTheme = null;
   }
+}
+
+/** How far what arrived after the desk showed (`key`) has faded in. */
+function arrival(key) {
+  const since = state.arrived.get(key);
+  const t = since === undefined ? 1 : Math.min(1, (performance.now() - since) / ARRIVE_MS);
+  if (t < 1) requestDraw();
+  return t;
 }
 
 function drawDesk() {
@@ -1096,7 +1098,6 @@ function drawDesk() {
     const fade = (state.matches && !found ? 0.18 : 1) * alpha * (1 - DIMMED * dim);
     // On the 2D canvas; on the GPU what it found glows instead (litBy).
     if (!paint.vector && found?.hits.length && document.activeElement === searchEl) drawHits(paint, tile, entry, found.hits, palette, alpha);
-    let imageAlpha = fade;
     const effects = { reveal: entry.current ? 1 : reveal, seed: tile.x * 0.013 + tile.y * 0.007, blur: state.flight ? deskBlur(state.flight.depth) : 0 };
     // On the GPU the ink and text are drawn as vectors, sharp at any size;
     // its images carry only its pictures. A design read after the desk showed fades in.
@@ -1109,10 +1110,7 @@ function drawDesk() {
         // Fades in one time, when first read: in another theme it is immediately.
         if (!ink.shown && !entry.current && !rootEl.classList.contains('preparing')) state.arrived.set(ink.key, performance.now());
         ink.shown = true;
-        const since = state.arrived.get(ink.key);
-        const arriving = since === undefined ? 1 : Math.min(1, (performance.now() - since) / ARRIVE_MS);
-        if (arriving < 1) requestDraw();
-        paint.ink(ink.key, entry.box, rect, fade * arriving, { ...effects, under: underOf(tile, lift, palette), ...litBy(ink, found, palette, searchLight) });
+        paint.ink(ink.key, entry.box, rect, fade * arrival(ink.key), { ...effects, under: underOf(tile, lift, palette), ...litBy(ink, found, palette, searchLight) });
       }
     }
     const level = imageLevel(imageDetail);
@@ -1128,10 +1126,7 @@ function drawDesk() {
     }
     if (imageKey && !flying && !(live.has(tile.id) && state.overlays.get(tile.id)?.dataset.ready)) {
       // A design whose image has only just arrived fades in; it does not pop.
-      const since = state.arrived.get(bitmapKey(entry, 'small'));
-      const arriving = since === undefined ? 1 : Math.min(1, (performance.now() - since) / ARRIVE_MS);
-      if (arriving < 1) requestDraw();
-      imageAlpha *= arriving;
+      const imageAlpha = fade * arrival(bitmapKey(entry, 'small'));
       // When a design flies at the glass, the desk behind it goes out of focus.
       (state.shownImage ||= new Map()).set(tile.id, imageKey.split('\n').pop());
       paint.image(imageKey, rect, imageAlpha, effects);
@@ -1249,14 +1244,16 @@ function floatTargets(depths) {
   return offsets;
 }
 
-/** A design's screen rect as lifted: grown about its center, and floated clear. */
-function lifted(rect, id) {
-  const { lift, dx = 0, dy = 0 } = liftOf(id);
+/** A screen rect grown about its center by `lift` (as a picked card is) and
+ *  moved by `dx`, `dy` drawing units. */
+function liftedBy(rect, { lift, dx = 0, dy = 0 }) {
   const grow = 1 + LIFT_GROW * lift;
-  if (grow === 1 && !dx && !dy) return rect;
   const k = scale();
   return { x: rect.x + (rect.w * (1 - grow)) / 2 + dx * k, y: rect.y + (rect.h * (1 - grow)) / 2 + dy * k, w: rect.w * grow, h: rect.h * grow };
 }
+
+/** A design's screen rect as lifted, and floated clear. */
+const lifted = (rect, id) => liftedBy(rect, liftOf(id));
 
 /** A screen point on a design, where its lift has carried it. */
 function liftedPoint(point, flat, id) {
@@ -1679,13 +1676,16 @@ function workspaceFindings() {
   };
 }
 
+/** Show a control of the bar only on a desk with designs of the workspace:
+ *  whether it shows. */
+function showWithDesigns(control) {
+  control.hidden = !(state?.source === 'workspace' && state.tiles.length > 0);
+  return !control.hidden;
+}
+
 /** The Check button's count and its menu, from what the desk shows now. */
 function syncCheck() {
-  const wrap = checkEl.closest('.atlas-check');
-  if (!wrap) return;
-  const shown = state?.source === 'workspace' && state.tiles.length > 0;
-  wrap.hidden = !shown;
-  if (!shown) return;
+  if (!showWithDesigns(checkEl.closest('.atlas-check'))) return;
   const found = workspaceFindings();
   const count = found.links.length + (found.unsaved ? 1 : 0) + found.unreadable.length;
   // Something to look at turns the button amber; the count is in its title.
@@ -1827,11 +1827,7 @@ function listedEntries() {
 
 /** The List button and its table, from what the desk holds now. */
 function syncList() {
-  const wrap = listEl.closest('.atlas-list');
-  if (!wrap) return;
-  const shown = state?.source === 'workspace' && state.tiles.length > 0;
-  wrap.hidden = !shown;
-  if (!shown) return;
+  if (!showWithDesigns(listEl.closest('.atlas-list'))) return;
   const { by, reverse } = listSort();
   const sortHeader = (key, text) => {
     const active = by === key;
@@ -1856,7 +1852,7 @@ function syncList() {
     const name = el('span', { class: 'atlas-list-name', title: 'Rename (F2)', text: entry.name });
     const nameCell = el('td', { class: 'atlas-list-name-cell' }, [name, entry.current ? el('span', { class: 'atlas-list-open', text: 'open' }) : '']);
     name.addEventListener('dblclick', (ev) => { ev.stopPropagation(); startRename(nameCell, entry); });
-    const tagsCell = el('td', { class: 'atlas-list-tags', title: 'Tags (#)', text: (entry.index?.tags || []).map((tag) => `#${tag}`).join(' ') });
+    const tagsCell = el('td', { class: 'atlas-list-tags', title: 'Tags (#)', text: tagLine(entry.index?.tags || []) });
     tagsCell.addEventListener('dblclick', (ev) => { ev.stopPropagation(); startTagEdit(tagsCell, entry); });
     const row = el('tr', { 'data-id': entry.id }, [
       nameCell,
@@ -1928,10 +1924,8 @@ function placeListPanel() {
  *  leaving the field keeps what was there. The listing keeps the keys. */
 function editCell(cell, { value, label, placeholder = '', commit }) {
   const input = el('input', { type: 'text', class: 'atlas-list-edit', value, placeholder, 'aria-label': label, spellcheck: 'false', autocomplete: 'off' });
-  let done = false;
-  const finish = async (apply) => {
-    if (done) return;
-    done = true;
+  cell.replaceChildren(input);
+  editInPlace(input, async (apply) => {
     const text = input.value.trim();
     if (apply && text !== value.trim()) {
       input.disabled = true;
@@ -1940,18 +1934,15 @@ function editCell(cell, { value, label, placeholder = '', commit }) {
     if (!state) return;
     syncList();
     listPanelEl.focus({ preventScroll: true });
-  };
-  input.addEventListener('keydown', (ev) => {
-    // The field's own keys: never the desk's, nor the listing's, nor the
-    // menu's Esc.
-    ev.stopPropagation();
-    if (ev.key === 'Enter') { ev.preventDefault(); void finish(true); }
-    else if (ev.key === 'Escape') { ev.preventDefault(); void finish(false); }
   });
-  input.addEventListener('blur', () => void finish(false));
-  cell.replaceChildren(input);
-  input.focus();
-  input.select();
+}
+
+/** Rename a design (its place on the desk and the pick stay). */
+async function renameOnDesk(entry, text) {
+  const name = text.trim();
+  if (!name || name === entry.name) return;
+  const saved = await renameDesign(entry.path, name, entry.dir ? { dir: entry.dir } : {});
+  if (state && saved) await reloadDesk({ quiet: true, pick: saved.path });
 }
 
 /** Rename a design from the listing, as the editor renames. */
@@ -1959,11 +1950,7 @@ function startRename(cell, entry) {
   editCell(cell, {
     value: entry.name,
     label: `New name for ${entry.name}`,
-    commit: async (name) => {
-      if (!name) return;
-      const saved = await renameDesign(entry.path, name, entry.dir ? { dir: entry.dir } : {});
-      if (state && saved) await reloadDesk({ quiet: true, pick: saved.path });
-    },
+    commit: (text) => renameOnDesk(entry, text),
   });
 }
 
@@ -2110,7 +2097,7 @@ function onListKey(ev) {
     void deletePicked();
   } else if (ev.key === '#' && entry) {
     take();
-    const many = pickedIds().map((id) => state.entries.get(id)).filter(Boolean);
+    const many = pickedEntries();
     startTagEdit(row.querySelector('.atlas-list-tags'), entry, many);
   }
 }
@@ -2286,6 +2273,9 @@ function pickedIds() {
   return [...ids].filter((id) => state.tiles.some((tile) => tile.id === id));
 }
 
+/** The entries of the designs picked. */
+const pickedEntries = () => pickedIds().map((id) => state.entries.get(id));
+
 /** Ctrl+Shift+C: the picked designs as one image on the clipboard, packed
  *  together at their real sizes with their captions, as the sheet export
  *  draws them -- to share a few designs immediately. */
@@ -2328,43 +2318,17 @@ function openCaptionField(tile, { value, placeholder, label, commit }) {
   if (state.tagEditor) return;
   const rect = worldToScreen(tile);
   const pane = paneSize();
-  const input = document.createElement('input');
-  input.name = 'tags';
-  input.type = 'text';
-  input.className = 'atlas-tags glass';
-  input.value = value;
-  input.placeholder = inputHint(placeholder);
-  input.setAttribute('aria-label', label);
-  input.spellcheck = false;
-  input.autocomplete = 'off';
+  const input = el('input', { name: 'tags', type: 'text', class: 'atlas-tags glass', value, placeholder: inputHint(placeholder), 'aria-label': label, spellcheck: 'false', autocomplete: 'off' });
   input.style.left = `${Math.max(8, Math.min(rect.x, pane.w - 280))}px`;
   input.style.top = `${Math.max(56, Math.min(rect.y + rect.h + 6, pane.h - 80))}px`;
   rootEl.appendChild(input);
   state.tagEditor = input;
-  input.focus();
-  input.select();
-  let closed = false;
-  // Removing the field blurs it, which calls this again.
-  const close = () => {
-    if (closed) return;
-    closed = true;
+  editInPlace(input, (apply) => {
     input.remove();
     if (state?.tagEditor === input) state.tagEditor = null;
     rootEl.focus({ preventScroll: true });
-  };
-  input.addEventListener('keydown', (ev) => {
-    ev.stopPropagation();
-    if (ev.key === 'Enter') {
-      ev.preventDefault();
-      const text = input.value;
-      close();
-      void commit(text);
-    } else if (ev.key === 'Escape') {
-      ev.preventDefault();
-      close();
-    }
+    if (apply) void commit(input.value);
   });
-  input.addEventListener('blur', close);
 }
 
 /** `#` on a picked design: its tags in a field at its caption. Enter saves
@@ -2373,7 +2337,7 @@ function openCaptionField(tile, { value, placeholder, label, commit }) {
 function openTagEditor(tile) {
   const entry = state.entries.get(tile.id);
   if (!entry) return;
-  const many = pickedIds().map((id) => state.entries.get(id)).filter(Boolean);
+  const many = pickedEntries();
   const adding = many.length > 1;
   openCaptionField(tile, {
     value: adding ? '' : tagsText(entry.index?.tags),
@@ -2391,18 +2355,13 @@ function openRenameField(tile) {
     value: entry.name,
     placeholder: 'new name · Enter renames',
     label: `New name for ${entry.name}`,
-    commit: async (text) => {
-      const name = text.trim();
-      if (!name || name === entry.name) return;
-      const saved = await renameDesign(entry.path, name, entry.dir ? { dir: entry.dir } : {});
-      if (state && saved) await reloadDesk({ quiet: true, pick: saved.path });
-    },
+    commit: (text) => renameOnDesk(entry, text),
   });
 }
 
 /** Delete the picked designs, after the editor's confirmation. */
 async function deletePicked() {
-  const entries = pickedIds().map((id) => state.entries.get(id)).filter(Boolean);
+  const entries = pickedEntries();
   if (!entries.length || state.source !== 'workspace') return;
   if (!(await deleteDocuments(entries.map((entry) => entry.path)))) return;
   if (!state) return;
@@ -2417,7 +2376,7 @@ async function deletePicked() {
 function openDesignMenu(tile, clientX, clientY) {
   if (!state || state.source !== 'workspace' || !tile) return;
   pickForMenu(tile);
-  const entries = pickedIds().map((id) => state.entries.get(id)).filter(Boolean);
+  const entries = pickedEntries();
   if (!entries.length) return;
   const one = entries.length === 1;
   const menu = openMenuAt(clientX, clientY, one ? entries[0].name : `${entries.length} designs`);
@@ -2457,7 +2416,7 @@ async function duplicateDesign(entry) {
 function openDesignRing(tile, clientX, clientY) {
   if (!state || state.source !== 'workspace' || !tile) return null;
   pickForMenu(tile);
-  const entries = pickedIds().map((id) => state.entries.get(id)).filter(Boolean);
+  const entries = pickedEntries();
   if (!entries.length) return null;
   const one = () => entries.length === 1;
   const radial = { kind: 'design', startClient: { x: clientX, y: clientY } };
@@ -2485,6 +2444,12 @@ function pickForMenu(tile) {
 async function saveTags(entry, text) {
   const tags = parseTags(text);
   if (tagsText(tags) === tagsText(entry.index?.tags)) return;
+  const tagged = (document) => {
+    const next = { ...document, tags };
+    if (!tags.length) delete next.tags;
+    return next;
+  };
+  const told = `${entry.name}: ${tags.length ? tagLine(tags) : 'tags cleared'}`;
   try {
     if (entry.current) {
       // The open design is saved with its new tags as any other is:
@@ -2499,22 +2464,17 @@ async function saveTags(entry, text) {
         editor.saveInFlight += 1;
         try {
           const data = await persistence.load(editor.currentDocumentPath);
-          const document = { ...data.state };
-          if (tags.length) document.tags = tags;
-          else delete document.tags;
-          const saved = await persistence.save({ path: editor.currentDocumentPath }, document, { overwrite: true });
+          const saved = await persistence.save({ path: editor.currentDocumentPath }, tagged(data.state), { overwrite: true });
           followOwnWrite(data, saved);
         } finally {
           editor.saveInFlight -= 1;
           editor.syncGeneration += 1;
         }
-        logLine(`${entry.name}: ${tags.length ? tags.map((tag) => `#${tag}`).join(' ') : 'tags cleared'} (the file has the tags now; the other changes of the design are still unsaved)`);
+        logLine(`${told} (the file has the tags now; the other changes of the design are still unsaved)`);
       }
     } else {
       const data = await persistence.load(entry.path);
-      const document = { ...data.state };
-      if (tags.length) document.tags = tags;
-      else delete document.tags;
+      const document = tagged(data.state);
       const saved = await persistence.save({ path: entry.path }, document, { overwrite: true });
       const index = { ...(entry.index || designIndex(loadDocument(document))), tags };
       const revision = saved?.revision || null;
@@ -2535,7 +2495,7 @@ async function saveTags(entry, text) {
       entry.revision = revision;
       entry.modified = revisionTime(revision) ?? entry.modified;
       entry.index = index;
-      logLine(`${entry.name}: ${tags.length ? tags.map((tag) => `#${tag}`).join(' ') : 'tags cleared'} (saved)`);
+      logLine(`${told} (saved)`);
     }
   } catch (err) {
     logLine(`Cannot tag ${entry.name}: ${err.message || err}`, 'error');
@@ -2642,7 +2602,7 @@ function drawCaption(paint, tile, entry, rect, palette, alpha, moving) {
     room -= w + size * 0.45;
   }
   const weight = selected || entry.current ? 600 : 500;
-  const tags = entry.index?.tags?.length ? `   ${entry.index.tags.map((tag) => `#${tag}`).join(' ')}` : '';
+  const tags = entry.index?.tags?.length ? `   ${tagLine(entry.index.tags)}` : '';
   paint.text({ text: fitText(paint, `${entry.name}${tags}`, room, weight, size), weight, size, color: selected || hovered || entry.current ? palette.text : palette.dim, alpha, x, y, moving });
 }
 
@@ -2687,13 +2647,10 @@ function syncVectorOverlays(list, moving = false) {
       svg?.removeAttribute('width');
       svg?.removeAttribute('height');
       overlayEl.appendChild(el);
+      el.hidden = true;
       state.overlays.set(tile.id, el);
-      // Until the SVG has painted one time, its image stands in for it.
-      requestAnimationFrame(() => {
-        el.dataset.ready = '1';
-        requestDraw();
-      });
     }
+    // Until the SVG has painted one time, its image stands in for it.
     if (el.hidden) {
       el.hidden = false;
       requestAnimationFrame(() => {
@@ -2955,14 +2912,6 @@ let lastDesk = null;
 
 const smoothstep = (t) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
 
-/** A screen rect grown about its center by `lift` (as a picked card is) and
- *  moved by `dx`, `dy` drawing units. */
-function liftedBy(rect, lift, dx = 0, dy = 0) {
-  const grow = 1 + LIFT_GROW * lift;
-  const k = scale();
-  return { x: rect.x + (rect.w * (1 - grow)) / 2 + dx * k, y: rect.y + (rect.h * (1 - grow)) / 2 + dy * k, w: rect.w * grow, h: rect.h * grow };
-}
-
 /** Where `rect` (desk units) shows on screen in `view`. */
 function rectInView(rect, view) {
   const k = paneSize().w / view.w;
@@ -3091,8 +3040,7 @@ function drawFlight(paint, palette, w, h) {
   let card;
   let ratio;
   if (tile) {
-    const from = flight.from || { lift: 1, dx: 0, dy: 0 };
-    const desk = liftedBy(worldToScreen(tile), from.lift, from.dx, from.dy);
+    const desk = liftedBy(worldToScreen(tile), flight.from || { lift: 1 });
     ratio = Math.max(1, flight.screen.w / desk.w);
     design = throughDepth(desk, flight.screen, flight.depth, ratio);
     card = cardFrame(desk);
@@ -3202,56 +3150,41 @@ function showEmptyDesk() {
   if (!empty) return;
   const folder = editor.workspaceState?.folder;
   const drawn = editor.circuit.components.size || editor.circuit.labels.size;
-  const button = (text, title, action, primary = false) => {
-    const node = document.createElement('button');
-    node.type = 'button';
-    node.textContent = text;
-    node.title = title;
-    if (primary) node.className = 'primary-action';
-    node.addEventListener('click', () => void action());
-    return node;
-  };
-  const box = document.createElement('div');
-  box.className = 'atlas-empty glass';
-  const heading = document.createElement('h2');
-  const text = document.createElement('p');
-  const actions = document.createElement('div');
-  actions.className = 'atlas-empty-actions';
+  const button = (text, title, action, primary = false) => el('button', { type: 'button', text, title, onclick: () => void action(), ...(primary ? { class: 'primary-action' } : {}) });
+  let heading;
+  let text;
+  let actions;
   const newButton = (primary) => button('New design', 'New design', newDesign, primary);
   const openButton = () => button('Open design…', 'Open (Ctrl/Cmd+O)', openDesign);
   const folderButton = (primary) => button(persistence.browserOnly ? 'Open folder…' : 'Change folder…', 'Workspace folder', () => openOntoDesk('folder'), primary);
   if (folder?.locked) {
-    heading.textContent = `Allow access to “${folder.name}”`;
-    text.textContent = 'The browser asks for permission on each visit.';
-    actions.append(button(`Allow access to “${folder.name}”…`, 'Allow access', allowFolderAccess, true), newButton(false), folderButton(false));
+    heading = `Allow access to “${folder.name}”`;
+    text = 'The browser asks for permission on each visit.';
+    actions = [button(`Allow access to “${folder.name}”…`, 'Allow access', allowFolderAccess, true), newButton(false), folderButton(false)];
   } else if (folder?.inBrowser) {
-    heading.textContent = 'No designs yet';
-    text.textContent = `Your designs stay in this ${runsAsApp() ? 'app' : 'browser'}, on this device. ${wantsHomeScreen()
+    heading = 'No designs yet';
+    text = `Your designs stay in this ${runsAsApp() ? 'app' : 'browser'}, on this device. ${wantsHomeScreen()
       ? HOME_SCREEN_ADVICE : 'To copy them to a different place, open More in the toolbar and tap Back up all designs.'}`;
-    actions.append(newButton(true), openButton());
+    actions = [newButton(true), openButton()];
   } else if (persistence.browserOnly && !folder) {
-    heading.textContent = 'Keep your designs in one folder';
+    heading = 'Keep your designs in one folder';
     titleEl.textContent = 'No folder yet';
-    text.textContent = typeof window.showDirectoryPicker === 'function'
+    text = typeof window.showDirectoryPicker === 'function'
       ? 'Each design is a .json file. Open a folder to keep them together; new designs save into it.'
       : 'Each design is a .json file. This browser can read a folder but not save into it, so Save downloads a copy. Chrome and Edge save in place.';
-    actions.append(folderButton(true), newButton(false), openButton());
+    actions = [folderButton(true), newButton(false), openButton()];
   } else {
-    heading.textContent = folder?.name || !persistence.browserOnly ? `No designs in “${folder?.name || titleEl.textContent}” yet` : 'No designs open yet';
-    text.textContent = persistence.browserOnly && !folder?.writable
+    heading = folder?.name || !persistence.browserOnly ? `No designs in “${folder?.name || titleEl.textContent}” yet` : 'No designs open yet';
+    text = persistence.browserOnly && !folder?.writable
       ? 'New designs download when saved: this browser cannot write to the folder.'
       : 'New designs save into this folder and lay out here.';
-    actions.append(newButton(true), ...(persistence.browserOnly ? [openButton()] : []), folderButton(false));
+    actions = [newButton(true), ...(persistence.browserOnly ? [openButton()] : []), folderButton(false)];
   }
-  box.append(heading, text, actions);
-  if (drawn) {
-    const back = document.createElement('p');
-    back.className = 'atlas-empty-back';
-    back.append(button(`Back to ${editor.currentCircuitName ? `“${editor.currentCircuitName}”` : 'the unsaved drawing'}`, 'Back to the editor (Shift+Backspace)', () => closeAtlas()));
-    box.append(back);
-  }
+  const back = drawn ? [el('p', { class: 'atlas-empty-back' }, [
+    button(`Back to ${editor.currentCircuitName ? `“${editor.currentCircuitName}”` : 'the unsaved drawing'}`, 'Back to the editor (Shift+Backspace)', closeAtlas),
+  ])] : [];
   restStatus('');
-  rootEl.append(box);
+  rootEl.append(el('div', { class: 'atlas-empty glass' }, [el('h2', { text: heading }), el('p', { text }), el('div', { class: 'atlas-empty-actions' }, actions), ...back]));
 }
 
 function newDesign() {
@@ -3524,6 +3457,13 @@ function showOpenDesign() {
   draw();
 }
 
+/** The desk shows its drawings alone, and its toolbars slide away: a design flies up from it. */
+function clearDesk() {
+  state.quiet = true;
+  requestDraw();
+  void slideChrome(rootEl, true);
+}
+
 /** Leave for the editor. The open design flies up to the glass, into its place. */
 async function closeAtlas({ animate = true } = {}) {
   if (!state || state.closing) return;
@@ -3534,15 +3474,7 @@ async function closeAtlas({ animate = true } = {}) {
   const reduced = reducedMotion();
   const back = animate && !reduced && currentTile && editorEquivalentView(currentTile, state.entries.get(currentTile.id));
   if (back) {
-    state.quiet = true;
-    requestDraw();
-    // The toolbars slide when the design flies.
-    void slideChrome(rootEl, true);
-    if (!state) return;
-    if (state.turnBack) {
-      stayOnDesk();
-      return;
-    }
+    clearDesk();
     startFlight(currentTile, rectInView(currentTile, back));
     const reached = await flyTo(1);
     if (!state) return;
@@ -3661,10 +3593,7 @@ async function openTile(tile, { select = null } = {}) {
     if (opened && landed()) {
       const exact = editorEquivalentView(tile, entry);
       if (exact) {
-        state.quiet = true;
-        requestDraw();
-        // The toolbars slide when the design flies.
-        void slideChrome(rootEl, true);
+        clearDesk();
         startFlight(tile, rectInView(tile, exact));
         await flyTo(1);
       }
@@ -3684,14 +3613,9 @@ async function openTile(tile, { select = null } = {}) {
     }));
     let reached = 1;
     if (predicted) {
-      state.quiet = true;
-      requestDraw();
-      // The toolbars slide when the design flies.
-      void slideChrome(rootEl, true);
-      if (landed() && !state.turnBack) {
-        startFlight(tile, rectInView(tile, predicted));
-        reached = await flyTo(1);
-      }
+      clearDesk();
+      startFlight(tile, rectInView(tile, predicted));
+      reached = await flyTo(1);
     }
     // Turned back on the way (or before it set off): the file read meanwhile
     // is never let in, and the design lands on the desk again.
@@ -3770,8 +3694,12 @@ export function onAtlasKey(ev) {
     return;
   }
   const key = ev.key;
+  const workspace = state.source === 'workspace';
+  const mod = ev.ctrlKey || ev.metaKey;
+  /** Ctrl or Cmd with this letter alone. */
+  const ctrl = (letter) => mod && !ev.shiftKey && !ev.altKey && key.toLowerCase() === letter;
   // M held: a loupe under the pointer (on the GPU).
-  if ((key === 'm' || key === 'M') && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.target.closest?.('input, textarea, [contenteditable="true"]')) {
+  if ((key === 'm' || key === 'M') && !mod && !ev.altKey && !ev.target.closest?.('input, textarea, [contenteditable="true"]')) {
     ev.preventDefault();
     if (!state.loupe && painter().vector) {
       state.loupe = true;
@@ -3783,17 +3711,17 @@ export function onAtlasKey(ev) {
   const selected = state.selected && tileById(state.selected);
   // Esc also lets go of a passing message, whatever else it does.
   if (key === 'Escape' && flashTimer) endFlash();
-  if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && key.toLowerCase() === 'c') void copyPickedAsImage();
+  if (mod && ev.shiftKey && key.toLowerCase() === 'c') void copyPickedAsImage();
   // Esc takes things back one at a time and never leaves: the pick of
   // several, then a search, then the pick (and its link arrows) itself.
   else if (key === 'Escape' && state.picked?.size) {
     state.picked = null;
     requestDraw();
-  } else if (key === '/' || ((ev.ctrlKey || ev.metaKey) && key.toLowerCase() === 'f')) focusSearch();
+  } else if (key === '/' || (mod && key.toLowerCase() === 'f')) focusSearch();
   // Learn opens over the desk as it does over the drawing.
   else if (key === '?') showHelp();
-  else if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && key.toLowerCase() === 'e') exportDesk();
-  else if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && key.toLowerCase() === 'o' && state.source === 'workspace') void openOntoDesk('files');
+  else if (ctrl('e')) exportDesk();
+  else if (ctrl('o') && workspace) void openOntoDesk('files');
   else if (key === 'Escape' && state.matches) clearSearch();
   // The symbol sheet is a reference glanced at: Esc closes it.
   else if (key === 'Escape' && isSheet(state.source)) void closeAtlas();
@@ -3802,7 +3730,7 @@ export function onAtlasKey(ev) {
     requestDraw();
   } else if (key === 'Backspace') void closeAtlas();
   // A letter with Ctrl, Cmd, or Alt is a key of the browser, not of the desk.
-  else if ((ev.ctrlKey || ev.metaKey || ev.altKey) && /^[a-z]$/i.test(key)) return;
+  else if ((mod || ev.altKey) && /^[a-z]$/i.test(key)) return;
   // Enter opens the picked design; with none picked, back to the editor.
   else if (key === 'Enter') void (selected ? openTile(selected) : closeAtlas());
   else if (arrows[key]) {
@@ -3815,14 +3743,14 @@ export function onAtlasKey(ev) {
     const index = selected ? tiles.indexOf(selected) : -1;
     const step = ev.shiftKey ? -1 : 1;
     focusTile(tiles[(index + step + tiles.length) % tiles.length]);
-  } else if (key === '#' && selected && state.source === 'workspace') openTagEditor(selected);
-  else if (key === 'F2' && selected && state.source === 'workspace' && !state.picked?.size) openRenameField(selected);
-  else if (key === 'Delete' && selected && state.source === 'workspace') void deletePicked();
+  } else if (key === '#' && selected && workspace) openTagEditor(selected);
+  else if (key === 'F2' && selected && workspace && !state.picked?.size) openRenameField(selected);
+  else if (key === 'Delete' && selected && workspace) void deletePicked();
   else if ((key === 'z' || key === ' ') && selected) focusTile(selected, { zoom: true });
   else if (key === 'f' || key === 'F') seeAll();
-  else if (key === 'T' && state.source === 'workspace') arrangeWholeDesk();
-  else if (key === 'L' && state.source === 'workspace') toggleList();
-  else if (key === 'l' && state.source === 'workspace') toggleLinks();
+  else if (key === 'T' && workspace) arrangeWholeDesk();
+  else if (key === 'L' && workspace) toggleList();
+  else if (key === 'l' && workspace) toggleLinks();
   else if (key === '+' || key === '=') zoomAbout(1 / 1.5, centerOf().x, centerOf().y);
   else if (key === '-' || key === '_') zoomAbout(1.5, centerOf().x, centerOf().y);
   else if (key === 'D' || (key === 'd' && ev.shiftKey)) toggleTheme();

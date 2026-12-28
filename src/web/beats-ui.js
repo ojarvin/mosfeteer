@@ -4,7 +4,7 @@
  * presenter. The beat model is core/beats.js.
  */
 
-import { appendMarkupText, element, followPointer, setHidden, setText } from './dom.js';
+import { appendMarkupText, editInPlace, element, followPointer, setHidden, setText } from './dom.js';
 import { DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, sameEdge, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources } from '../core/timing-diagram.js';
 import { addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, sameFrame, samePhase, complementKey, phaseKey, switchPhases } from '../core/beats.js';
 import { svgString, texToLabelMarkup } from '../core/render.js';
@@ -511,34 +511,16 @@ export function renderBeatStrip() {
 }
 
 function startBeatRename(index, button) {
-  const input = document.createElement('input');
-  input.name = 'beat-name';
-  input.autocomplete = 'off';
-  input.type = 'text';
-  input.className = 'beat-rename';
-  input.value = editor.circuit.beats[index]?.name || '';
-  input.placeholder = `Beat ${index + 1}`;
-  input.setAttribute('aria-label', `Name of beat ${index + 1}`);
-  let done = false;
-  const finish = (save) => {
-    if (done) return;
-    done = true;
+  const input = element('input', { name: 'beat-name', type: 'text', class: 'beat-rename', value: editor.circuit.beats[index]?.name || '', placeholder: `Beat ${index + 1}`, 'aria-label': `Name of beat ${index + 1}`, autocomplete: 'off' });
+  button.replaceWith(input);
+  editInPlace(input, (save) => {
     if (save && editor.circuit.beats[index] && input.value.trim() !== editor.circuit.beats[index].name) {
       commit(() => renameBeat(editor.circuit, index, input.value));
     }
     editor.beatStripKey = '';
     render();
     canvasEl.focus({ preventScroll: true });
-  };
-  input.addEventListener('keydown', (ev) => {
-    ev.stopPropagation();
-    if (ev.key === 'Enter') finish(true);
-    else if (ev.key === 'Escape') finish(false);
-  });
-  input.addEventListener('blur', () => finish(true));
-  button.replaceWith(input);
-  input.focus();
-  input.select();
+  }, true);
 }
 
 function openBeatMenu(index, x, y) {
@@ -1042,22 +1024,11 @@ function openTimingDialog() {
       return;
     }
     const input = element('input', { type: 'text', class: 'timing-grid-name-input', value: row.source, spellcheck: 'false', 'aria-label': 'Signal name', size: String(Math.max(4, row.source.length + 1)) });
-    let done = false;
-    const finish = (keep) => {
-      if (done) return;
-      done = true;
-      if (keep || !renameRow(r, input.value)) renderGrid();
-      grid.focus();
-    };
-    input.addEventListener('keydown', (event) => {
-      event.stopPropagation();
-      if (event.key === 'Enter') { event.preventDefault(); finish(false); }
-      if (event.key === 'Escape') { event.preventDefault(); finish(true); }
-    });
-    input.addEventListener('blur', () => finish(false));
     name.replaceWith(input);
-    input.focus();
-    input.select();
+    editInPlace(input, (apply) => {
+      if (!apply || !renameRow(r, input.value)) renderGrid();
+      grid.focus();
+    }, true);
   }
   // A new name for a signal row (renameTimingSignal): its wave, its color,
   // and the arrows, marks and spans on it go with it. One undo step.
