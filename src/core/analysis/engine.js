@@ -499,6 +499,12 @@ const tidyLoop = (value) => {
   return cancelCommonPolynomialFactor(cleanupOps.budget.exceeded ? value : compact, { maxWork: EXACT_CANCELLATION_WORK });
 };
 
+/** The quantity `name` of a loop as it is shown: tidied, then approximated. */
+function displayLoop(name, value, options, approximationOptions) {
+  const exact = canonicalResponseValue(tidyLoop(value), options).expression;
+  return displayResponse(name, exact, applyApproximations(exact, approximationOptions), options, approximationOptions);
+}
+
 /** T solved from the loop broken where the drawing says: -v(return) /
  *  v(drive), the drive net driven and each input at zero. */
 function brokenLoopReport(target, pipelineOptions, ops, options, approximationOptions) {
@@ -513,9 +519,7 @@ function brokenLoopReport(target, pipelineOptions, ops, options, approximationOp
   if (ops.budget.exceeded) return tooLarge();
   if (!gain) return { ok: false, at, error: `the loop broken at ${at} does not solve` };
   if (ops.isZero(gain)) return { ok: false, at, error: `nothing comes back around a loop broken at ${at}: its loop gain is zero` };
-  const exact = canonicalResponseValue(tidyLoop(ops.neg(gain)), options);
-  const approximation = applyApproximations(exact.expression, approximationOptions);
-  const displayed = displayResponse('T', exact.expression, approximation, options, approximationOptions);
+  const displayed = displayLoop('T', ops.neg(gain), options, approximationOptions);
   if (ops.budget.exceeded) return tooLarge();
   return {
     ok: true,
@@ -526,7 +530,6 @@ function brokenLoopReport(target, pipelineOptions, ops, options, approximationOp
     infinite: false,
     ...displayed,
     ...(target.loading.length ? { loading: target.loading } : {}),
-    equations: displayed.equations,
   };
 }
 
@@ -541,10 +544,7 @@ function elementLoopReport(circuit, pipeline, pipelineOptions, element, ops, opt
   if (ops.budget.exceeded) return tooLarge();
   // No loop through it: its return ratio is exactly zero.
   if (ops.isZero(result.loop ?? result.beta)) return { ok: false, element, error: `${element} is in no feedback loop: its return ratio is zero` };
-  const name = result.loop ? 'T' : 'beta';
-  const exact = canonicalResponseValue(tidyLoop(result.loop || result.beta), options);
-  const approximation = applyApproximations(exact.expression, approximationOptions);
-  const displayed = displayResponse(name, exact.expression, approximation, options, approximationOptions);
+  const displayed = displayLoop(result.loop ? 'T' : 'beta', result.loop || result.beta, options, approximationOptions);
   let beta = null;
   if (result.kind === 'opamp' && result.loop) {
     const betaValue = canonicalResponseValue(tidyLoop(result.beta), options);
@@ -576,18 +576,13 @@ function asymptoticGain(loopPipeline, element, ops, options, approximationOption
   try {
     const parts = feedbackParts(loopPipeline, element, ops);
     if (!parts.ok || ops.budget.exceeded) return null;
-    const part = (name, value) => {
-      const exact = canonicalResponseValue(tidyLoop(value), options);
-      return displayResponse(name, exact.expression, applyApproximations(exact.expression, approximationOptions), options, approximationOptions);
-    };
-    const ideal = part('Avideal', parts.ideal);
-    const direct = ops.isZero(parts.direct) ? null : part('Avdirect', parts.direct);
+    const ideal = displayLoop('Avideal', parts.ideal, options, approximationOptions);
+    const direct = ops.isZero(parts.direct) ? null : displayLoop('Avdirect', parts.direct, options, approximationOptions);
     if (ops.budget.exceeded) return null;
-    const rows = (shown) => [shown.ac?.equation, shown.dc?.equation].filter(Boolean);
     const identity = direct
       ? 'A_v = A_{v\\infty} \\frac{T}{1 + T} + \\frac{A_{v0}}{1 + T}'
       : 'A_v = A_{v\\infty} \\frac{T}{1 + T} \\quad (A_{v0} = 0)';
-    return { ideal, direct, identity, equations: [identity, ...rows(ideal), ...(direct ? rows(direct) : [])] };
+    return { ideal, direct, identity, equations: [identity, ...ideal.equations, ...(direct?.equations || [])] };
   } catch {
     return null;
   }
