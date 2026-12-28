@@ -792,7 +792,6 @@ export function createBrowserPersistenceAdapter({
     liveSync: false,
     // A PDF here comes from the browser's print dialog (print-pdf.js), never
     // a written file: export-ui.js prints it instead of sending it.
-    supportedExportFormats: new Set(['svg', 'png', 'html', 'pdf']),
     printsPdf: true,
     get canChooseExportFolder() { return canChooseExportFolder(); },
     /** When the submit still carries user activation: ask for access to a
