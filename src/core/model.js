@@ -2427,6 +2427,17 @@ export class LabelInstance {
 // A MOS device's model ('triode', 'ro'), or an opamp's: 'ideal' (the default), 'finite-gain' A, 'gbw' omega_t / s.
 const SMALL_SIGNAL_DEVICE_MODELS = new Set(['triode', 'ro', 'ideal', 'finite-gain', 'gbw']);
 
+/** The values that each small-signal attribute of a part can have (null: it
+ *  follows the global choice), and the parts that can have it. */
+const DEVICE_ATTRIBUTES = {
+  role: { values: ['dc-bias', 'input', 'output'] },
+  channelLengthModulation: { values: ['ignore', 'finite'] },
+  gmroLarge: { values: [true, false] },
+  ignoreBodyEffect: { values: [true, false] },
+  resistance: { values: ['infinite', 'finite'], only: new Set(['resistor', 'variable_resistor', 'diode']), parts: 'resistors and diodes' },
+  parasitics: { values: ['include', 'omit'], only: MOS_TYPES, parts: 'MOS components' },
+};
+
 function normalizeSmallSignalDeviceModel(value) {
   if (value === undefined || value === null || value === '') return null;
   const model = String(value);
@@ -3987,114 +3998,27 @@ export class Circuit {
    * attributes are descriptive model hints, not electrical connectivity. */
   setComponentAnalysis(refdes, attrs = {}) {
     const component = this.getComponent(refdes);
-    const hasOwn = (key) => Object.prototype.hasOwnProperty.call(attrs, key);
-    const model = hasOwn('model') ? attrs.model : attrs.smallSignalModel;
-    const role = attrs.role;
-    const clmValue = hasOwn('channelLengthModulation')
-      ? attrs.channelLengthModulation
-      : hasOwn('clm')
-        ? attrs.clm
-        : (attrs.ignoreChannelLengthModulation === undefined
-          ? undefined
-          : (attrs.ignoreChannelLengthModulation ? 'ignore' : 'finite'));
-    const gmroValue = hasOwn('gmroLarge')
-      ? attrs.gmroLarge
-      : hasOwn('gmro')
-        ? attrs.gmro
-        : undefined;
-    const bodyEffectValue = hasOwn('ignoreBodyEffect')
-      ? attrs.ignoreBodyEffect
-      : hasOwn('bodyEffect')
-        ? (attrs.bodyEffect === null || attrs.bodyEffect === undefined || attrs.bodyEffect === ''
-          ? attrs.bodyEffect
-          : String(attrs.bodyEffect).toLowerCase() === 'ignore')
-        : undefined;
-    const resistanceValue = hasOwn('resistance')
-      ? attrs.resistance
-      : hasOwn('resistancePolicy')
-        ? attrs.resistancePolicy
-        : hasOwn('infiniteResistance')
-          ? (attrs.infiniteResistance ? 'infinite' : 'finite')
-          : undefined;
-    const normalizeOptionalBoolean = (value, label) => {
-      if (value === undefined || value === null || value === '') return value;
-      if (value === true || value === false) return value;
-      const normalized = String(value).trim().toLowerCase();
-      if (['true', 'yes', 'large', 'ignore', 'ignored'].includes(normalized)) return true;
-      if (['false', 'no', 'exact', 'finite', 'include', 'included', 'retain'].includes(normalized)) return false;
-      throw new Error(`unknown ${label} override "${value}"`);
-    };
-    const normalizedGmro = normalizeOptionalBoolean(gmroValue, 'g_m r_o');
-    const normalizedBodyEffect = normalizeOptionalBoolean(bodyEffectValue, 'body-effect');
-    const normalizeResistance = (value) => {
-      if (value === undefined || value === null || value === '') return value;
-      if (value === true) return 'infinite';
-      if (value === false) return 'finite';
-      const normalized = String(value).trim().toLowerCase().replace(/_/g, '-');
-      if (['infinite', 'inf', 'ignore', 'open', 'large'].includes(normalized)) return 'infinite';
-      if (['finite', 'exact', 'retain', 'include'].includes(normalized)) return 'finite';
-      throw new Error(`unknown resistance override "${value}"`);
-    };
-    const normalizedResistance = normalizeResistance(resistanceValue);
-    // A device's own capacitances: 'include' or 'omit' override the request's
-    // global choice, null follows it.
-    const parasiticsValue = hasOwn('parasitics')
-      ? attrs.parasitics
-      : hasOwn('deviceCapacitances') ? attrs.deviceCapacitances : undefined;
-    const normalizeParasitics = (value) => {
-      if (value === undefined || value === null || value === '') return value;
-      if (value === true) return 'include';
-      if (value === false) return 'omit';
-      const normalized = String(value).trim().toLowerCase();
-      if (['include', 'included', 'on', 'yes'].includes(normalized)) return 'include';
-      if (['omit', 'omitted', 'off', 'no', 'ignore'].includes(normalized)) return 'omit';
-      throw new Error(`unknown parasitics override "${value}"`);
-    };
-    const normalizedParasitics = normalizeParasitics(parasiticsValue);
-    if (normalizedParasitics !== undefined && normalizedParasitics !== null
-      && !MOS_TYPES.has(component.type)) {
-      throw new Error(`parasitics overrides apply only to MOS components, not ${component.type}`);
+    const analysis = { ...component.analysis };
+    if (attrs.model !== undefined) {
+      analysis.model = normalizeSmallSignalDeviceModel(attrs.model);
+      const opampModel = ['ideal', 'finite-gain', 'gbw'].includes(analysis.model);
+      if (analysis.model && opampModel !== ['opamp', 'opamp_diff', 'opamp_diff_cmfb'].includes(component.type)) {
+        throw new Error(opampModel ? `opamp models apply only to opamps, not ${component.type}` : `the ${analysis.model} model does not apply to an opamp`);
+      }
     }
-    const normalizedModel = model === undefined ? undefined : normalizeSmallSignalDeviceModel(model);
-    const opampModel = ['ideal', 'finite-gain', 'gbw'].includes(normalizedModel);
-    if (normalizedModel && opampModel !== ['opamp', 'opamp_diff', 'opamp_diff_cmfb'].includes(component.type)) {
-      throw new Error(opampModel ? `opamp models apply only to opamps, not ${component.type}` : `the ${normalizedModel} model does not apply to an opamp`);
+    for (const [key, { values, only, parts }] of Object.entries(DEVICE_ATTRIBUTES)) {
+      if (attrs[key] === undefined) continue;
+      const value = attrs[key] === '' ? null : attrs[key];
+      if (value !== null && !values.includes(value)) throw new Error(`unknown small-signal ${key} "${value}"`);
+      if (value !== null && only && !only.has(component.type)) throw new Error(`${key} overrides apply only to ${parts}, not ${component.type}`);
+      analysis[key] = value;
     }
-    if (role !== undefined && role !== null && role !== '' && !['dc-bias', 'input', 'output'].includes(String(role))) {
-      throw new Error(`unknown small-signal device role "${role}"`);
-    }
-    if (normalizedResistance !== undefined && normalizedResistance !== null
-      && !['resistor', 'variable_resistor', 'diode'].includes(component.type)) {
-      throw new Error(`resistance overrides apply only to resistors and diodes, not ${component.type}`);
-    }
-    if (clmValue !== undefined && clmValue !== null && clmValue !== ''
-      && !['ignore', 'finite'].includes(String(clmValue).toLowerCase())) {
-      throw new Error(`unknown channel-length modulation policy "${clmValue}"`);
-    }
-    component.analysis = {
-      model: normalizedModel === undefined ? component.analysis?.model || null : normalizedModel,
-      role: role === undefined ? component.analysis?.role || null : (role ? String(role) : null),
-      channelLengthModulation: clmValue === undefined
-        ? component.analysis?.channelLengthModulation || null
-        : (clmValue ? String(clmValue).toLowerCase() : null),
-      resistance: normalizedResistance === undefined
-        ? component.analysis?.resistance || null
-        : (normalizedResistance ? String(normalizedResistance).toLowerCase() : null),
-      gmroLarge: normalizedGmro === undefined
-        ? component.analysis?.gmroLarge ?? null
-        : normalizedGmro,
-      ignoreBodyEffect: normalizedBodyEffect === undefined
-        ? component.analysis?.ignoreBodyEffect ?? null
-        : normalizedBodyEffect,
-      parasitics: normalizedParasitics === undefined
-        ? component.analysis?.parasitics ?? null
-        : (normalizedParasitics || null),
-    };
+    component.analysis = analysis;
     // Interface-port roles describe the electrical net, so keep the two
     // representations synchronized regardless of which context menu changed
     // them. Clearing a port role also clears the role on its attached net;
     // `setNetAnalysis` below propagates that clear to any sibling ports.
-    if (hasOwn('role') && INTERFACE_PIN_TYPES.has(component.type)) {
+    if (attrs.role !== undefined && INTERFACE_PIN_TYPES.has(component.type)) {
       for (const terminal of component.terminalDefs) {
         const net = this.netOfTerminal({ comp: component.refdes, term: terminal.name });
         if (net) this.setNetAnalysis(net, {
@@ -4234,11 +4158,8 @@ export class Circuit {
     // new rail scope. A batch rename (`markerLabels: false`) renames the rail
     // itself instead: its markers stay unlabeled.
     if (canonical && markerLabels) {
-      for (const terminal of net.terminals) {
-        const component = this.components.get(terminal.comp);
-        if (!isReferenceMarker(component)) continue;
-        const info = referenceMarkerInfo(component.type);
-        if (terminal.term !== info?.terminal || referenceMarkerName(component) || isReferenceMarkerGlobalName(info, canonical)) continue;
+      for (const { component, info } of this._markersOn(net)) {
+        if (referenceMarkerName(component) || isReferenceMarkerGlobalName(info, canonical)) continue;
         this.addLabel({
           text: canonical,
           owner: component.refdes,
@@ -4288,16 +4209,19 @@ export class Circuit {
 
   // ----- persistent net highlights -------------------------------------
 
+  /** The reference markers whose pin is on `net`, each with its type's data. */
+  _markersOn(net) {
+    return (net?.terminals || []).flatMap(({ comp, term }) => {
+      const component = this.components.get(comp);
+      const info = isReferenceMarker(component) && referenceMarkerInfo(component.type);
+      return info && info.terminal === term ? [{ component, info }] : [];
+    });
+  }
+
   /** Unnamed global reference marker (ground, supply, VCM) that names this
    * net with its rail name, or null. */
   unnamedReferenceInfo(net) {
-    for (const terminal of net?.terminals || []) {
-      const component = this.components.get(terminal.comp);
-      if (!isReferenceMarker(component) || referenceMarkerIsLocal(component)) continue;
-      const info = referenceMarkerInfo(component.type);
-      if (info?.terminal === terminal.term && isReferenceMarkerGlobalName(info, net.name)) return info;
-    }
-    return null;
+    return this._markersOn(net).find(({ component, info }) => !referenceMarkerIsLocal(component) && isReferenceMarkerGlobalName(info, net.name))?.info || null;
   }
 
   /** The electrical group a physical net belongs to: nets on one unnamed
@@ -4508,9 +4432,7 @@ export class Circuit {
 
   _markReferenceLabelsLocal(netOrId) {
     const net = this._resolveNet(netOrId);
-    for (const terminal of net.terminals) {
-      const component = this.components.get(terminal.comp);
-      if (!isReferenceMarker(component)) continue;
+    for (const { component } of this._markersOn(net)) {
       const label = this.labelOf(component.refdes);
       if (label) label.referenceLocal = true;
     }
@@ -4519,11 +4441,8 @@ export class Circuit {
 
   _syncReferenceMarkerLabels(netOrId) {
     const net = this._resolveNet(netOrId);
-    for (const terminal of net.terminals) {
-      const component = this.components.get(terminal.comp);
-      if (!isReferenceMarker(component) || !referenceMarkerName(component)) continue;
-      const info = referenceMarkerInfo(component.type);
-      if (terminal.term !== info.terminal) continue;
+    for (const { component } of this._markersOn(net)) {
+      if (!referenceMarkerName(component)) continue;
       component.value = net.name;
       for (const label of this.labels.values()) {
         if (label.owner === component.refdes) label._text = net.name;
@@ -4537,29 +4456,13 @@ export class Circuit {
    * non-empty: that is the explicit local-label escape hatch. */
   _syncReferenceMarkerNetName(netOrId) {
     const net = this._resolveNet(netOrId);
-    if (net.name) return net;
-    for (const terminal of net.terminals) {
-      const component = this.components.get(terminal.comp);
-      if (!isReferenceMarker(component)) continue;
-      const info = referenceMarkerInfo(component.type);
-      if (terminal.term !== info.terminal) continue;
-      const name = referenceMarkerName(component) || info.globalName;
-      if (name) {
-        net.name = name;
-        break;
-      }
-    }
+    const [marker] = net.name ? [] : this._markersOn(net);
+    if (marker) net.name = referenceMarkerName(marker.component) || marker.info.globalName;
     return net;
   }
 
   _isAutoReferenceName(net, name) {
-    if (!net || !name) return false;
-    return net.terminals.some((terminal) => {
-      const component = this.components.get(terminal.comp);
-      if (!isReferenceMarker(component) || referenceMarkerName(component)) return false;
-      const info = referenceMarkerInfo(component.type);
-      return terminal.term === info.terminal && isReferenceMarkerGlobalName(info, name);
-    });
+    return !!name && this._markersOn(net).some(({ component, info }) => !referenceMarkerName(component) && isReferenceMarkerGlobalName(info, name));
   }
 
   _defaultNetLabelSide(net, anchor) {
@@ -5494,30 +5397,17 @@ export class Circuit {
     // connector joins the pin to its old end. Orthogonal legs below are
     // re-anchored like any managed wire.
     const endpointLeg = (oldEnd, bodyEnd, currentEnd, atStart) => {
-      const movedEndpoint = atStart ? a0 : a1;
-      if (movedEndpoint?.freshLeg) {
-        return atStart
-          ? smartRoute(currentEnd, bodyEnd, routeEnv)
-          : smartRoute(bodyEnd, currentEnd, routeEnv);
-      }
+      const inOrder = (pin, body) => (atStart ? [pin, body] : [body, pin]);
+      const direct = inOrder({ ...currentEnd }, { ...bodyEnd });
       if (isDiagonalSegment(oldEnd, bodyEnd)) {
-        const stretched = atStart ? [{ ...currentEnd }, { ...bodyEnd }] : [{ ...bodyEnd }, { ...currentEnd }];
-        if (safeCandidate(stretched)) return stretched;
-        const connector = atStart ? smartRoute(currentEnd, oldEnd, routeEnv) : smartRoute(oldEnd, currentEnd, routeEnv);
-        if (!connector) return null;
-        return atStart ? [...connector, { ...bodyEnd }] : [{ ...bodyEnd }, ...connector];
+        if (safeCandidate(direct)) return direct;
+        const connector = smartRoute(...inOrder(currentEnd, oldEnd), routeEnv);
+        return connector && inOrder(connector, [{ ...bodyEnd }]).flat();
       }
       const staysVertical = oldEnd.x === bodyEnd.x && currentEnd.x === bodyEnd.x;
       const staysHorizontal = oldEnd.y === bodyEnd.y && currentEnd.y === bodyEnd.y;
-      if (staysVertical || staysHorizontal) {
-        const direct = atStart
-          ? [{ ...currentEnd }, { ...bodyEnd }]
-          : [{ ...bodyEnd }, { ...currentEnd }];
-        return automaticMovePathSafe(direct, env) ? direct : null;
-      }
-      return atStart
-        ? smartRoute(currentEnd, bodyEnd, routeEnv)
-        : smartRoute(bodyEnd, currentEnd, routeEnv);
+      if (staysVertical || staysHorizontal) return automaticMovePathSafe(direct, env) ? direct : null;
+      return smartRoute(...direct, routeEnv);
     };
     if (a0?.freshLeg || a1?.freshLeg) {
       // A transform that changes a terminal anchor invalidates the complete
@@ -5559,7 +5449,7 @@ export class Circuit {
     // the move has just straightened the wire.
     // Only a branch with diagonal segments is authored diagonal wire; the
     // orthogonal branches of the same net reroute like any other.
-    const authoredDiagonal = poly.some((p, i) => i > 0 && isDiagonalSegment(poly[i - 1], p));
+    const authoredDiagonal = pathHasDiagonal(poly);
     const straightened = (joined, fresh) => {
       if (authoredDiagonal) return joined;
       const route = fresh();
@@ -5567,34 +5457,21 @@ export class Circuit {
       if (!route || route.length < 2) return joined;
       return pathBends(route) <= pathBends(joined) && pathLength(route) <= pathLength(joined) ? route : joined;
     };
-    if (a0) {
+    if (a0 || a1) {
       // Keep the wire's shape when its legs can take the move up; otherwise
-      // route a minimum safe connector to the body.
-      const stretched = safeCandidate(stretchedLeg(poly, a0.cur));
+      // route a minimum safe connector to the body. The path stays in
+      // start-to-end order.
+      const { cur } = a0 || a1;
+      const stretched = safeCandidate(a0 ? stretchedLeg(poly, cur) : stretchedLeg([...poly].reverse(), cur)?.reverse());
       if (stretched) return stretched;
-      const leg = endpointLeg(poly[0], poly[1], a0.cur, true);
+      const leg = a0 ? endpointLeg(poly[0], poly[1], cur, true) : endpointLeg(poly[n - 1], poly[n - 2], cur, false);
       let out = null;
       if (leg && leg.length >= 1) {
-        out = [...leg, ...poly.slice(1)];
+        out = a0 ? [...leg, ...poly.slice(1)] : [...poly.slice(0, n - 2), ...leg];
         collapseCollinear(out);
         out = safeCandidate(out);
       }
-      return straightened(out, () => smartRoute(a0.cur, poly[n - 1], routeEnv));
-    }
-    if (a1) {
-      // The path is stored in start-to-end order. Keep the wire's shape when
-      // its legs can take the move up; otherwise route forward from its old
-      // body endpoint.
-      const stretched = safeCandidate(stretchedLeg([...poly].reverse(), a1.cur)?.reverse());
-      if (stretched) return stretched;
-      const leg = endpointLeg(poly[n - 1], poly[n - 2], a1.cur, false);
-      let out = null;
-      if (leg && leg.length >= 1) {
-        out = [...poly.slice(0, n - 2), ...leg];
-        collapseCollinear(out);
-        out = safeCandidate(out);
-      }
-      return straightened(out, () => smartRoute(poly[0], a1.cur, routeEnv));
+      return straightened(out, () => (a0 ? smartRoute(cur, poly[n - 1], routeEnv) : smartRoute(poly[0], cur, routeEnv)));
     }
     return poly.map((p) => ({ ...p }));
   }

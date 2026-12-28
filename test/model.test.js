@@ -216,10 +216,6 @@ test('obsolete MOS current-source model requests are rejected without mutation',
     () => c.setComponentAnalysis('M1', { model: 'current-source' }),
     /current-source model override is no longer supported/,
   );
-  assert.throws(
-    () => c.setComponentAnalysis('M1', { smallSignalModel: 'CURRENT-SOURCE' }),
-    /current-source model override is no longer supported/,
-  );
   assert.deepEqual(c.getComponent('M1').analysis, before);
 
   const empty = new Circuit();
