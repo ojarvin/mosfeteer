@@ -13,10 +13,8 @@ import {
   rational,
   rationalAdd,
   rationalFunction,
-  rationalAt,
   rationalDivide,
   rationalMultiply,
-  simplify,
   substitute,
   symbol,
 } from '../src/core/analysis/rational.js';
@@ -51,12 +49,11 @@ test('polynomial coefficients are collected in descending s order', () => {
   assert.equal(formatExpression(add(integer(1), s)), 's + 1');
 });
 
-test('rational functions cancel identical factors and evaluate exactly', () => {
+test('rational functions cancel identical factors', () => {
   const factor = add(s, integer(1));
   const transfer = rationalFunction(multiply(s, factor), multiply(symbol('k'), factor));
   assert.equal(formatExpression(transfer.numerator), 's');
   assert.equal(formatExpression(transfer.denominator), 'k');
-  assert.equal(formatExpression(rationalAt(transfer, integer(0))), '0');
 });
 
 test('cancels common polynomial content from expanded coefficients', () => {
@@ -109,7 +106,6 @@ test('operation budget keeps a valid factored rational fallback', () => {
   assert.equal(result.kind, 'rational');
   assert.equal(result.budgetExceeded, true);
   assert.notEqual(result.denominator, undefined);
-  assert.equal(rationalAt(result, integer(0)).kind, 'rational');
 });
 
 test('bounded rational addition remains valid when expansion is refused', () => {
@@ -119,11 +115,6 @@ test('bounded rational addition remains valid when expansion is refused', () => 
   assert.equal(result.kind, 'rational');
   assert.notEqual(result.numerator, undefined);
   assert.notEqual(result.denominator, undefined);
-});
-
-test('simplify returns the original valid expression when its budget is exhausted', () => {
-  const expression = multiply(...Array.from({ length: 5 }, (_, index) => add(s, symbol(`x${index}`))));
-  assert.equal(keyOf(simplify(expression, { maxOperations: 1 })), keyOf(expression));
 });
 
 test('a sum that is zero only when its products are expanded is zero', () => {

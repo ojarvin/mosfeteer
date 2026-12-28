@@ -347,7 +347,6 @@ function trySplitImpedance(node, { selectedMna, context, ops, zeroedVoltageSourc
     split = splitAtNode(selectedMna, node, {
       acGroundIds: grounds,
       nodeAliases: context.nodeAliases,
-      includeShunts: true,
     });
   } catch {
     return null;
@@ -355,8 +354,8 @@ function trySplitImpedance(node, { selectedMna, context, ops, zeroedVoltageSourc
   if (!split) return null;
 
   const pieces = [];
-  for (const component of [...split.components, ...split.shunts.map((index) => ({ primitiveIndices: [index] }))]) {
-    const elements = component.primitiveIndices.map((index) => selectedMna[index]);
+  for (const component of split) {
+    const elements = component.map((index) => selectedMna[index]);
     const testId = uniqueName('@analysis-split-test', elements);
     const branchElements = [...elements, {
       kind: 'current-source', id: testId, name: testId,

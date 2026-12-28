@@ -24,21 +24,6 @@ import { coefficientValue, signalFlowGraph } from './signal-flow.js';
 import { expressionSymbols } from './bode.js';
 import { parseGain } from '../transfer-function.js';
 
-/** Fractions m/n (n up to `maxDenominator`, or its powers of two) from
- *  `low` to `high` (both >= 0), with 0, sorted. */
-export function fractionGrid(low, high, maxDenominator, { powersOfTwo = false } = {}) {
-  const found = new Map([[0, { m: 0, n: 1, value: 0 }]]);
-  for (let n = 1; n <= maxDenominator; n = powersOfTwo ? n * 2 : n + 1) {
-    for (let m = Math.max(0, Math.floor(low * n)); m <= Math.ceil(high * n); m++) {
-      const value = m / n;
-      if (value < low || value > high) continue;
-      // Each value in its lowest terms: the first (smallest) n reaching it.
-      if (!found.has(value)) found.set(value, { m, n, value });
-    }
-  }
-  return [...found.values()].sort((a, b) => a.value - b.value);
-}
-
 /** A value as a fraction "m/n" when it is one with n up to `maxDenominator`
  *  (and not an integer), else null. */
 export function fractionText(value, maxDenominator = 1024) {

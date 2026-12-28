@@ -113,7 +113,8 @@ function vanishes(value) {
   return isZero(value) || ((value?.kind === 'add' || value?.kind === 'multiply') && residue(value) === 0n);
 }
 
-function isInfinity(value) {
+/** Test the exact infinity sentinel. */
+export function isInfinite(value) {
   return value?.kind === 'infinity';
 }
 
@@ -219,8 +220,23 @@ function factorsFromEntries(entries) {
   return factors;
 }
 
-function nonNumericFactors(value) {
-  return factorEntries(value).filter(([factor]) => !isNumber(factor));
+/** The factors of `entries` ([factor, exponent]) by key, each with its total exponent. */
+function countFactors(entries, counts = new Map(), sign = 1) {
+  for (const [factor, exponent] of entries) {
+    const key = expressionKey(factor);
+    counts.set(key, { factor, exponent: (counts.get(key)?.exponent || 0) + sign * exponent });
+  }
+  return counts;
+}
+
+/** The factors of an expression that are not numbers. */
+const factorCounts = (value) => countFactors(factorEntries(value).filter(([factor]) => !isNumber(factor)));
+
+/** A term as its number and the rest. */
+function splitNumericFactor(value) {
+  if (isNumber(value)) return { coefficient: value, rest: ONE };
+  if (value.kind !== 'multiply' || !isNumber(value.factors[0])) return { coefficient: ONE, rest: value };
+  return { coefficient: value.factors[0], rest: makeMultiply(value.factors.slice(1)) };
 }
 
 function makeMultiply(values) {
@@ -244,10 +260,7 @@ function distributeScaledSum(term) {
 function combineTerms(terms) {
   const combined = new Map();
   for (const rawTerm of terms) {
-    const term = asExpression(rawTerm);
-    const entries = term.kind === 'multiply' ? term.factors : [term];
-    const coefficient = entries.length && isNumber(entries[0]) ? entries[0] : ONE;
-    const core = entries.length && isNumber(entries[0]) ? makeMultiply(entries.slice(1)) : term;
+    const { coefficient, rest: core } = splitNumericFactor(asExpression(rawTerm));
     const key = expressionKey(core);
     const previous = combined.get(key);
     combined.set(key, previous
@@ -264,7 +277,7 @@ function combineTerms(terms) {
 
 function makeAdd(values, factorCommon) {
   const terms = values.flatMap(value => value.kind === 'add' ? value.terms : [value]).map(asExpression);
-  const infinities = terms.filter(isInfinity);
+  const infinities = terms.filter(isInfinite);
   if (infinities.length) {
     const signs = new Set(infinities.map(value => value.sign < 0 ? -1 : 1));
     if (signs.size > 1) throw new RangeError('undefined infinity addition');
@@ -280,25 +293,14 @@ function makeAdd(values, factorCommon) {
   if (!normalized.length) return ZERO;
   if (normalized.length === 1) return normalized[0];
 
-  const allNegative = normalized.every(term => {
-    const coefficient = term.kind === 'multiply' && isNumber(term.factors[0]) ? term.factors[0] : (isNumber(term) ? term : ONE);
-    return coefficient.numerator < 0n;
-  });
+  const parts = normalized.map(splitNumericFactor);
+  const allNegative = parts.every(({ coefficient }) => coefficient.numerator < 0n);
   if (allNegative) {
     return makeMultiply([MINUS_ONE, makeAdd(normalized.map(term => negate(term)), factorCommon)]);
   }
 
   if (factorCommon) {
-    const factorMaps = normalized.map(term => {
-      const coefficient = term.kind === 'multiply' && isNumber(term.factors[0]) ? term.factors[0] : (isNumber(term) ? term : ONE);
-      const core = term.kind === 'multiply' && isNumber(term.factors[0]) ? makeMultiply(term.factors.slice(1)) : term;
-      const counts = new Map();
-      for (const [factor, exponent] of nonNumericFactors(core)) {
-        const key = expressionKey(factor);
-        counts.set(key, { factor, exponent: (counts.get(key)?.exponent || 0) + exponent });
-      }
-      return { coefficient, core, counts };
-    });
+    const factorMaps = parts.map(({ coefficient, rest }) => ({ coefficient, counts: factorCounts(rest) }));
     const common = [];
     for (const [key, first] of factorMaps[0].counts) {
       const exponent = Math.min(...factorMaps.map(({ counts }) => counts.get(key)?.exponent || 0));
@@ -343,7 +345,7 @@ export function add(...values) {
 /** Create a normalized product of exact expressions. */
 export function multiply(...values) {
   const factors = argumentList(values).map(asExpression);
-  const infinities = factors.filter(isInfinity);
+  const infinities = factors.filter(isInfinite);
   if (infinities.length) {
     if (factors.some(isZero)) throw new RangeError('undefined zero times infinity');
     const sign = infinities.reduce((result, value) => result * (value.sign < 0 ? -1 : 1), 1)
@@ -392,7 +394,7 @@ export function negate(value) {
 /** Substitute exact expressions by symbol name without mutating the source. */
 export function substitute(value, replacements) {
   const source = asExpression(value);
-  if (isInfinity(source)) return source;
+  if (isInfinite(source)) return source;
   const lookup = replacements instanceof Map ? replacements : new Map(Object.entries(replacements || {}));
   if (source.kind === 'symbol') return lookup.has(source.name) ? asExpression(lookup.get(source.name)) : source;
   if (source.kind === 'number') return source;
@@ -406,18 +408,10 @@ export function equals(left, right) {
   return expressionKey(asExpression(left)) === expressionKey(asExpression(right));
 }
 
-function cancelFactors(numerator, denominator, budget = null) {
-  budget?.step();
+function cancelFactors(numerator, denominator, budget) {
+  budget.step();
   if (equals(numerator, denominator)) return [ONE, ONE];
-  const exponents = new Map();
-  for (const [factor, exponent] of factorEntries(numerator)) {
-    const key = expressionKey(factor);
-    exponents.set(key, { factor, exponent: (exponents.get(key)?.exponent || 0) + exponent });
-  }
-  for (const [factor, exponent] of factorEntries(denominator)) {
-    const key = expressionKey(factor);
-    exponents.set(key, { factor, exponent: (exponents.get(key)?.exponent || 0) - exponent });
-  }
+  const exponents = countFactors(factorEntries(denominator), countFactors(factorEntries(numerator)), -1);
   const reducedNumerator = [];
   const reducedDenominator = [];
   for (const { factor, exponent } of exponents.values()) {
@@ -425,12 +419,6 @@ function cancelFactors(numerator, denominator, budget = null) {
     if (exponent < 0) reducedDenominator.push([factor, -exponent]);
   }
   return [makeMultiply(factorsFromEntries(reducedNumerator)), makeMultiply(factorsFromEntries(reducedDenominator))];
-}
-
-function splitNumericFactor(value) {
-  if (isNumber(value)) return { coefficient: value, rest: ONE };
-  if (value.kind !== 'multiply' || !isNumber(value.factors[0])) return { coefficient: ONE, rest: value };
-  return { coefficient: value.factors[0], rest: makeMultiply(value.factors.slice(1)) };
 }
 
 function absoluteNumeric(value) {
@@ -447,15 +435,6 @@ function numericGcd(values) {
   return exactNumber(numerator, denominator);
 }
 
-function factorCounts(value) {
-  const counts = new Map();
-  for (const [factor, exponent] of nonNumericFactors(value)) {
-    const key = expressionKey(factor);
-    counts.set(key, { factor, exponent: (counts.get(key)?.exponent || 0) + exponent });
-  }
-  return counts;
-}
-
 function commonFactor(values) {
   const expressions = values.filter(value => !isZero(value));
   if (!expressions.length) return ONE;
@@ -470,9 +449,9 @@ function commonFactor(values) {
   return makeMultiply([coefficient, ...factorsFromEntries(common)]);
 }
 
-function divideByFactor(value, factor, budget = null) {
+function divideByFactor(value, factor, budget) {
   if (isOne(factor)) return value;
-  budget?.step();
+  budget.step();
   const valueParts = splitNumericFactor(value);
   const factorParts = splitNumericFactor(factor);
   const numeric = exactNumber(
@@ -497,10 +476,10 @@ function cancelPolynomialContent(map, factor, budget) {
 }
 
 function fallbackRational(numerator, denominator, variable, budgetExceeded = false) {
-  if (isInfinity(numerator)) {
+  if (isInfinite(numerator)) {
     return Object.freeze({ kind: 'rational', variable, numerator, denominator: ONE, budgetExceeded, infinite: true });
   }
-  if (isInfinity(denominator)) {
+  if (isInfinite(denominator)) {
     return Object.freeze({ kind: 'rational', variable, numerator: ZERO, denominator: ONE, budgetExceeded });
   }
   if (isZero(denominator)) throw new RangeError('rational denominator must not be zero');
@@ -508,13 +487,12 @@ function fallbackRational(numerator, denominator, variable, budgetExceeded = fal
   return Object.freeze({ kind: 'rational', variable, numerator, denominator, budgetExceeded });
 }
 
-function canonicalRational(numerator, denominator, variable, budgetExceeded = false, budget = null) {
-  const fallback = () => fallbackRational(numerator, denominator, variable, budgetExceeded);
-  if (isInfinity(numerator) || isInfinity(denominator)) return fallback();
+function canonicalRational(numerator, denominator, variable, budget) {
+  if (isInfinite(numerator) || isInfinite(denominator)) return fallbackRational(numerator, denominator, variable);
   if (isZero(denominator)) throw new RangeError('rational denominator must not be zero');
-  budget?.step();
+  budget.step();
   let [n, d] = cancelFactors(numerator, denominator, budget);
-  if (vanishes(n)) return fallbackRational(ZERO, ONE, variable, budgetExceeded);
+  if (vanishes(n)) return fallbackRational(ZERO, ONE, variable);
   const nc = splitNumericFactor(n);
   const dc = splitNumericFactor(d);
   const coefficient = numericMultiply(nc.coefficient, exactNumber(dc.coefficient.denominator, dc.coefficient.numerator));
@@ -524,7 +502,7 @@ function canonicalRational(numerator, denominator, variable, budgetExceeded = fa
     n = negate(n);
     d = ONE;
   }
-  return Object.freeze({ kind: 'rational', variable, numerator: n, denominator: d, budgetExceeded });
+  return Object.freeze({ kind: 'rational', variable, numerator: n, denominator: d, budgetExceeded: false });
 }
 
 class OperationBudget {
@@ -552,6 +530,8 @@ class OperationBudget {
 }
 
 class BudgetExceeded extends Error {}
+
+const budgetOf = (options) => options.budget || new OperationBudget(options.maxOperations ?? DEFAULT_MAX_OPERATIONS);
 
 function polynomialMap(value, variable, budget) {
   budget.step();
@@ -623,7 +603,7 @@ function coefficientsFromMap(map) {
 
 /** Return polynomial coefficients in descending powers of the chosen variable. */
 export function polynomialCoefficients(value, variable = 's', options = {}) {
-  const budget = options.budget || new OperationBudget(options.maxOperations ?? DEFAULT_MAX_OPERATIONS);
+  const budget = budgetOf(options);
   try {
     const map = polynomialMap(asExpression(value), variable, budget);
     if (!map) return null;
@@ -639,10 +619,10 @@ export function rationalFunction(numerator, denominator = ONE, options = {}) {
   const variable = options.variable || 's';
   const rawNumerator = asExpression(numerator);
   const rawDenominator = asExpression(denominator);
-  const budget = options.budget || new OperationBudget(options.maxOperations ?? DEFAULT_MAX_OPERATIONS);
+  const budget = budgetOf(options);
   let result;
   try {
-    result = canonicalRational(rawNumerator, rawDenominator, variable, false, budget);
+    result = canonicalRational(rawNumerator, rawDenominator, variable, budget);
     const numeratorMap = polynomialMap(result.numerator, variable, budget);
     const denominatorMap = polynomialMap(result.denominator, variable, budget);
     if (numeratorMap && denominatorMap) {
@@ -661,7 +641,7 @@ export function rationalFunction(numerator, denominator = ONE, options = {}) {
       budget.step(numeratorCoefficients.length + denominatorCoefficients.length);
       const normalizedNumerator = polynomialExpression(numeratorCoefficients, variable);
       const normalizedDenominator = polynomialExpression(denominatorCoefficients, variable);
-      result = canonicalRational(normalizedNumerator, normalizedDenominator, variable, false, budget);
+      result = canonicalRational(normalizedNumerator, normalizedDenominator, variable, budget);
     }
   } catch (error) {
     if (!(error instanceof BudgetExceeded)) throw error;
@@ -672,151 +652,90 @@ export function rationalFunction(numerator, denominator = ONE, options = {}) {
 }
 
 function asRational(value, variable = 's', options = {}) {
-  if (isInfinity(value)) return value;
+  if (isInfinite(value)) return value;
   if (value?.kind === 'rational' && value.infinite === true) return value.numerator;
   return value?.kind === 'rational' ? value : rationalFunction(value, ONE, { ...options, variable });
 }
 
-/** Add two rational functions, preserving a valid factored fallback on budget exhaustion. */
-export function rationalAdd(left, right, options = {}) {
-  const variable = options.variable || left?.variable || right?.variable || 's';
-  const budget = options.budget || new OperationBudget(options.maxOperations ?? DEFAULT_MAX_OPERATIONS);
-  const a = asRational(left, variable, { ...options, budget });
-  const b = asRational(right, variable, { ...options, budget });
-  if (isInfinity(a)) {
-    if (isInfinity(b) && a.sign !== b.sign) throw new RangeError('undefined infinity addition');
-    return infinity(a.sign);
-  }
-  if (isInfinity(b)) return infinity(b.sign);
+/** `run()`, or the rational function `value` as it is on budget exhaustion. */
+function withinBudget(budget, value, variable, run) {
   try {
-    budget.step(2);
-    const numerator = add(multiply(a.numerator, b.denominator), multiply(b.numerator, a.denominator));
-    const denominator = multiply(a.denominator, b.denominator);
-    return rationalFunction(numerator, denominator, { ...options, budget });
+    return run();
   } catch (error) {
     if (!(error instanceof BudgetExceeded)) throw error;
     budget.exceeded = true;
-    return fallbackRational(a.numerator, a.denominator, variable, true);
+    return fallbackRational(value.numerator, value.denominator, variable, true);
   }
+}
+
+/** Two rational functions combined: `atInfinity(a, b)` answers when one is
+ *  infinite (or the result is), else `fraction(a, b)` gives [numerator, denominator]. */
+function combineRationals(left, right, options, atInfinity, fraction) {
+  const variable = options.variable || left?.variable || right?.variable || 's';
+  const budget = budgetOf(options);
+  const a = asRational(left, variable, { ...options, budget });
+  const b = asRational(right, variable, { ...options, budget });
+  return atInfinity(a, b) || withinBudget(budget, a, variable, () => {
+    budget.step(2);
+    return rationalFunction(...fraction(a, b), { ...options, budget });
+  });
+}
+
+/** Add two rational functions, preserving a valid factored fallback on budget exhaustion. */
+export function rationalAdd(left, right, options = {}) {
+  return combineRationals(left, right, options, (a, b) => {
+    if (isInfinite(a) && isInfinite(b) && a.sign !== b.sign) throw new RangeError('undefined infinity addition');
+    return [a, b].find(isInfinite);
+  }, (a, b) => [
+    add(multiply(a.numerator, b.denominator), multiply(b.numerator, a.denominator)),
+    multiply(a.denominator, b.denominator),
+  ]);
 }
 
 /** Multiply two rational functions. */
 export function rationalMultiply(left, right, options = {}) {
-  const variable = options.variable || left?.variable || right?.variable || 's';
-  const budget = options.budget || new OperationBudget(options.maxOperations ?? DEFAULT_MAX_OPERATIONS);
-  const a = asRational(left, variable, { ...options, budget });
-  const b = asRational(right, variable, { ...options, budget });
-  if (isInfinity(a) || isInfinity(b)) {
-    if (isInfinity(a) && isInfinity(b)) return infinity(a.sign * b.sign);
-    const other = isInfinity(a) ? b : a;
-    if (isZero(other?.numerator)) throw new RangeError('undefined zero times infinity');
-    const sign = (isInfinity(a) ? a.sign : b.sign)
-      * (other?.numerator?.numerator < 0n ? -1 : 1);
-    return infinity(sign);
-  }
-  try {
-    budget.step(2);
-    return rationalFunction(
-      multiply(a.numerator, b.numerator),
-      multiply(a.denominator, b.denominator),
-      { ...options, budget },
-    );
-  } catch (error) {
-    if (!(error instanceof BudgetExceeded)) throw error;
-    budget.exceeded = true;
-    return fallbackRational(a.numerator, a.denominator, variable, true);
-  }
+  return combineRationals(left, right, options, (a, b) => {
+    if (!isInfinite(a) && !isInfinite(b)) return null;
+    if (isInfinite(a) && isInfinite(b)) return infinity(a.sign * b.sign);
+    const [limit, other] = isInfinite(a) ? [a, b] : [b, a];
+    if (isZero(other.numerator)) throw new RangeError('undefined zero times infinity');
+    return infinity(limit.sign * (other.numerator.numerator < 0n ? -1 : 1));
+  }, (a, b) => [multiply(a.numerator, b.numerator), multiply(a.denominator, b.denominator)]);
 }
 
 /** Divide two rational functions. */
 export function rationalDivide(left, right, options = {}) {
-  const variable = options.variable || left?.variable || right?.variable || 's';
-  const budget = options.budget || new OperationBudget(options.maxOperations ?? DEFAULT_MAX_OPERATIONS);
-  const a = asRational(left, variable, { ...options, budget });
-  const b = asRational(right, variable, { ...options, budget });
-  if (isInfinity(a)) {
-    if (isInfinity(b) || isZero(b.numerator)) throw new RangeError('undefined infinity division');
-    return infinity(a.sign);
-  }
-  if (isInfinity(b)) return ZERO;
-  if (isZero(b.numerator)) {
+  return combineRationals(left, right, options, (a, b) => {
+    if (isInfinite(a)) {
+      if (isInfinite(b) || isZero(b.numerator)) throw new RangeError('undefined infinity division');
+      return infinity(a.sign);
+    }
+    if (isInfinite(b)) return ZERO;
+    if (!isZero(b.numerator)) return null;
     if (isZero(a.numerator)) throw new RangeError('undefined zero divided by zero');
-    return infinity(a.numerator?.kind === 'number' && a.numerator.numerator < 0n ? -1 : 1);
-  }
-  try {
-    budget.step(2);
-    return rationalFunction(
-      multiply(a.numerator, b.denominator),
-      multiply(a.denominator, b.numerator),
-      { ...options, budget },
-    );
-  } catch (error) {
-    if (!(error instanceof BudgetExceeded)) throw error;
-    budget.exceeded = true;
-    return fallbackRational(a.numerator, a.denominator, variable, true);
-  }
+    return infinity(isNumber(a.numerator) && a.numerator.numerator < 0n ? -1 : 1);
+  }, (a, b) => [multiply(a.numerator, b.denominator), multiply(a.denominator, b.numerator)]);
 }
 
 /** Substitute exact expressions into a rational function. */
 export function substituteRational(value, replacements, options = {}) {
-  if (isInfinity(value)) return value;
-  if (value?.kind === 'rational' && value.infinite === true) return value.numerator;
-  const budget = options.budget || new OperationBudget(options.maxOperations ?? DEFAULT_MAX_OPERATIONS);
-  const rationalValue = asRational(value, 's', { ...options, budget });
-  if (rationalValue.budgetExceeded === true) return rationalValue;
-  try {
+  const budget = budgetOf(options);
+  const source = asRational(value, 's', { ...options, budget });
+  if (isInfinite(source) || source.budgetExceeded === true) return source;
+  return withinBudget(budget, source, source.variable, () => {
     budget.step();
     return rationalFunction(
-      substitute(rationalValue.numerator, replacements),
-      substitute(rationalValue.denominator, replacements),
-      { ...options, budget, variable: rationalValue.variable },
+      substitute(source.numerator, replacements),
+      substitute(source.denominator, replacements),
+      { ...options, budget, variable: source.variable },
     );
-  } catch (error) {
-    if (!(error instanceof BudgetExceeded)) throw error;
-    budget.exceeded = true;
-    return fallbackRational(rationalValue.numerator, rationalValue.denominator, rationalValue.variable, true);
-  }
-}
-
-/** Evaluate a rational function at an exact value. */
-export function rationalAt(value, argument, options = {}) {
-  if (isInfinity(value)) return value;
-  if (value?.kind === 'rational' && value.infinite === true) return value.numerator;
-  const rationalValue = asRational(value, 's', options);
-  const replacements = new Map([[rationalValue.variable, asExpression(argument)]]);
-  const numerator = substitute(rationalValue.numerator, replacements);
-  const denominator = substitute(rationalValue.denominator, replacements);
-  if (isZero(denominator)) throw new RangeError('rational function is singular at this value');
-  if (isZero(numerator)) return ZERO;
-  if (isNumber(numerator) && isNumber(denominator)) {
-    return rational(numerator.numerator * denominator.denominator, numerator.denominator * denominator.numerator);
-  }
-  return rationalFunction(numerator, denominator, { ...options, variable: rationalValue.variable });
-}
-
-/** Rebuild an already canonical expression under an optional operation budget. */
-export function simplify(value, options = {}) {
-  const expression = asExpression(value);
-  const budget = options.budget || new OperationBudget(options.maxOperations ?? DEFAULT_MAX_OPERATIONS);
-  try {
-    budget.step(expressionNodeCount(expression));
-    return substitute(expression, new Map());
-  } catch (error) {
-    if (error instanceof BudgetExceeded) return expression;
-    throw error;
-  }
-}
-
-function expressionNodeCount(value) {
-  if (value.kind === 'number' || value.kind === 'symbol') return 1;
-  if (value.kind === 'power') return 1 + expressionNodeCount(value.base);
-  return 1 + value[`${value.kind === 'add' ? 'terms' : 'factors'}`].reduce((count, child) => count + expressionNodeCount(child), 0);
+  });
 }
 
 /** Return a deterministic structural string for diagnostics and focused tests. */
 export function formatExpression(value) {
   const expression = asExpression(value);
-  if (isInfinity(expression)) return expression.sign < 0 ? '-infinity' : 'infinity';
+  if (isInfinite(expression)) return expression.sign < 0 ? '-infinity' : 'infinity';
   if (isNumber(expression)) return expression.denominator === 1n ? String(expression.numerator) : `${expression.numerator}/${expression.denominator}`;
   if (expression.kind === 'symbol') return expression.name;
   if (expression.kind === 'power') {
@@ -851,11 +770,6 @@ export const INFINITY_NAMES = new Set(['inf', 'infinity', 'infty', '∞', '\\inf
 /** Return an exact signed infinity sentinel. */
 export function infinity(sign = 1) {
   return Object.freeze({ kind: 'infinity', sign: sign < 0 ? -1 : 1 });
-}
-
-/** Test the exact infinity sentinel. */
-export function isInfinite(value) {
-  return isInfinity(value);
 }
 
 /** The parts of an expression, in reading order. */

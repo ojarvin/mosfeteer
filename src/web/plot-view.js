@@ -64,15 +64,14 @@ const plain = (tex) => String(tex || '').replace(/\\text\{([^{}]*)\}/g, '$1').re
 /**
  * A plot. `height` is its height in pixels (`fill: true` takes its box's
  * height instead); `wheel` is 'modifier' (Ctrl/pinch zooms, the plain
- * wheel scrolls the page) or 'always'. `onView(view)` hears each change of
- * view (u coordinates), to link plots. `xAxis: false` leaves out the x
+ * wheel scrolls the page) or 'always'. `xAxis: false` leaves out the x
  * axis's numbers and name: the top plot of a stack whose bottom one shows
  * them for both (linkPlots); `yAxis: false` its y axis's numbers and
  * name, a pane right of one numbering a shared y. `onCursors(cursors)` hears the markers
  * moved or added. Returns `{ el, set(spec), fit(), setXView(range),
  * addCursor(kind), dispose() }`.
  */
-export function createPlotView({ height = 230, fill = false, aspect = null, maxHeight = 520, wheel = 'modifier', onView = null, className = '', xAxis = true, yAxis = true, onCursors = null } = {}) {
+export function createPlotView({ height = 230, fill = false, aspect = null, maxHeight = 520, wheel = 'modifier', className = '', xAxis = true, yAxis = true, onCursors = null } = {}) {
   const margin = { ...MARGIN, ...(xAxis ? {} : { bottom: 6 }), ...(yAxis ? {} : { left: 8 }) };
   const el = document.createElement('div');
   el.className = `plot-view${className ? ` ${className}` : ''}`;
@@ -113,7 +112,7 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
   let frame = 0;
   let refineTimer = 0;
   let size = { w: 0, h: 0 };
-  let viewListener = onView;
+  let viewListener = null; // hears each change of view (u coordinates), to link plots
   // The axes zoomed or panned here (not followed from a linked plot).
   let own = { x: false, y: false };
 

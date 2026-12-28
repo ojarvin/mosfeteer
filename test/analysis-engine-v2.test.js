@@ -111,7 +111,6 @@ test('retains AC transfer and canonical pole data for an RC network', () => {
   assert.equal(report.poles[0].index, 0);
   assert.ok(report.transfer.ac.equation.startsWith('A_v(s) = '));
   assert.strictEqual(report.details.solution, report.details.pipeline.solution);
-  assert.strictEqual(report.details.queries, report.details.pipeline.queries);
 });
 
 test('derives common-source gain from the shared exact model', () => {
