@@ -3,7 +3,6 @@ import { isShapeKind } from '../core/model.js';
 export { copySelectionParts } from '../core/selection.js';
 
 /** The selection key of a wire segment (main.js keyToWire reads it back). */
-export const wireKeyOf = ({ netId, branch, segment }) => `${netId}:${branch}:${segment}`;
 
 /** The selection key of the wire segment that a hit test gave. */
 export const hitKeyOf = ({ net, branch, seg }) => `${net.id}:${branch}:${seg}`;

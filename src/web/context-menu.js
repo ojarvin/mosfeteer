@@ -47,7 +47,7 @@ import { openPlotExport } from './plot-export-ui.js';
 import { busWidth, netNamesConnect } from '../core/bus.js';
 import { STACK_DEFAULT, fanStacks } from '../core/box-stack.js';
 import { handleStyleControlClick, pasteStyle, pasteStyleChoices, pasteStyleFields, selectionStyleState, styleDefaults, syncStyleControls, wireStyleValue } from './style-controls.js';
-import { activateCopy, activateMove, commit, deleteSelection, namedGroupNets, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setLabelSelection, setSelection, supplyBarGroup, syncSelectedWire, targetAt } from './main.js';
+import { activateCopy, activateMove, commit, deleteSelection, namedGroupNets, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setLabelSelection, setSelection, supplyBarGroup, targetAt } from './main.js';
 import { appendDrawnTableMenu } from './table-editing.js';
 import { noteTip } from './onboarding.js';
 
@@ -164,12 +164,8 @@ function selectSameTarget(criterion) {
     .map(({ value }) => `${value.net.id}:${value.branch}:${value.segment}`);
   setSelection(refs, target.kind === 'component' ? target.value.refdes : refs[0], true);
   setLabelSelection(labels, target.kind === 'label' ? target.value.id : labels[0], true);
-  if (target.kind === 'net') {
-    editor.selectedNets = new Set(nets);
-    editor.selectedWire = null;
-  }
+  if (target.kind === 'net') editor.selectedNets = new Set(nets);
   editor.selectedWires = new Set(wires);
-  syncSelectedWire();
   closeComponentContextMenu();
   render();
 }
@@ -187,15 +183,10 @@ function selectContextNet(target, { namedGroup = false, segment = false } = {}) 
   setSelection([], null, true);
   setLabelSelection([], null, true);
   editor.selectedNets = new Set(candidates.flatMap((candidate) => namedGroupNets(candidate).map((item) => item.id)));
-  editor.selectedWire = null;
   editor.selectedWires.clear();
   if (segment && target.kind === 'wire') {
-    const { branch, segment: segmentIndex } = target.value;
-    const key = `${net.id}:${branch}:${segmentIndex}`;
-    editor.selectedWires.add(key);
-    editor.selectedWire = { netId: net.id, branch, segment: segmentIndex };
+    editor.selectedWires.add(`${net.id}:${target.value.branch}:${target.value.segment}`);
   }
-  syncSelectedWire();
   closeComponentContextMenu();
   render();
 }

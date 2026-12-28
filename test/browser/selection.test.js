@@ -137,7 +137,7 @@ describe('selection and editing', { skip: browserSkip() }, () => {
     assert.equal(await ed(`(() => { const r = c.labels.get(${JSON.stringify(id)}).bbox(); return r.y + r.h; })()`), 0, 'the box ends on the wire');
     await press(300, 2);
     assert.deepEqual(await selected(), { parts: [], labels: [] });
-    assert.ok(await ed('!!e.selectedWire || e.selectedWires.size > 0'), 'the wire is picked');
+    assert.ok(await ed('e.selectedWires.size > 0'), 'the wire is picked');
     await h.passTime(600);
     await press(320, -30);
     assert.deepEqual((await selected()).labels, ['note']);
@@ -158,7 +158,7 @@ describe('selection and editing', { skip: browserSkip() }, () => {
     await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
     await h.settle();
     await press(0, 20);
-    assert.ok(await ed('!!e.selectedWire || e.selectedWires.size > 0'), 'the click picks the wire');
+    assert.ok(await ed('e.selectedWires.size > 0'), 'the click picks the wire');
     assert.deepEqual((await selected()).parts, []);
     await h.key('Escape');
     await h.passTime(600);

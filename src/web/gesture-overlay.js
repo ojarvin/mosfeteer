@@ -13,7 +13,7 @@ import { logLine, hintLine } from './status-bar-ui.js';
 import { worldPerPixel } from './canvas-view.js';
 import { netMarkerRefs } from './hover-preview.js';
 import { editor } from './editor-state.js';
-import { deleteSelection, nearestTerminal, wireSegmentAt, placementJoinPoints, setLabelSelection, setSelection, splicePreviewTarget, syncSelectedWire } from './main.js';
+import { deleteSelection, nearestTerminal, wireSegmentAt, placementJoinPoints, setLabelSelection, setSelection, splicePreviewTarget } from './main.js';
 
 /** A wire end that lands on a pin gets one small ripple at that pin; so does
  *  each pin of a part being placed, moved, or copied that will join a pin or
@@ -97,9 +97,7 @@ export function cutAlong(stroke) {
   setSelection(refs);
   // Keeping the parts: a label selection alone can drop them.
   setLabelSelection(labelIds, labelIds[0], true);
-  editor.selectedNets.clear();
   editor.selectedWires = new Set(wires);
-  syncSelectedWire();
   deleteSelection();
   const counts = [
     wires.length && `${wires.length} wire segment${wires.length === 1 ? '' : 's'}`,

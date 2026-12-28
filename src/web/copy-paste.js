@@ -15,20 +15,18 @@ import { formatNotesTable } from '../core/tabular.js';
 import { keepTableCorner } from './table-editing.js';
 import { resolveCopySelection } from '../core/selection.js';
 import { encodeObjectClipboard, decodeObjectClipboard } from '../core/object-clipboard.js';
-import { copyableLabelPayload, wireKeyOf } from './selection.js';
+import { copyableLabelPayload } from './selection.js';
 import { logLine, noteActionPrevented } from './status-bar-ui.js';
 import { selectedStyleSource, pasteStyle } from './style-controls.js';
 import { beginNetLabelPaste } from './annotation-tools.js';
 import { editor } from './editor-state.js';
-import { reloadedCircuit, applyJson, commit, keyToWire, markModelChanged, recordHistoryEntry, render, selectedComps, selectedLabel, selectedLabels, setLabelSelection, setSelection, setSymmetry, snapshot, spliceIfOnWire, syncSelectedWire, syncSymmetryOperation, transformMixedSelection, validateSelectedWires } from './main.js';
+import { reloadedCircuit, applyJson, commit, markModelChanged, recordHistoryEntry, render, selectedComps, selectedLabel, selectedLabels, setLabelSelection, setSelection, setSymmetry, snapshot, spliceIfOnWire, syncSymmetryOperation, transformMixedSelection, validateSelectedWires } from './main.js';
 import { joinBranchEnds, junctionPoints } from '../core/wiring.js';
 import { captureNetGeometry, captureRouteGeometry, translateNetGeometry } from './net-geometry.js';
 
 export function copySelectionSource() {
-  const wireKeys = new Set(editor.selectedWires);
-  if (editor.selectedWire) wireKeys.add(wireKeyOf(editor.selectedWire));
   return {
-    refs: editor.multi, labels: selectedLabels(), netIds: editor.selectedNets, wireKeys,
+    refs: editor.multi, labels: selectedLabels(), netIds: editor.selectedNets, wireKeys: new Set(editor.selectedWires),
   };
 }
 
@@ -272,7 +270,6 @@ function restoreCopyGhostSelection(ghost) {
   setLabelSelection(ghost.labels, ghost.labels[0], true);
   editor.selectedNets = new Set(ghost.netIds.filter((id) => editor.circuit.nets.has(id)));
   editor.selectedWires = new Set(ghost.wireKeys);
-  editor.selectedWire = editor.selectedWires.size ? keyToWire(editor.selectedWires.values().next().value) : null;
   validateSelectedWires();
 }
 
@@ -832,7 +829,6 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
       setSelection(addedComps, undefined, true);
       setLabelSelection([...addedLabels, ...addedNetLabels], undefined, true);
       editor.selectedWires = new Set(pastedWireKeys);
-      syncSelectedWire();
     } finally {
       editor.circuit._loading = wasLoading;
     }
