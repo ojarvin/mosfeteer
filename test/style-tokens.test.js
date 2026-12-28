@@ -4,11 +4,13 @@ import { readFileSync } from 'node:fs';
 import { EASE_IN, EASE_IN_OUT, EASE_OUT, EASE_SPRING, cssEase } from '../src/web/easing.js';
 
 const css = readFileSync(new URL('../src/web/style.css', import.meta.url), 'utf8');
+// The lines that are not a token or a comment, each with its number.
+const rules = css.split('\n')
+  .map((line, i) => ({ line: line.trim(), at: i + 1 }))
+  .filter(({ line }) => !line.startsWith('--') && !line.startsWith('/*') && !line.startsWith('*'));
 
 test('colors live in the theme tokens: no raw color outside a custom property', () => {
-  const raw = css.split('\n')
-    .map((line, i) => ({ line: line.trim(), at: i + 1 }))
-    .filter(({ line }) => !line.startsWith('--') && !line.startsWith('/*') && !line.startsWith('*'))
+  const raw = rules
     // An attribute selector naming an SVG's fill or stroke is not a color used.
     .map(({ line, at }) => ({ line: line.replace(/\[(?:fill|stroke)="#[0-9a-f]+"\]/gi, ''), at }))
     // Darkening a token by mixing in black is the theme's own color.
@@ -28,9 +30,7 @@ test('every text field and select takes its size from the field tokens, dense ro
 test('motion uses the one easing family: the tokens match easing.js, and no rule eases on its own curve', () => {
   const tokens = { '--ease-out': EASE_OUT, '--ease-in': EASE_IN, '--ease-in-out': EASE_IN_OUT, '--ease-spring': EASE_SPRING };
   for (const [name, curve] of Object.entries(tokens)) assert.match(css, new RegExp(`${name}: ${cssEase(curve).replace(/[().]/g, '\\$&')};`));
-  const own = css.split('\n')
-    .map((line, i) => ({ line: line.trim(), at: i + 1 }))
-    .filter(({ line }) => !line.startsWith('--') && !line.startsWith('/*') && !line.startsWith('*'))
+  const own = rules
     .filter(({ line }) => /cubic-bezier\(|\bease(?:-in|-out|-in-out)?\b|var\(--var\(/.test(line.replace(/var\(--ease-[a-z-]+\)/g, '')));
   assert.deepEqual(own, []);
   // An animation or transition names its curve; the browser's default ease is not one of ours.
@@ -61,18 +61,14 @@ test('a menu entrance never fades the glass or what holds it: the frame and blur
 });
 
 test('spacing comes from the scale: no gap, padding, or margin of 2 to 24 px written out', () => {
-  const own = css.split('\n')
-    .map((line, i) => ({ line: line.trim(), at: i + 1 }))
-    .filter(({ line }) => !line.startsWith('--') && !line.startsWith('/*') && !line.startsWith('*'))
+  const own = rules
     .filter(({ line }) => [...line.matchAll(/(?<![\w-])(?:(?:row-|column-)?gap|padding(?:-[a-z]+)*|margin(?:-[a-z]+)*)\s*:\s*([^;{}]+)/g)]
       .some((m) => [...m[1].matchAll(/(?<![-\w.])(\d+)px\b/g)].some(([, n]) => Number(n) >= 2 && Number(n) <= 24)));
   assert.deepEqual(own, []);
 });
 
 test('a signal color over a surface is one of its three strengths, not a percentage of its own', () => {
-  const own = css.split('\n')
-    .map((line, i) => ({ line: line.trim(), at: i + 1 }))
-    .filter(({ line }) => !line.startsWith('--'))
+  const own = rules
     .filter(({ line }) => [...line.matchAll(/color-mix\(in srgb, var\(--(accent|danger|warn)\) (\d+)%, transparent\)/g)].some(([, , n]) => Number(n) <= 55));
   assert.deepEqual(own, []);
 });
