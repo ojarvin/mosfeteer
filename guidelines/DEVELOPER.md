@@ -129,8 +129,8 @@ I/O. The CLI does the file work on its side: it reads the file a command
 names (`annotation dataplot FILE`, `notes load FILE`) and sends it with the
 command, which reads it through `io.readDataFile`; it writes `svg FILE`'s
 drawing itself. The server never reads a path it is given. `designs` (`{ circuit, name, path, time }`, newest first) is the
-workspace's other designs for `arrange`; the server reads them only for a
-batch that runs `arrange`. PNG export lives in the
+workspace's other designs for `report` and `notes check`; the server reads
+them only for a batch that runs one of these. PNG export lives in the
 browser and `/api/export`, not here.
 
 ## Workflow

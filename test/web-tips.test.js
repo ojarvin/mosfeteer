@@ -109,7 +109,7 @@ test('the third hand-set color or width offers paste style; a style paste answer
 });
 
 test('the tips of the newer features show the first time their situation comes up', () => {
-  for (const [event, id] of [['mirrored-pair', 'symmetry-axis'], ['cell-selected', 'arrange-like'], ['arrange', 'arrange-suggestions'], ['arrange-built-in', 'built-in-drawings']]) {
+  for (const [event, id] of [['mirrored-pair', 'symmetry-axis']]) {
     assert.equal(new TipBook().note(event, 0)?.id, id, `${id} on the first ${event}`);
   }
   // Holding the axis answers its tip before it is shown.

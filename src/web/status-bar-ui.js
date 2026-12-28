@@ -6,7 +6,6 @@
 
 import { printPxPerUnit } from '../core/page-guide.js';
 import { contextKeyHints, labelSummary, logDrawerTransition, statusFields, zoomPercent } from './status-bar.js';
-import { arrangeSuggestionHint } from './arrange-suggest.js';
 import { symmetryAxisHint } from './symmetry-axis.js';
 import { statusEl, statusKeysEl, accessibilityAnnouncementEl, logEl, cmdInput, consoleEl, statusModeEl, statusSelectionEl, statusCursorEl, statusZoomEl, statusMessageEl, logDrawerEl, logPinEl, logClearEl } from './elements.js';
 import { editor } from './editor-state.js';
@@ -173,8 +172,6 @@ export function renderStatus() {
   else if (touch && editor.drag?.mode === 'move' && editor.drag.modal) parts.push(`drag it, then let go · ${GHOST_FINGERS}`);
   const axisHint = symmetryAxisHint();
   if (axisHint) parts.push(axisHint);
-  const suggestion = arrangeSuggestionHint();
-  if (suggestion) parts.push(suggestion);
   if (editor.netWarnings.length) parts.push('⚠ wire overlap with another net (highlighted)');
   if (editor.unroutedPins.length) parts.push(`⚠ ${editor.unroutedPins.map(({ ref }) => ref).join(', ')}: no room for the wire (circled) · move a part, then reroute`);
   if (editor.circuit.netNameWarnings?.length) parts.push('⚠ joined nets had different names · run Design Check (x)');

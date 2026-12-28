@@ -252,7 +252,6 @@ const EDITOR_KEYMAP = Object.freeze([
     ['g / v (on a pin)', 'Connect a ground or a supply to the pin at the cursor.'],
     ['j', 'Draw on the design with a marker. Shift-drag erases. Press Esc to hide the sketch.'],
     ['k', 'Set a vertical symmetry axis through the selection or the cursor. Press k again for a horizontal axis, and again to remove it. Items drawn on one side are also drawn on the other side.'],
-    ['Shift+Q', 'Arrange the selected parts like a different drawing of the same parts. That drawing can be in this design, in the workspace, or built in.'],
     ['Shift+T', 'Tidy the selection. The editor draws its nets again and moves crowded labels apart. This is one undo step.'],
     ['o', 'Show or hide the linked design of the selected part next to the drawing.'],
     ['Shift+O', 'Show or hide the linked designs of all parts next to the drawing.'],

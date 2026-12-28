@@ -110,7 +110,7 @@ test('one source: style.css sets the drawing\'s colors as style.js names them', 
 
 /** The most lines that the program and its tests can have. A new feature makes
  *  room for itself: remove or merge code. Only the owner raises a limit. */
-const SIZE_LIMITS = { src: 134500, test: 62000 };
+const SIZE_LIMITS = { src: 132500, test: 61000 };
 
 test('the program and its tests stay below their size limits', () => {
   for (const [dir, limit] of Object.entries(SIZE_LIMITS)) {

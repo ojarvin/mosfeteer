@@ -455,7 +455,7 @@ min-height: 0;
 :is(.export-dialog, .page-guide-dialog, .analysis-dock, .plots-window, .data-plot-axis, .data-plot-y) legend,
 .help-symbol-group h3, .help-section h3, .help-commands summary, .analysis-options > summary,
 .signal-flow-optimize > summary, .signal-flow-limits > summary, .analysis-equation-label, .empty-state-title,
-.empty-state-heading, .style-heading, .panel-heading, .insert-menu-category, .arrange-picker-heading,
+.empty-state-heading, .style-heading, .panel-heading, .insert-menu-category,
 .toolbar-menu-heading, .card-heading, .signal-flow-guide-head {
 color: var(--text-dim);
 font-size: var(--text-xs);
@@ -466,7 +466,7 @@ text-transform: uppercase;
 .segmented > button, .history-time, .history-entry-comment, .help-math-rules, .help-keys,
 .analysis-context summary, .analysis-progress, :is(.analysis-dock, .plots-window) label,
 .analysis-model-notes, .align-measure-label, .align-note, .style-row-label, .check-summary-body, .statusbar,
-.sketch-bar-title, .arrange-picker-parts, .arrange-picker-count, .arrange-picker-note, .toolbar-menu-note,
+.sketch-bar-title, .toolbar-menu-note,
 .tutorial-steps, .beat-hint, .atlas-hint, .bode-plots-view .bode-canceled, .data-plot-pick-heading,
 .data-plot-field, .timing-width, .timing-shift, .timing-chip, .timing-pairs-none, .timing-pairs-title,
 .timing-keys, .timing-beats-note, .timing-note-hint, .label-prompt-title, .signal-flow-legend-hold,
@@ -476,7 +476,7 @@ color: var(--text-dim);
 font-size: var(--text-sm);
 }
 .name-list-group, .history-group, .help-tip-state, .empty-state-when, .row .meta, .list-subhead, .detail-kind,
-.context-menu-heading, .arrange-picker-item kbd, .atlas-list-table th, .data-plot-marker-heading,
+.context-menu-heading, .atlas-list-table th, .data-plot-marker-heading,
 .analysis-table thead th, .sizing-table thead th, .sizing-table tr.sizing-group th, .sizing-chevron,
 .notes-insert-detail {
 color: var(--text-dim);
@@ -544,7 +544,7 @@ color: var(--accent);
 background: var(--accent-dim);
 }
 .name-list-row, .calculator-entry, .notes-suggestions li, .analysis-equation-group > summary, .row,
-.cmd-suggestions li, .insert-menu-item, .quick-add-item, .arrange-picker-item {
+.cmd-suggestions li, .insert-menu-item, .quick-add-item {
 border-radius: var(--radius-sm);
 cursor: pointer;
 }
@@ -584,7 +584,7 @@ color: var(--text);
 border-radius: var(--radius-surface);
 box-shadow: var(--shadow-window);
 }
-.quick-add, .arrange-picker {
+.quick-add {
 position: fixed;
 z-index: 320;
 padding: var(--space-3);
@@ -4390,82 +4390,6 @@ height: 16px;
 padding: var(--space-3);
 color: var(--text-dim);
 }
-.arrange-picker {
-width: 248px;
-outline: none;
-}
-.arrange-picker-heading {
-margin: var(--space-2) var(--space-3) var(--space-3);
-}
-.arrange-picker-list {
-display: grid;
-gap: var(--space-2);
-max-height: min(60vh, 520px);
-overflow-y: auto;
-}
-.arrange-picker-item {
-display: grid;
-grid-template-columns: 14px minmax(0, 1fr);
-grid-template-rows: auto auto;
-column-gap: var(--space-3);
-padding: var(--space-3);
-}
-.arrange-picker-item kbd {
-grid-row: 1 / span 2;
-align-self: start;
-}
-.arrange-picker-picture {
-display: block;
-width: 100%;
-height: 96px;
-object-fit: contain;
-}
-.arrange-picker-caption {
-display: flex;
-gap: var(--space-3);
-align-items: baseline;
-min-width: 0;
-margin-top: var(--space-2);
-white-space: nowrap;
-}
-.arrange-picker-source {
-flex: none;
-max-width: 65%;
-overflow: hidden;
-text-overflow: ellipsis;
-}
-.arrange-picker-parts {
-overflow: hidden;
-text-overflow: ellipsis;
-}
-.arrange-picker-count {
-margin-left: auto;
-}
-.arrange-picker-item.active {
-background: var(--accent-tint);
-box-shadow: inset 0 0 0 1px var(--accent);
-}
-.arrange-picker-item.active kbd,
-.arrange-picker-item.active .arrange-picker-source {
-color: var(--accent);
-}
-.arrange-picker-note {
-margin: var(--space-3) var(--space-3) var(--space-1);
-}
-.arrange-suggestion {
-opacity: 0.5;
-}
-.arrange-suggestion * {
-stroke: var(--accent);
-}
-.arrange-suggestion [fill]:not([fill="none"]) {
-fill: var(--accent);
-}
-.arrange-suggestion-wires polyline {
-fill: none;
-stroke-width: 4;
-stroke-dasharray: 12 8;
-}
 .gesture-splice {
 stroke: var(--accent);
 stroke-width: 12;
@@ -7864,7 +7788,7 @@ height: var(--touch-h-sm);
 display: none;
 }
 :root[data-touch] .component-context-menu .context-item-shortcut,
-:root[data-touch] :is(.toolbar-menu, .empty-state, .insert-menu-item, .arrange-picker-item) kbd {
+:root[data-touch] :is(.toolbar-menu, .empty-state, .insert-menu-item) kbd {
 display: none;
 }
 :root[data-touch] .toolbar-menu [role="menuitemcheckbox"]::after {

@@ -107,25 +107,6 @@ export function rectsOverlap(a, b) {
   return !(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);
 }
 
-/**
- * True if the axis-aligned segment a->b passes through the STRICT INTERIOR of
- * rect r (crossing a boundary line or ending on the boundary does not count).
- * Used to detect wires that visually run through a component's footprint.
- */
-export function segmentCrossesRect(a, b, r) {
-  const x0 = Math.min(a.x, b.x);
-  const x1 = Math.max(a.x, b.x);
-  const y0 = Math.min(a.y, b.y);
-  const y1 = Math.max(a.y, b.y);
-  if (a.x === b.x) {
-    return x0 > r.x && x0 < r.x + r.w && y0 < r.y + r.h && y1 > r.y;
-  }
-  if (a.y === b.y) {
-    return y0 > r.y && y0 < r.y + r.h && x0 < r.x + r.w && x1 > r.x;
-  }
-  return false; // route is always orthogonal
-}
-
 /** Shortest distance from point `p` to segment a-b (clamped to the segment). */
 export function distanceToSegment(p, a, b) {
   const dx = b.x - a.x;

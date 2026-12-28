@@ -12,7 +12,6 @@ import {
   applyDir,
   distanceToSegment,
   fmt,
-  segmentCrossesRect,
   pt,
 } from '../src/core/geometry.js';
 
@@ -93,20 +92,6 @@ test('rectsOverlap uses STRICT positive-area overlap (touching is NOT overlap)',
 
 test('rectsOverlap identical rects overlap', () => {
   assert.equal(rectsOverlap({ x: 0, y: 0, w: 40, h: 80 }, { x: 0, y: 0, w: 40, h: 80 }), true);
-});
-
-test('segmentCrossesRect detects horizontal/vertical pass-through only', () => {
-  const r = { x: 0, y: 0, w: 40, h: 40 };
-  // vertical wire through interior
-  assert.equal(segmentCrossesRect({ x: 20, y: -10 }, { x: 20, y: 50 }, r), true);
-  // horizontal wire through interior
-  assert.equal(segmentCrossesRect({ x: -10, y: 20 }, { x: 50, y: 20 }, r), true);
-  // endpoints / boundary touch do NOT count
-  assert.equal(segmentCrossesRect({ x: 0, y: -10 }, { x: 0, y: 20 }, r), false);
-  assert.equal(segmentCrossesRect({ x: 40, y: -10 }, { x: 40, y: 50 }, r), false);
-  assert.equal(segmentCrossesRect({ x: -10, y: 0 }, { x: 50, y: 0 }, r), false);
-  // clears entirely
-  assert.equal(segmentCrossesRect({ x: 50, y: -10 }, { x: 50, y: 90 }, r), false);
 });
 
 test('pt formats a point', () => {

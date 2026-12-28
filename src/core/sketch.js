@@ -1,7 +1,7 @@
 /**
  * The sketch: marker strokes drawn over a design when it is discussed. Its
  * own layer in world coordinates, above the drawing; nothing reads it but
- * the renderer -- no connectivity, checks, analyses, or arrange. It is
+ * the renderer -- no connectivity, checks, or analyses. It is
  * saved with the design (`sketch` in the file) but is no drawing edit: it
  * never makes the design unsaved and survives undo (web/sketch-ui.js).
  *

@@ -4,7 +4,6 @@ import { runCommand } from '../src/core/commands.js';
 import { connectionHints, drawingHints, listedConnections } from '../src/core/drawing-quality.js';
 import { Circuit } from '../src/core/model.js';
 import { readCircuitAnswer, trialCircuitAnswer, circuitFingerprint } from '../src/core/circuit-prompt.js';
-import { builtInDrawings } from '../src/core/arrange-builtins.js';
 
 const drawn = (...lines) => {
   const circuit = new Circuit();
@@ -48,10 +47,6 @@ test('two nets that cross more than one time get a hint, but not the two crossin
   assert.deepEqual(hints(...latch), []);
   const twice = ['add resistor R1 --at 0 0', 'add resistor R2 --at 800 0', 'connect R1.b R2.a', 'add resistor R3 --at 0 -400', 'add resistor R4 --at 800 -400', 'connect R3.b --at 720 -400 --via 200,-400;200,200;400,200;400,-400'];
   assert.match(hints(...twice)[0], /cross 2 times/);
-});
-
-test('the built-in drawings get no hint', () => {
-  for (const { name, circuit } of builtInDrawings()) assert.deepEqual(drawingHints(circuit).map(({ message }) => message), [], name);
 });
 
 test('the list of connections is compared with the drawing', () => {

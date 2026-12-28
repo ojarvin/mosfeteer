@@ -59,7 +59,7 @@ test('the key strip offers at most three keys for what is selected or pointed at
   assert.deepEqual(keysOf({ selection: { parts: ['nmos'] } }), ['q', 'z', 'r']);
   // A switch leads with its phase.
   assert.deepEqual(keysOf({ selection: { parts: ['switch_open'] } }), ['s', 'q', 'z']);
-  assert.deepEqual(keysOf({ selection: { parts: ['nmos', 'pmos'] } }), ['m', 'Shift+Q', 'Shift+T']);
+  assert.deepEqual(keysOf({ selection: { parts: ['nmos', 'pmos'] } }), ['m', 'Shift+T']);
   assert.deepEqual(keysOf({ selection: { labels: 1 } }), ['q', 'Shift+←/→', 'arrows']);
   assert.deepEqual(keysOf({ selection: { nets: 1 } }), ['Shift+T', 'l', 'dd']);
 });

@@ -126,32 +126,11 @@ export const TIPS = Object.freeze([
     text: 'Press k to set a symmetry axis. Items that you draw on one side are also drawn on the other side.',
   },
   {
-    id: 'arrange-like',
-    trigger: 'cell-selected',
-    after: 1,
-    retiredBy: 'arrange',
-    text: 'Press Shift+Q to arrange the selected parts as in your other drawings of the same parts.',
-  },
-  {
-    id: 'arrange-suggestions',
-    trigger: 'arrange',
-    after: 1,
-    retiredBy: 'arrange-suggestions-on',
-    text: 'Switch on Settings → Arrange suggestions. Then, when you complete a pair, press Tab to arrange it as before.',
-  },
-  {
     id: 'paste-style',
     trigger: 'style-set',
     after: 3,
     retiredBy: 'style-paste',
     text: 'To copy the color and width of a part, press Ctrl+C on it. Then press Ctrl+Shift+V on the other parts.',
-  },
-  {
-    id: 'built-in-drawings',
-    trigger: 'arrange-built-in',
-    after: 1,
-    retiredBy: 'built-in-drawings-open',
-    text: 'Learn → Symbols → Built-in drawings shows the cells that Shift+Q uses when your designs have none.',
   },
 ]);
 

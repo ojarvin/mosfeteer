@@ -14,14 +14,12 @@
 import { loadDocument, relinkDocumentState } from '../core/document.js';
 import { relinkNotes } from '../core/notes.js';
 import { showNotes } from './notes-window.js';
-import { noteTip } from './onboarding.js';
 import { brokenLinkPlaces, brokenLinks } from '../core/workspace-check.js';
 import { editInPlace, element as el, darkTheme } from './dom.js';
 import { svgString, wireHopsOn } from '../core/render.js';
 import { designIndex, parseTags, searchDesign, tagsText } from '../core/design-index.js';
 import { DRAWING_EXPORT_OPTIONS } from '../core/selection-drawing.js';
 import { symbolSheet } from '../core/symbol-sheet.js';
-import { builtInDrawings } from '../core/arrange-builtins.js';
 import { GRID, snap, ceilGrid, floorGrid } from '../core/grid.js';
 import { applyExportDarkTheme, usesMathFont, withEmbeddedMathFont } from './drawing-export.js';
 import { relatednessOf } from '../core/design-related.js';
@@ -128,12 +126,10 @@ const HINTS = {
   // The few keys that get around; Learn (?) lists them all.
   workspace: 'Drag to move · Double-click to open · / to search · F to see all · Shift+Backspace to go back · ? for all keys',
   symbols: 'All symbols · Drag to move · F to see all · Esc to go back · ? for all keys',
-  drawings: 'The built-in drawings that Shift+Q uses · Drag to move · F to see all · Esc to go back',
 };
 
-/** Views of a sheet built on the spot (no workspace): the symbols, and the
- *  built-in drawings of core/arrange-builtins.js. */
-const isSheet = (source) => source === 'symbols' || source === 'drawings';
+/** The view of a sheet built on the spot (no workspace): the symbols. */
+const isSheet = (source) => source === 'symbols';
 
 /** Live SVGs at most immediately; the rest stay on their large images. */
 const MAX_VECTOR_TILES = 6;
@@ -425,33 +421,18 @@ async function drawingFor(documentInfo, edited) {
   return { svg, index, revision: documentInfo.revision };
 }
 
-/** The built-in drawings `arrange` offers (Shift+Q), each on a card of its
- *  own under its name. */
-function loadDrawings() {
-  noteTip('built-in-drawings-open');
-  const drawings = builtInDrawings();
-  return showSheet('Built-in drawings', drawings.map(({ circuit, name }, index) => ({ id: `drawing-${index}`, name, circuit })), `${drawings.length} built-in drawings`);
-}
-
 /** The symbol reference: one sheet, built from the registry on the spot. */
 function loadSymbols() {
   const circuit = symbolSheet();
-  return showSheet('Symbols', [{ id: 'symbols', name: 'Symbols', circuit }], `${circuit.components.size} symbols`,
-    ([{ id, box }]) => ({ tiles: [{ id, ...box }], bounds: { ...box } }));
-}
-
-/** A desk of drawings that are no files. */
-function showSheet(title, drawings, status, place = placeDrawings) {
-  titleEl.textContent = title;
+  const svg = drawingSvg(circuit);
+  const box = viewBoxOf(svg);
+  titleEl.textContent = 'Symbols';
   scheduleToolbarFit();
   titleEl.title = '';
-  const entries = drawings.map(({ id, name, circuit }) => {
-    const svg = drawingSvg(circuit);
-    return { id, name, path: null, revision: null, current: false, svg, box: viewBoxOf(svg) };
-  });
-  state.entries = new Map(entries.map((entry) => [entry.id, entry]));
-  ({ tiles: state.tiles, bounds: state.bounds } = place(entries));
-  restStatus(status);
+  state.entries = new Map([['symbols', { id: 'symbols', name: 'Symbols', path: null, revision: null, current: false, svg, box }]]);
+  state.tiles = [{ id: 'symbols', ...box }];
+  state.bounds = { ...box };
+  restStatus(`${circuit.components.size} symbols`);
   return true;
 }
 
@@ -3347,7 +3328,7 @@ async function openDesk(generation, source, animate, startup) {
   }
   let ready = false;
   try {
-    ready = source === 'symbols' ? loadSymbols() : source === 'drawings' ? loadDrawings() : await loadWorkspace(generation);
+    ready = source === 'symbols' ? loadSymbols() : await loadWorkspace(generation);
   } catch (err) {
     logLine(`Cannot show the workspace: ${err.message}`, 'error');
   }
@@ -3549,12 +3530,6 @@ export function toggleAtlas() {
 export function toggleSymbolSheet() {
   if (state) void closeAtlas();
   else void openAtlas({ source: 'symbols' });
-}
-
-/** Learn → Symbols → built-in drawings (and `:built-in-drawings`). */
-export function toggleBuiltInDrawings() {
-  if (state) void closeAtlas();
-  else void openAtlas({ source: 'drawings' });
 }
 
 /** Open `tile`'s design. What the search found in it becomes the
@@ -4090,7 +4065,6 @@ export function installAtlas() {
     }
   });
   document.getElementById('btn-symbols').addEventListener('click', () => void openAtlas({ source: 'symbols' }));
-  document.getElementById('btn-built-in-drawings').addEventListener('click', () => void openAtlas({ source: 'drawings' }));
   // The theme flips inside a view transition, a frame after the key.
   new MutationObserver(() => requestDraw()).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 }

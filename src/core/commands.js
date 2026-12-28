@@ -48,8 +48,6 @@ import { PIN_RAIL_TYPES, addPinRail } from './pin-rails.js';
 import { PIN_PORT_SIDES, PIN_PORT_TYPES, addPinPort } from './pin-ports.js';
 import { fixAllIssues, tidySelection } from './tidy.js';
 import { LOGIC_GAP, PLACE_FLAGS, PLACE_GAP, TAP_DISTANCE, facingWires, relativePlace } from './relative-place.js';
-import { applyArrangement, arrangementCandidates } from './arrange.js';
-import { builtInDrawings, cellPatterns } from './arrange-builtins.js';
 import { arrangeFigures, figureBounds, listFigures, plotKey } from './figures.js';
 import { buildReport, namePicture, reportTargets } from './report.js';
 import { checkNotes, notesCheckText } from './notes-check.js';
@@ -139,7 +137,6 @@ const FLAG_ARITY = {
   arrange: 0,
   unnamed: 0,
   list: 0,
-  pick: 1,
   guide: 1,
   style: 1,
   gates: 1,
@@ -630,9 +627,6 @@ export function commandHelp() {
     '                                   pin also renames a checkpoint. restore makes the drawing the same as the entry.',
     '                                   The replaced drawing stays as a save point.',
     '  tidy <refdes> ...              - Route the nets of the parts again, and move crowded labels apart.',
-    '  arrange <refdes> ... [--list] [--pick N] - Arrange the parts like a different drawing with the same connections.',
-    '                                   The editor looks in this design, then in the other designs of the workspace (newest first),',
-    '                                   then in the built-in drawings. --list lists the drawings. --pick N uses the Nth drawing (default: the first).',
     '  figures [--arrange]            - List the figures that the tools annotated: tables, equations, plots, models, and the timing diagram.',
     '                                   --arrange moves each figure to its default position. Tables go on the right of the circuit. The other figures go below.',
     '  pictures                       - List the pictures on the drawing, with their names.',
@@ -1716,28 +1710,6 @@ function dispatch(circuit, cmd, pos, flags, io) {
     for (const refdes of pos) circuit.getComponent(refdes);
     const { rerouted, moved } = tidySelection(circuit, { refs: pos });
     return result(`rerouted ${rerouted.length} net${rerouted.length === 1 ? '' : 's'}, moved ${moved.length} label${moved.length === 1 ? '' : 's'}`, { rerouted, moved }, rerouted.length + moved.length > 0);
-  }
-  if (cmd === 'arrange') {
-    if (pos.length < 2) throw new Error('usage: arrange <refdes> <refdes> ... [--list] [--pick N]');
-    for (const refdes of pos) circuit.getComponent(refdes);
-    const sources = [{ circuit, name: 'this design' }, ...(io?.designs || []), ...builtInDrawings()];
-    const { candidates, alike } = arrangementCandidates(circuit, pos, sources, { patterns: cellPatterns() });
-    const none = alike ? `${pos.join(', ')} are drawn like the other drawings of them already` : `no other drawing of ${pos.join(', ')} with the same connections`;
-    const like = (c) => `like ${c.parts.join(', ')} in ${c.source.name}`;
-    const describe = (c) => (c.cells
-      ? `by cells: ${c.cells.map((cell) => `${cell.refs.join(', ')} ${like(cell.like)}`).join('; ')}`
-      : `${like(c)}${c.count > 1 ? ` (drawn so ${c.count} times)` : ''}`);
-    const rows = candidates.map((c, i) => `${i + 1}. ${describe(c)}`);
-    const listing = candidates.map((c) => (c.cells
-      ? { cells: c.cells.map((cell) => ({ name: cell.name, refs: cell.refs, source: cell.like.source.name, parts: cell.like.parts })) }
-      : { source: c.source.name, path: c.source.path, builtIn: c.source.builtIn, parts: c.parts, count: c.count }));
-    if (flags.list) return result(rows.join('\n') || none, listing);
-    if (!candidates.length) throw new Error(none);
-    const pick = flags.pick ? Number(flags.pick[0]) : 1;
-    if (!Number.isInteger(pick) || pick < 1 || pick > candidates.length) throw new Error(`--pick is 1 to ${candidates.length}`);
-    const chosen = candidates[pick - 1];
-    applyArrangement(circuit, pos, chosen);
-    return result(`arranged ${pos.join(', ')} ${describe(chosen)}`, listing[pick - 1], true);
   }
   if (cmd === 'figures') {
     if (flags.arrange) {

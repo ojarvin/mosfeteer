@@ -13,7 +13,6 @@ import { wireHopsOn } from '../core/render.js';
 import { toggleTheme, setGrid, setCrosshair, setGuides, setWireHops } from './toolbar-ui.js';
 import { netBeamsShown, setNetBeams } from './net-beams.js';
 import { picturesFollowTheme, setPicturesFollowTheme } from './picture-theme.js';
-import { arrangeSuggestionsOn, setArrangeSuggestions } from './arrange-suggest.js';
 import { setSymmetryAxis, symmetryAxis } from './symmetry-axis.js';
 import { setSidePanelVisible, sidePanelVisible } from './side-panel.js';
 import { toggleAnalysisDock } from './analysis-ui.js';
@@ -22,7 +21,7 @@ import { fitView, fitSelection } from './canvas-view.js';
 import { showHelp } from './help.js';
 import { runCheck } from './design-check-ui.js';
 import { openFind, openReplace } from './find-replace-ui.js';
-import { toggleAtlas, toggleBuiltInDrawings, toggleSymbolSheet } from './atlas.js';
+import { toggleAtlas, toggleSymbolSheet } from './atlas.js';
 import { activateAlign, activateAnnotation, activateCopy, activateEquation, activateTable, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace,
   activateShapeAnnotation, activateWire, applyLayoutPlan, deleteSelection, editSelectionText, layoutPlan, redo, render,
   restackSelected, runLine, selectAll, selectedTransform, stubSelection, openSwap, tidyNow, undo } from './main.js';
@@ -30,7 +29,6 @@ import { joinSelectedLines, removeAllNetHighlights } from './annotation-tools.js
 import { enterLinkedDesign, leaveLinkedDesign, toggleAllLinkBubbles, toggleLinkBubbles } from './hierarchy.js';
 import { copyAsImage } from './export-ui.js';
 import { pasteClipboard } from './copy-paste.js';
-import { openArrangePicker } from './arrange-ui.js';
 import { referenceWindowsShown, toggleReferenceWindows } from './reference-window.js';
 import { calculatorShown, toggleCalculator } from './calculator-window.js';
 import { notesShown, toggleNotes } from './notes-window.js';
@@ -85,14 +83,12 @@ export const ACTIONS = {
   'hardware-acceleration': (state) => toggleTo(state, checked(hardwareAccelerationButton), () => hardwareAccelerationButton?.click()),
   'net-beams': (state) => setNetBeams(state ?? !netBeamsShown()),
   'invert-pictures': (state) => setPicturesFollowTheme(state ?? !picturesFollowTheme()),
-  'arrange-suggestions': (state) => setArrangeSuggestions(state ?? !arrangeSuggestionsOn()),
   trackpad: (state) => toggleTo(state, checked(scrollSchemeButton), () => scrollSchemeButton?.click()),
   'page-guide': (state) => (state
     ? document.querySelector(`[data-page-guide="${state === 'none' ? '' : state}"]`)?.click()
     : openMenu('btn-settings')),
   atlas: () => toggleAtlas(),
   symbols: () => toggleSymbolSheet(),
-  'built-in-drawings': () => toggleBuiltInDrawings(),
   fit: () => fitView({ animate: true }),
   'fit-selection': () => fitSelection({ animate: true }),
   shortcuts: () => showHelp('keys'),
@@ -148,7 +144,6 @@ export const ACTIONS = {
   'clear-highlights': () => removeAllNetHighlights(),
   stubs: () => stubSelection(),
   swap: () => openSwap(),
-  'arrange-like': () => void openArrangePicker(),
   'symmetry-axis': (direction) => setSymmetryAxis(/^off/i.test(direction || '') || (!direction && symmetryAxis()) ? null : /^h/i.test(direction || '') ? 'mirrorY' : 'mirrorX'),
   tidy: () => tidyNow(),
   edit: () => editSelectionText(),

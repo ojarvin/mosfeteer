@@ -16714,627 +16714,6 @@ return null;
 }
 };
 
-__modules["src/core/arrange-builtins.js"] = function (__require, __exports) {
-__exports.builtInDrawings = builtInDrawings;
-__exports.cellPatterns = cellPatterns;
-let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
-let runCommand; __bind(() => { ({ runCommand } = __require("src/core/commands.js")); });
-const p = (x, y) => ({ x, y });
-const CELLS = [
-['NMOS current mirror', [
-'add nmos M1 --at 0 0 --mirrorX', 'add nmos M2 --at 400 0',
-'add ground --at 0 120', 'add ground --at 400 120',
-'connect M1.g M2.g', 'connect M1.d M1.g',
-'connect M1.s GROUND1.gnd', 'connect M2.s GROUND2.gnd',
-], { cell: ['M1', 'M2'] }],
-['PMOS current mirror', [
-'add pmos M1 --at 0 0 --mirrorX', 'add pmos M2 --at 400 0',
-'add supply --at 0 -120', 'add supply --at 400 -120',
-'connect M1.g M2.g', 'connect M1.d M1.g',
-'connect M1.s SUPPLY1.p', 'connect M2.s SUPPLY2.p',
-], { cell: ['M1', 'M2'] }],
-['NMOS differential pair', [
-'add nmos M1 --at 0 0', 'add nmos M2 --at 400 0 --mirrorX',
-'add current_source I1 --at 200 240', 'add ground --at 200 360',
-'connect M1.s M2.s I1.a', 'connect I1.b GROUND1.gnd',
-], { cell: ['M1', 'M2'] }],
-['PMOS differential pair', [
-'add pmos M1 --at 0 0', 'add pmos M2 --at 400 0 --mirrorX',
-'add current_source I1 --at 200 -240', 'add supply --at 200 -360',
-'connect M1.s M2.s I1.b', 'connect I1.a SUPPLY1.p',
-], { cell: ['M1', 'M2'] }],
-['NMOS cascode', [
-'add nmos M1 --at 0 0', 'add nmos M2 --at 0 -240',
-'add ground --at 0 120',
-'connect M1.d M2.s', 'connect M1.s GROUND1.gnd',
-], {}],
-['Five-transistor OTA', [
-'add nmos M1 --at 0 0', 'add nmos M2 --at 400 0 --mirrorX',
-'add pmos M3 --at 0 -320 --mirrorX', 'add pmos M4 --at 400 -320',
-'add nmos M5 --at 200 240',
-'add supply --at 0 -440', 'add supply --at 400 -440', 'add ground --at 200 360',
-'connect M1.d M3.d', 'connect M2.d M4.d',
-'connect M3.g M4.g', 'connect M3.d M3.g',
-'connect M3.s SUPPLY1.p', 'connect M4.s SUPPLY2.p',
-'connect M1.s M2.s M5.d', 'connect M5.s GROUND1.gnd',
-], {
-cell: ['M1', 'M2', 'M3', 'M4', 'M5'],
-wires: {
-'M3.d': [
-[p(120, -320), p(280, -320)],
-[p(0, -240), p(0, -200), p(160, -200), p(160, -320)],
-[p(0, -80), p(0, -200)],
-],
-},
-}],
-];
-let drawings = null;
-function builtInDrawings() {
-if (!drawings) {
-drawings = CELLS.map(([name, lines, { cell = null, wires = {} }]) => {
-const circuit = new Circuit();
-for (const line of lines) runCommand(circuit, line);
-for (const [pin, paths] of Object.entries(wires)) {
-const [comp, term] = pin.split('.');
-circuit._installLiteralPaths(circuit.netOfTerminal({ comp, term }), paths);
-}
-circuit.syncJunctionSolders();
-return { circuit, name, builtIn: true, cell };
-});
-}
-return drawings;
-}
-function cellPatterns() {
-return builtInDrawings()
-.map(({ circuit, name, cell }, index) => ({ name, circuit, refs: cell, index }))
-.filter((pattern) => pattern.refs)
-.sort((a, b) => b.refs.length - a.refs.length || a.index - b.index);
-}
-};
-
-__modules["src/core/arrange.js"] = function (__require, __exports) {
-__exports.arrangeableRefs = arrangeableRefs;
-__exports.arrangementCandidates = arrangementCandidates;
-__exports.applyArrangement = applyArrangement;
-__exports.cellsIn = cellsIn;
-__exports.cellDrawing = cellDrawing;
-let applyTransform, rectsOverlap, segmentCrossesRect, transformTurn; __bind(() => { ({ applyTransform, rectsOverlap, segmentCrossesRect, transformTurn } = __require("src/core/geometry.js")); });
-let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
-let smartRoute; __bind(() => { ({ smartRoute } = __require("src/core/router.js")); });
-let crossNetOverlaps, gridSteps; __bind(() => { ({ crossNetOverlaps, gridSteps } = __require("src/core/wiring.js")); });
-let captureComponentTerminalPositions, componentTerminalMoves; __bind(() => { ({ captureComponentTerminalPositions, componentTerminalMoves } = __require("src/core/part-moves.js")); });
-let isReferenceMarker, transformComponentWorld; __bind(() => { ({ isReferenceMarker, transformComponentWorld } = __require("src/core/model.js")); });
-let findTopology, wiresJoining; __bind(() => { ({ findTopology, wiresJoining } = __require("src/core/topology-match.js")); });
-const CLEAR_REACH = 16;
-const pointKey = (p) => `${p.x},${p.y}`;
-function ownedLabels(circuit) {
-const byOwner = new Map();
-for (const label of circuit.labels.values()) {
-if (!label.owner) continue;
-if (!byOwner.has(label.owner)) byOwner.set(label.owner, []);
-byOwner.get(label.owner).push(label);
-}
-return byOwner;
-}
-function drawingOf(circuit, refs, source, match, context) {
-const parts = new Map();
-const labels = new Map();
-const sourceLabels = context.labelsOf(source);
-for (const ref of refs) {
-const { refdes, swapped } = match.parts.get(ref);
-const t = source.components.get(refdes).transform;
-parts.set(ref, { ...t, rotation: swapped ? (t.rotation + 180) % 360 : t.rotation });
-labels.set(ref, (sourceLabels.get(refdes) || []).map((label) => ({
-role: label.role || null,
-offset: label.offset ? (swapped ? { x: -label.offset.x || 0, y: -label.offset.y || 0 } : { ...label.offset }) : null,
-align: label.align,
-})));
-}
-const pinOf = (ref, term) => {
-const { refdes, swapped } = match.parts.get(ref);
-const component = source.components.get(refdes);
-const names = component.terminalDefs.map((d) => d.name);
-const mapped = swapped ? names[1 - names.indexOf(term)] : term;
-return { refdes, term: mapped, point: component.terminalWorld(mapped) };
-};
-const sourceNets = context.netsOf(source);
-const nets = [];
-const wanted = new Set(refs);
-for (const net of context.targetNets) {
-const pins = net.terminals.filter((t) => wanted.has(t.comp));
-const images = pins.map((t) => pinOf(t.comp, t.term));
-const there = new Set(images.map((p) => sourceNets.get(`${p.refdes}.${p.term}`)));
-const [only] = there;
-const paths = there.size === 1 && only ? wiresJoining(only.paths(), images.map((p) => p.point)) : (pins.length > 1 ? null : []);
-nets.push({ id: net.id, pins, external: pins.length < net.terminals.length, paths });
-}
-let dx = 0;
-let dy = 0;
-for (const ref of refs) {
-const now = circuit.components.get(ref).transform;
-dx += now.x - parts.get(ref).x;
-dy += now.y - parts.get(ref).y;
-}
-const offset = { x: snap(dx / refs.length), y: snap(dy / refs.length) };
-let cost = 0;
-for (const ref of refs) {
-const now = circuit.components.get(ref).transform;
-const t = parts.get(ref);
-cost += Math.hypot(now.x - t.x - offset.x, now.y - t.y - offset.y);
-}
-return { parts, labels, nets, offset, cost };
-}
-function drawingKey(refs, drawing) {
-const base = drawing.parts.get(refs[0]);
-const rel = (p) => `${p.x - base.x},${p.y - base.y}`;
-const parts = refs.map((ref) => {
-const t = drawing.parts.get(ref);
-const labels = drawing.labels.get(ref)
-.map((l) => `${l.role || ''}:${l.offset ? pointKey(l.offset) : ''}:${l.align}`).sort().join('/');
-return `${ref}@${rel(t)}#${transformTurn(t)}[${labels}]`;
-});
-const nets = drawing.nets.map((net) => {
-if (!net.paths) return '?';
-const steps = [];
-for (const path of net.paths) {
-for (let i = 1; i < path.length; i++) {
-for (const [p, q] of gridSteps(path[i - 1], path[i])) steps.push([rel(p), rel(q)].sort().join('-'));
-}
-}
-return [...new Set(steps)].sort().join(' ');
-});
-return `${parts.join(';')}|${nets.join('|')}`;
-}
-function searchContext(circuit, refs) {
-const labelCache = new Map();
-const netCache = new Map();
-const wanted = new Set(refs);
-return {
-labelsOf: (c) => { if (!labelCache.has(c)) labelCache.set(c, ownedLabels(c)); return labelCache.get(c); },
-netsOf: (c) => { if (!netCache.has(c)) netCache.set(c, c.netsByPin()); return netCache.get(c); },
-targetNets: [...circuit.nets.values()].filter((net) => net.terminals.some((t) => wanted.has(t.comp))),
-};
-}
-function arrangeableRefs(circuit, refs) {
-return [...new Set(refs)].filter((ref) => {
-const c = circuit.components.get(ref);
-return c && c.type !== 'solder';
-}).sort();
-}
-function arrangementCandidates(circuit, refs, sources, { limit = 9, patterns = null } = {}) {
-const parts = arrangeableRefs(circuit, refs);
-if (parts.length < 2) return { candidates: [], alike: 0 };
-const context = searchContext(circuit, parts);
-const identity = { parts: new Map(parts.map((ref) => [ref, { refdes: ref, swapped: false }])) };
-const current = drawingKey(parts, drawingOf(circuit, parts, circuit, identity, context));
-const byKey = new Map();
-let alike = 0;
-for (const source of sources) {
-const matches = findTopology(circuit, parts, source.circuit, { exclude: source.circuit === circuit ? parts : [] });
-const best = new Map();
-for (const match of matches) {
-const image = [...match.parts.values()].map((p) => p.refdes).sort().join(',');
-const drawing = drawingOf(circuit, parts, source.circuit, match, context);
-const known = best.get(image);
-if (!known || drawing.cost < known.drawing.cost) best.set(image, { match, drawing });
-}
-const ranked = [...best.values()].sort((a, b) => a.drawing.cost - b.drawing.cost);
-for (const { match, drawing } of ranked) {
-const key = drawingKey(parts, drawing);
-if (key === current) { alike += 1; continue; }
-const known = byKey.get(key);
-if (known) { known.count += 1; continue; }
-byKey.set(key, {
-key,
-source: { name: source.name, path: source.path || null, builtIn: !!source.builtIn, current: source.circuit === circuit },
-sourceCircuit: source.circuit,
-parts: parts.map((ref) => match.parts.get(ref).refdes),
-count: 1,
-drawing,
-});
-}
-}
-const candidates = [...byKey.values()].slice(0, limit);
-const cells = patterns ? cellsCandidate(circuit, parts, sources, patterns) : null;
-if (cells?.candidate) candidates.push(cells.candidate);
-else if (cells?.found && !candidates.length) alike += 1;
-return { candidates, alike };
-}
-function gridPoints(paths) {
-const out = new Map();
-for (const path of paths) {
-if (path.length === 1) out.set(pointKey(path[0]), path[0]);
-for (let i = 1; i < path.length; i++) {
-for (const p of [path[i - 1], ...gridSteps(path[i - 1], path[i]).map(([, q]) => q)]) out.set(pointKey(p), p);
-}
-}
-return [...out.values()];
-}
-const shifted = (paths, d) => paths.map((path) => path.map((p) => ({ x: p.x + d.x, y: p.y + d.y })));
-const ALIGN_REACH = 4;
-function clearOffset(circuit, refs, drawing, far = []) {
-const moving = new Set(refs);
-const others = [...circuit.components.values()].filter((c) => c.type !== 'solder' && !moving.has(c.refdes));
-const otherBodies = others.map((c) => c.bboxWorld());
-const otherPins = new Set(others.flatMap((c) => c.worldTerminals().map(pointKey)));
-const saved = new Map(refs.map((ref) => [ref, circuit.components.get(ref).transform]));
-const reaches = far.flatMap(({ pins, points }) => pins.map((t) => {
-const c = circuit.components.get(t.comp);
-const p = applyTransform(drawing.parts.get(t.comp), c.localTerminal(t.term).x, c.localTerminal(t.term).y);
-return { p, points };
-}));
-const aligned = (d) => reaches.filter(({ p, points }) => points.some((q) => q.x === p.x + d.x || q.y === p.y + d.y)).length;
-const fits = (d) => {
-try {
-for (const ref of refs) {
-const t = drawing.parts.get(ref);
-circuit.components.get(ref).transform = { ...t, x: t.x + d.x, y: t.y + d.y };
-}
-for (const ref of refs) {
-const c = circuit.components.get(ref);
-const body = c.bboxWorld();
-if (otherBodies.some((r) => rectsOverlap(body, r))) return false;
-if (c.worldTerminals().some((p) => otherPins.has(pointKey(p)))) return false;
-}
-for (const net of drawing.nets) {
-for (const path of shifted(net.paths || [], d)) {
-for (let i = 1; i < path.length; i++) {
-if (otherBodies.some((r) => segmentCrossesRect(path[i - 1], path[i], r))) return false;
-}
-}
-}
-return true;
-} finally {
-for (const [ref, t] of saved) circuit.components.get(ref).transform = t;
-}
-};
-const tries = [];
-for (let x = -CLEAR_REACH; x <= CLEAR_REACH; x++) {
-for (let y = -CLEAR_REACH; y <= CLEAR_REACH; y++) tries.push({ x, y });
-}
-tries.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y) || a.y - b.y || a.x - b.x);
-const at = (step) => ({ x: drawing.offset.x + step.x * GRID, y: drawing.offset.y + step.y * GRID });
-let best = null;
-for (const step of tries) {
-const near = Math.max(Math.abs(step.x), Math.abs(step.y)) <= ALIGN_REACH;
-if (!near && best) return best.d;
-const d = at(step);
-if (!fits(d)) continue;
-if (!near) return d;
-const score = aligned(d);
-if (!best || score > best.score) best = { d, score };
-}
-return best?.d || null;
-}
-function joiningLeg(circuit, net, from, to) {
-const env = circuit._netEnv(net.id);
-const pairs = [];
-for (const a of from) for (const b of to) pairs.push({ a, b, d: Math.abs(a.x - b.x) + Math.abs(a.y - b.y) });
-pairs.sort((u, v) => u.d - v.d);
-for (const { a, b } of pairs.slice(0, 24)) {
-const leg = smartRoute(a, b, env);
-if (leg && leg.length >= 2) return leg;
-}
-return null;
-}
-function farSide(circuit, net, refs) {
-const moving = new Set(refs);
-const points = net.terminals.filter((t) => !moving.has(t.comp))
-.map((t) => circuit.components.get(t.comp)?.terminalWorld(t.term)).filter(Boolean);
-if (!points.length) return null;
-const paths = wiresJoining(net.paths(), points);
-return { points, paths: paths || null };
-}
-function drawingFlaws(circuit) {
-const nets = [...circuit.nets.values()];
-const bodies = [...circuit.components.values()].filter((c) => c.type !== 'solder').map((c) => c.bboxWorld());
-let throughBodies = 0;
-for (const net of nets) {
-for (const path of net.paths()) {
-for (let i = 1; i < path.length; i++) {
-for (const body of bodies) if (segmentCrossesRect(path[i - 1], path[i], body)) throughBodies += 1;
-}
-}
-}
-return {
-overlaps: crossNetOverlaps(nets.map((n) => ({ id: n.id, paths: n.paths() }))).length,
-looseEnds: circuit.openWireEnds().length,
-throughBodies,
-};
-}
-function checkpoint(circuit, parts) {
-const saved = {
-transforms: new Map(parts.map((ref) => [ref, { ...circuit.components.get(ref).transform }])),
-labels: [...circuit.labels.values()].filter((l) => parts.includes(l.owner)).map((l) => ({ label: l, offset: l.offset && { ...l.offset }, align: l.align })),
-topology: circuit._snapshotNetTopology(),
-components: new Map(circuit.components),
-};
-return () => {
-circuit.components.clear();
-for (const [ref, component] of saved.components) circuit.components.set(ref, component);
-for (const [ref, t] of saved.transforms) circuit.components.get(ref).transform = t;
-for (const { label, offset: o, align } of saved.labels) { label.offset = o; label.align = align; }
-circuit._restoreNetTopology(saved.topology);
-circuit.invalidateRoutingCache();
-};
-}
-function applyArrangement(circuit, refs, candidate) {
-if (candidate.cells) return applyCells(circuit, refs, candidate);
-const parts = arrangeableRefs(circuit, refs);
-const { drawing } = candidate;
-if (parts.length !== drawing.parts.size || parts.some((ref) => !drawing.parts.has(ref))) {
-throw new Error('the parts changed after the drawing was found');
-}
-const far = new Map(drawing.nets.filter((n) => n.external).map((n) => [n.id, farSide(circuit, circuit.nets.get(n.id), parts)]));
-const reach = drawing.nets.filter((n) => far.get(n.id)).map((n) => {
-const side = far.get(n.id);
-return { pins: n.pins, points: side.paths?.length ? side.paths.flat() : side.points };
-});
-const offset = clearOffset(circuit, parts, drawing, reach);
-if (!offset) throw new Error('no clear place for the parts drawn this way');
-const restore = checkpoint(circuit, parts);
-const topology = circuit._snapshotNetTopology();
-const flaws = () => drawingFlaws(circuit);
-const flawsBefore = flaws();
-try {
-const before = captureComponentTerminalPositions(circuit, parts);
-for (const ref of parts) {
-const t = drawing.parts.get(ref);
-circuit.components.get(ref).transform = { ...t, x: t.x + offset.x, y: t.y + offset.y };
-}
-const owned = ownedLabels(circuit);
-for (const ref of parts) {
-const there = drawing.labels.get(ref);
-for (const label of owned.get(ref) || []) {
-const like = there.find((l) => l.role === (label.role || null));
-if (!like) continue;
-if (like.offset) label.offset = { ...like.offset };
-label.align = like.align;
-}
-}
-circuit.invalidateRoutingCache();
-const moves = componentTerminalMoves(circuit, parts, before);
-const placed = new Map(parts.map((ref) => [ref, { ...circuit.components.get(ref).transform }]));
-const keepPlaces = () => {
-for (const [ref, t] of placed) circuit.components.get(ref).transform = { ...t };
-circuit.invalidateRoutingCache();
-};
-const reroutedFresh = (net) => {
-keepPlaces();
-if (circuit.rerouteNet(net, 'refresh') === false || !circuit._pathsConnectedToTerminals(net)) {
-keepPlaces();
-throw new Error(`there is no clear route for net ${net.name || net.id} to the arranged parts`);
-}
-};
-const followMove = (net) => {
-const { allowDiagonal, route, branches, junctions } = structuredClone(topology.nets.find((saved) => saved.net === net).state);
-Object.assign(net, { allowDiagonal, route, branches, junctions });
-const followed = circuit.rerouteNet(net, moves);
-if (followed === false) keepPlaces();
-if (followed === false || (net.terminals.length > 1 && !circuit._pathsConnectedToTerminals(net))) reroutedFresh(net);
-};
-const installed = (net, paths) => {
-circuit._installLiteralPaths(net, paths);
-if (!circuit._pathsConnectedToTerminals(net)) { followMove(net); return; }
-circuit._repairNetLabels(net);
-};
-for (const planned of drawing.nets) {
-const net = circuit.nets.get(planned.id);
-if (!net) continue;
-const inside = planned.paths ? shifted(planned.paths, offset) : null;
-if (!planned.external) {
-if (inside && planned.pins.length >= 2) installed(net, inside);
-else followMove(net);
-continue;
-}
-const outside = far.get(net.id);
-if (!outside?.paths) { followMove(net); continue; }
-const pinPoints = planned.pins.map((t) => circuit.components.get(t.comp).terminalWorld(t.term));
-const paths = [...outside.paths];
-const reached = () => (paths.length ? gridPoints(paths) : outside.points);
-const legs = inside
-? [inside.length ? gridPoints(inside) : pinPoints]
-: pinPoints.map((point) => [point]);
-if (inside) paths.unshift(...inside);
-let joined = true;
-for (const from of legs) {
-const leg = joiningLeg(circuit, net, from, inside ? (outside.paths.length ? gridPoints(outside.paths) : outside.points) : reached());
-if (!leg) { joined = false; break; }
-paths.push(leg);
-}
-if (joined) installed(net, paths);
-else followMove(net);
-}
-circuit.reconnectCoincidentNets();
-circuit.syncJunctionSolders();
-circuit.invalidateRoutingCache();
-const after = flaws();
-if (after.overlaps > flawsBefore.overlaps) throw new Error('a wire runs along another net\'s');
-if (after.looseEnds > flawsBefore.looseEnds) throw new Error('a wire ends in space');
-if (after.throughBodies > flawsBefore.throughBodies) throw new Error('a wire runs through a part');
-} catch (error) {
-restore();
-throw error;
-}
-return { offset };
-}
-function cellsIn(circuit, refs, patterns) {
-const parts = arrangeableRefs(circuit, refs);
-const inside = new Set(parts);
-const outside = [...circuit.components.keys()].filter((ref) => !inside.has(ref));
-const used = new Set();
-const cells = [];
-for (const pattern of patterns) {
-const matches = findTopology(pattern.circuit, pattern.refs, circuit, { exclude: [...outside, ...used] });
-for (const match of matches) {
-if (!railsAgree(pattern, match, circuit)) continue;
-const map = new Map([...match.parts].map(([from, to]) => [from, to.refdes]));
-const found = [...map.values()];
-if (found.some((ref) => used.has(ref))) continue;
-for (const ref of found) used.add(ref);
-cells.push({ name: pattern.name, pattern, map, refs: found });
-}
-}
-const nets = circuit.netsByPin();
-for (const ref of parts) {
-const component = circuit.components.get(ref);
-if (used.has(ref) || !isReferenceMarker(component)) continue;
-const net = nets.get(`${ref}.${component.terminalDefs[0]?.name}`);
-const cell = net && cells.find((c) => net.terminals.some((t) => c.refs.includes(t.comp)));
-if (!cell) continue;
-cell.refs.push(ref);
-used.add(ref);
-}
-for (const cell of cells) cell.refs.sort();
-return cells;
-}
-function sameShape(refs, a, b) {
-const sign = (n) => Math.sign(n);
-const alike = (flip) => {
-const turned = (ref) => (flip ? transformComponentWorld(b(ref), { x: 0, y: 0 }, 'mirrorX') : b(ref));
-for (const ref of refs) if (transformTurn(a(ref)) !== transformTurn(turned(ref))) return false;
-for (const u of refs) {
-for (const v of refs) {
-if (u >= v) continue;
-const [pu, pv, qu, qv] = [a(u), a(v), turned(u), turned(v)];
-if (sign(pv.x - pu.x) !== sign(qv.x - qu.x) || sign(pv.y - pu.y) !== sign(qv.y - qu.y)) return false;
-}
-}
-return true;
-};
-return alike(false) || alike(true);
-}
-function railGroups(circuit) {
-const rails = new Set();
-for (const net of circuit.nets.values()) {
-if (net.terminals.some((t) => isReferenceMarker(circuit.components.get(t.comp)))) rails.add(circuit.netGroupKey(net));
-}
-return rails;
-}
-function railsAgree(pattern, match, circuit) {
-const patternNets = pattern.circuit.netsByPin();
-const patternRails = railGroups(pattern.circuit);
-const nets = circuit.netsByPin();
-const rails = railGroups(circuit);
-for (const ref of pattern.refs) {
-const to = match.parts.get(ref);
-for (const t of pattern.circuit.components.get(ref).terminalDefs) {
-const own = patternNets.get(`${ref}.${t.name}`);
-if (!own) continue;
-const there = nets.get(`${to.refdes}.${t.name}`);
-if (patternRails.has(pattern.circuit.netGroupKey(own)) !== (!!there && rails.has(circuit.netGroupKey(there)))) return false;
-}
-}
-return true;
-}
-function pinPairs(pins, netOf) {
-const pairs = new Set();
-for (let i = 0; i < pins.length; i++) {
-for (let k = i + 1; k < pins.length; k++) {
-const a = netOf(pins[i]);
-if (a && a === netOf(pins[k])) pairs.add(`${pins[i]}|${pins[k]}`);
-}
-}
-return pairs;
-}
-function cellDrawing(circuit, cell, sources, { exact = false } = {}) {
-const cellParts = [...cell.map.values()];
-const rails = cell.refs.filter((ref) => !cellParts.includes(ref));
-const nets = circuit.netsByPin();
-const pins = cellParts.flatMap((ref) => circuit.components.get(ref).terminalDefs.map((t) => `${ref}.${t.name}`));
-const ownNet = (pin) => (nets.has(pin) ? circuit.netGroupKey(nets.get(pin)) : null);
-const ownPairs = pinPairs(pins, ownNet);
-const ownRails = railGroups(circuit);
-const ways = [];
-for (const [rank, source] of sources.entries()) {
-const exclude = source.circuit === circuit ? cell.refs : [];
-const sourceNets = source.circuit.netsByPin();
-const sourceRails = railGroups(source.circuit);
-for (const match of findTopology(cell.pattern.circuit, cell.pattern.refs, source.circuit, { exclude })) {
-if (!railsAgree(cell.pattern, match, source.circuit)) continue;
-const parts = new Map([...cell.map].map(([from, to]) => [to, match.parts.get(from)]));
-const there = (pin) => {
-const [ref, term] = pin.split('.');
-const net = sourceNets.get(`${parts.get(ref).refdes}.${term}`);
-return net ? source.circuit.netGroupKey(net) : null;
-};
-const theirPairs = pinPairs(pins, there);
-const disagree = [...ownPairs].filter((p) => !theirPairs.has(p)).length + [...theirPairs].filter((p) => !ownPairs.has(p)).length
-+ pins.filter((pin) => ownRails.has(ownNet(pin)) !== sourceRails.has(there(pin))).length;
-const taken = new Set([...parts.values()].map((p) => p.refdes));
-for (const rail of rails) {
-const symbol = circuit.components.get(rail);
-const pin = nets.get(`${rail}.${symbol.terminalDefs[0].name}`)?.terminals.find((t) => parts.has(t.comp));
-if (!pin) continue;
-const onNet = sourceNets.get(`${parts.get(pin.comp).refdes}.${pin.term}`);
-const twin = onNet?.terminals.map((t) => source.circuit.components.get(t.comp))
-.find((c) => c && c.type === symbol.type && !taken.has(c.refdes) && !exclude.includes(c.refdes));
-if (!twin) continue;
-parts.set(rail, { refdes: twin.refdes, swapped: false });
-taken.add(twin.refdes);
-}
-const refs = [...parts.keys()].sort();
-const drawing = drawingOf(circuit, refs, source.circuit, { parts }, searchContext(circuit, refs));
-ways.push({ refs, drawing, parts, disagree, rank, source });
-}
-}
-if (!ways.length) return null;
-ways.sort((a, b) => a.disagree - b.disagree || a.rank - b.rank || b.refs.length - a.refs.length || a.drawing.cost - b.drawing.cost);
-const [best] = ways;
-const now = (ref) => circuit.components.get(ref).transform;
-if (exact) {
-const identity = { parts: new Map(best.refs.map((ref) => [ref, { refdes: ref, swapped: false }])) };
-const context = searchContext(circuit, best.refs);
-if (drawingKey(best.refs, drawingOf(circuit, best.refs, circuit, identity, context)) === drawingKey(best.refs, best.drawing)) return null;
-} else if (sameShape(cellParts, now, (ref) => best.drawing.parts.get(ref))) return null;
-const { source } = best;
-return {
-refs: best.refs,
-candidate: {
-key: drawingKey(best.refs, best.drawing),
-source: { name: source.name, path: source.path || null, builtIn: !!source.builtIn, current: source.circuit === circuit },
-sourceCircuit: source.circuit,
-parts: best.refs.map((ref) => best.parts.get(ref).refdes),
-count: 1,
-drawing: best.drawing,
-},
-};
-}
-function cellsCandidate(circuit, parts, sources, patterns) {
-const cells = cellsIn(circuit, parts, patterns);
-if (!cells.length || (cells.length === 1 && cells[0].refs.length === parts.length)) return { candidate: null, found: 0 };
-const plan = [];
-for (const cell of cells) {
-const best = cellDrawing(circuit, cell, sources);
-if (!best) continue;
-plan.push({ name: cell.name, cell, refs: best.refs, key: best.candidate.key, like: { parts: best.candidate.parts, source: best.candidate.source } });
-}
-if (!plan.length) return { candidate: null, found: cells.length };
-return { found: cells.length, candidate: {
-key: `cells:${plan.map((cell) => `${cell.refs.join(',')}=${cell.key}`).join('|')}`,
-cells: plan,
-sources: sources.map((source) => (source.circuit === circuit ? { ...source, circuit: null, self: true } : source)),
-source: { name: 'cells', builtIn: false, current: false, cells: true },
-parts: plan.flatMap((cell) => cell.refs),
-count: 1,
-} };
-}
-function applyCells(circuit, refs, candidate) {
-const restore = checkpoint(circuit, arrangeableRefs(circuit, refs));
-const sources = candidate.sources.map((source) => (source.self ? { ...source, circuit } : source));
-try {
-for (const { cell } of candidate.cells) {
-const best = cellDrawing(circuit, cell, sources);
-if (best) applyArrangement(circuit, best.refs, best.candidate);
-}
-} catch (error) {
-restore();
-throw error;
-}
-return { cells: candidate.cells.length };
-}
-};
-
 __modules["src/core/beats.js"] = function (__require, __exports) {
 __exports.switchState = switchState;
 __exports.switchPhase = switchPhase;
@@ -19771,8 +19150,6 @@ let PIN_RAIL_TYPES, addPinRail; __bind(() => { ({ PIN_RAIL_TYPES, addPinRail } =
 let PIN_PORT_SIDES, PIN_PORT_TYPES, addPinPort; __bind(() => { ({ PIN_PORT_SIDES, PIN_PORT_TYPES, addPinPort } = __require("src/core/pin-ports.js")); });
 let fixAllIssues, tidySelection; __bind(() => { ({ fixAllIssues, tidySelection } = __require("src/core/tidy.js")); });
 let LOGIC_GAP, PLACE_FLAGS, PLACE_GAP, TAP_DISTANCE, facingWires, relativePlace; __bind(() => { ({ LOGIC_GAP, PLACE_FLAGS, PLACE_GAP, TAP_DISTANCE, facingWires, relativePlace } = __require("src/core/relative-place.js")); });
-let applyArrangement, arrangementCandidates; __bind(() => { ({ applyArrangement, arrangementCandidates } = __require("src/core/arrange.js")); });
-let builtInDrawings, cellPatterns; __bind(() => { ({ builtInDrawings, cellPatterns } = __require("src/core/arrange-builtins.js")); });
 let arrangeFigures, figureBounds, listFigures, plotKey; __bind(() => { ({ arrangeFigures, figureBounds, listFigures, plotKey } = __require("src/core/figures.js")); });
 let buildReport, namePicture, reportTargets; __bind(() => { ({ buildReport, namePicture, reportTargets } = __require("src/core/report.js")); });
 let checkNotes, notesCheckText; __bind(() => { ({ checkNotes, notesCheckText } = __require("src/core/notes-check.js")); });
@@ -19852,7 +19229,6 @@ clear: 1,
 arrange: 0,
 unnamed: 0,
 list: 0,
-pick: 1,
 guide: 1,
 style: 1,
 gates: 1,
@@ -20309,9 +19685,6 @@ return [
 '                                   pin also renames a checkpoint. restore makes the drawing the same as the entry.',
 '                                   The replaced drawing stays as a save point.',
 '  tidy <refdes> ...              - Route the nets of the parts again, and move crowded labels apart.',
-'  arrange <refdes> ... [--list] [--pick N] - Arrange the parts like a different drawing with the same connections.',
-'                                   The editor looks in this design, then in the other designs of the workspace (newest first),',
-'                                   then in the built-in drawings. --list lists the drawings. --pick N uses the Nth drawing (default: the first).',
 '  figures [--arrange]            - List the figures that the tools annotated: tables, equations, plots, models, and the timing diagram.',
 '                                   --arrange moves each figure to its default position. Tables go on the right of the circuit. The other figures go below.',
 '  pictures                       - List the pictures on the drawing, with their names.',
@@ -21308,28 +20681,6 @@ if (!pos.length) throw new Error('usage: tidy <refdes> ...');
 for (const refdes of pos) circuit.getComponent(refdes);
 const { rerouted, moved } = tidySelection(circuit, { refs: pos });
 return result(`rerouted ${rerouted.length} net${rerouted.length === 1 ? '' : 's'}, moved ${moved.length} label${moved.length === 1 ? '' : 's'}`, { rerouted, moved }, rerouted.length + moved.length > 0);
-}
-if (cmd === 'arrange') {
-if (pos.length < 2) throw new Error('usage: arrange <refdes> <refdes> ... [--list] [--pick N]');
-for (const refdes of pos) circuit.getComponent(refdes);
-const sources = [{ circuit, name: 'this design' }, ...(io?.designs || []), ...builtInDrawings()];
-const { candidates, alike } = arrangementCandidates(circuit, pos, sources, { patterns: cellPatterns() });
-const none = alike ? `${pos.join(', ')} are drawn like the other drawings of them already` : `no other drawing of ${pos.join(', ')} with the same connections`;
-const like = (c) => `like ${c.parts.join(', ')} in ${c.source.name}`;
-const describe = (c) => (c.cells
-? `by cells: ${c.cells.map((cell) => `${cell.refs.join(', ')} ${like(cell.like)}`).join('; ')}`
-: `${like(c)}${c.count > 1 ? ` (drawn so ${c.count} times)` : ''}`);
-const rows = candidates.map((c, i) => `${i + 1}. ${describe(c)}`);
-const listing = candidates.map((c) => (c.cells
-? { cells: c.cells.map((cell) => ({ name: cell.name, refs: cell.refs, source: cell.like.source.name, parts: cell.like.parts })) }
-: { source: c.source.name, path: c.source.path, builtIn: c.source.builtIn, parts: c.parts, count: c.count }));
-if (flags.list) return result(rows.join('\n') || none, listing);
-if (!candidates.length) throw new Error(none);
-const pick = flags.pick ? Number(flags.pick[0]) : 1;
-if (!Number.isInteger(pick) || pick < 1 || pick > candidates.length) throw new Error(`--pick is 1 to ${candidates.length}`);
-const chosen = candidates[pick - 1];
-applyArrangement(circuit, pos, chosen);
-return result(`arranged ${pos.join(', ')} ${describe(chosen)}`, listing[pick - 1], true);
 }
 if (cmd === 'figures') {
 if (flags.arrange) {
@@ -26284,7 +25635,6 @@ __exports.inverseTransform = inverseTransform;
 __exports.rectFromPoints = rectFromPoints;
 __exports.rectUnion = rectUnion;
 __exports.rectsOverlap = rectsOverlap;
-__exports.segmentCrossesRect = segmentCrossesRect;
 __exports.distanceToSegment = distanceToSegment;
 __exports.segmentsIntersect = segmentsIntersect;
 __exports.fmt = fmt;
@@ -26364,19 +25714,6 @@ return rectFromPoints(pts);
 }
 function rectsOverlap(a, b) {
 return !(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);
-}
-function segmentCrossesRect(a, b, r) {
-const x0 = Math.min(a.x, b.x);
-const x1 = Math.max(a.x, b.x);
-const y0 = Math.min(a.y, b.y);
-const y1 = Math.max(a.y, b.y);
-if (a.x === b.x) {
-return x0 > r.x && x0 < r.x + r.w && y0 < r.y + r.h && y1 > r.y;
-}
-if (a.y === b.y) {
-return y0 > r.y && y0 < r.y + r.h && x0 < r.x + r.w && x1 > r.x;
-}
-return false;
 }
 function distanceToSegment(p, a, b) {
 const dx = b.x - a.x;
@@ -44834,255 +44171,6 @@ __exports.bipolar = bipolar;
 __exports.sameEdge = sameEdge;
 };
 
-__modules["src/core/topology-match.js"] = function (__require, __exports) {
-__exports.findTopology = findTopology;
-__exports.wiresJoining = wiresJoining;
-let isReferenceMarker; __bind(() => { ({ isReferenceMarker } = __require("src/core/model.js")); });
-const REVERSIBLE = new Set(['resistor', 'capacitor']);
-const MATCH_LIMIT = 400;
-const FREE = Symbol('free');
-const STEP_LIMIT = 200000;
-function shapeKey(component) {
-const pins = component.terminalDefs.map((t) => {
-const p = component.localTerminal(t.name);
-return `${t.name}@${p.x},${p.y}`;
-});
-return `${component.type}|${pins.join(';')}`;
-}
-function pinMaps(component) {
-const names = component.terminalDefs.map((t) => t.name);
-const identity = new Map(names.map((n) => [n, n]));
-if (!REVERSIBLE.has(component.type) || names.length !== 2) return [{ pins: identity, swapped: false }];
-return [{ pins: identity, swapped: false }, { pins: new Map([[names[0], names[1]], [names[1], names[0]]]), swapped: true }];
-}
-function topologyIndex(circuit) {
-const pinNet = new Map();
-const netPins = new Map();
-for (const net of circuit.nets.values()) {
-const group = circuit.netGroupKey(net);
-for (const t of net.terminals) {
-const key = `${t.comp}.${t.term}`;
-if (pinNet.has(key)) continue;
-pinNet.set(key, group);
-if (!netPins.has(group)) netPins.set(group, []);
-netPins.get(group).push(t);
-}
-}
-const byShape = new Map();
-const shapes = new Map();
-for (const component of circuit.components.values()) {
-if (component.type === 'solder') continue;
-const shape = shapeKey(component);
-shapes.set(component.refdes, shape);
-if (!byShape.has(shape)) byShape.set(shape, []);
-byShape.get(shape).push(component.refdes);
-}
-const netOf = (refdes, term) => pinNet.get(`${refdes}.${term}`) ?? `~${refdes}.${term}`;
-return { circuit, byShape, shapes, netPins, netOf };
-}
-function searchOrder(target, refs, source) {
-const remaining = new Set(refs);
-const order = [];
-const rarity = (ref) => source.byShape.get(target.shapes.get(ref))?.length ?? 0;
-const netsOf = (ref) => target.circuit.components.get(ref).terminalDefs.map((t) => target.netOf(ref, t.name));
-while (remaining.size) {
-const placedNets = new Set(order.flatMap(netsOf));
-const linked = [...remaining].filter((ref) => netsOf(ref).some((n) => placedNets.has(n)));
-const pool = linked.length ? linked : [...remaining];
-pool.sort((a, b) => rarity(a) - rarity(b) || a.localeCompare(b));
-order.push(pool[0]);
-remaining.delete(pool[0]);
-}
-return order;
-}
-function findTopology(targetCircuit, refs, sourceCircuit, { exclude = [], limit = MATCH_LIMIT, alone: drawnAlone = true } = {}) {
-const parts = refs.filter((ref) => targetCircuit.components.get(ref)?.type !== 'solder');
-if (!parts.length || parts.some((ref) => !targetCircuit.components.has(ref))) return [];
-const target = topologyIndex(targetCircuit);
-const source = sourceCircuit === targetCircuit ? target : topologyIndex(sourceCircuit);
-if (parts.some((ref) => !source.byShape.has(target.shapes.get(ref)))) return [];
-const excluded = new Set(exclude);
-const order = searchOrder(target, parts, source);
-const pins = new Map(order.map((ref) => [ref, targetCircuit.components.get(ref).terminalDefs.map((t) => t.name)]));
-const maps = new Map(order.map((ref) => [ref, pinMaps(targetCircuit.components.get(ref))]));
-const netMap = new Map();
-const netBack = new Map();
-const assigned = new Map();
-const used = new Set();
-const found = [];
-let steps = 0;
-const candidatesFor = (ref) => {
-const shaped = source.byShape.get(target.shapes.get(ref)) || [];
-for (const term of pins.get(ref)) {
-const mapped = netMap.get(target.netOf(ref, term));
-if (mapped === undefined) continue;
-const shape = target.shapes.get(ref);
-const onNet = (source.netPins.get(mapped) || []).map((t) => t.comp);
-return [...new Set(onNet)].filter((comp) => source.shapes.get(comp) === shape);
-}
-return shaped;
-};
-const bodies = [...sourceCircuit.components.values()].filter((c) => c.type !== 'solder' && !isReferenceMarker(c)).map((c) => [c.refdes, c.bboxWorld()]);
-const alone = (map) => {
-const mapped = new Set([...map.values()].map((p) => p.refdes));
-let box = null;
-for (const [ref, r] of bodies) {
-if (!mapped.has(ref)) continue;
-box = box ? { x0: Math.min(box.x0, r.x), y0: Math.min(box.y0, r.y), x1: Math.max(box.x1, r.x + r.w), y1: Math.max(box.y1, r.y + r.h) }
-: { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h };
-}
-if (!box) return true;
-return !bodies.some(([ref, r]) => !mapped.has(ref)
-&& r.x < box.x1 && r.x + r.w > box.x0 && r.y < box.y1 && r.y + r.h > box.y0);
-};
-const visit = (index) => {
-if (found.length >= limit || ++steps > STEP_LIMIT) return;
-if (index === order.length) {
-if (!drawnAlone || alone(assigned)) found.push({ parts: new Map(assigned) });
-return;
-}
-const ref = order[index];
-for (const candidate of candidatesFor(ref)) {
-if (used.has(candidate) || excluded.has(candidate)) continue;
-for (const map of maps.get(ref)) {
-const bound = [];
-const reserved = [];
-let fits = true;
-for (const term of pins.get(ref)) {
-const from = target.netOf(ref, term);
-const to = source.netOf(candidate, map.pins.get(term));
-if (from.startsWith('~')) {
-if (netBack.has(to) && netBack.get(to) !== FREE) { fits = false; break; }
-if (!netBack.has(to)) { netBack.set(to, FREE); reserved.push(to); }
-continue;
-}
-const known = netMap.get(from);
-if (known !== undefined) {
-if (known !== to) { fits = false; break; }
-continue;
-}
-if (netBack.has(to)) { fits = false; break; }
-netMap.set(from, to);
-netBack.set(to, from);
-bound.push(from);
-}
-if (fits) {
-assigned.set(ref, { refdes: candidate, swapped: map.swapped });
-used.add(candidate);
-visit(index + 1);
-used.delete(candidate);
-assigned.delete(ref);
-}
-for (const from of bound) {
-netBack.delete(netMap.get(from));
-netMap.delete(from);
-}
-for (const to of reserved) netBack.delete(to);
-if (found.length >= limit || steps > STEP_LIMIT) return;
-}
-}
-};
-visit(0);
-return found;
-}
-const pointKey = (p) => `${p.x},${p.y}`;
-function onSegment(p, a, b) {
-if (a.x === b.x) return p.x === a.x && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
-if (a.y === b.y) return p.y === a.y && p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x);
-const cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
-return cross === 0 && p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x)
-&& p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
-}
-function wiresJoining(paths, keep) {
-const kept = new Map(keep.map((p) => [pointKey(p), p]));
-if (kept.size <= 1) return [];
-const marks = [...kept.values(), ...paths.flat()];
-const adjacency = new Map();
-const node = (p) => {
-const key = pointKey(p);
-if (!adjacency.has(key)) adjacency.set(key, { point: { x: p.x, y: p.y }, next: new Set() });
-return adjacency.get(key);
-};
-for (const path of paths) {
-for (let i = 1; i < path.length; i++) {
-const a = path[i - 1];
-const b = path[i];
-if (a.x === b.x && a.y === b.y) continue;
-const stops = [a, b, ...marks.filter((p) => onSegment(p, a, b))];
-const unique = [...new Map(stops.map((p) => [pointKey(p), p])).values()];
-unique.sort((u, v) => Math.hypot(u.x - a.x, u.y - a.y) - Math.hypot(v.x - a.x, v.y - a.y));
-for (let k = 1; k < unique.length; k++) {
-const u = node(unique[k - 1]);
-const v = node(unique[k]);
-u.next.add(pointKey(v.point));
-v.next.add(pointKey(u.point));
-}
-}
-}
-for (const key of kept.keys()) if (!adjacency.has(key)) return null;
-const leaves = [...adjacency.keys()].filter((key) => adjacency.get(key).next.size <= 1 && !kept.has(key));
-while (leaves.length) {
-const key = leaves.pop();
-const entry = adjacency.get(key);
-if (!entry) continue;
-for (const other of entry.next) {
-const neighbour = adjacency.get(other);
-neighbour.next.delete(key);
-if (neighbour.next.size <= 1 && !kept.has(other)) leaves.push(other);
-}
-adjacency.delete(key);
-}
-const start = kept.keys().next().value;
-const seen = new Set([start]);
-const queue = [start];
-while (queue.length) {
-for (const other of adjacency.get(queue.pop()).next) if (!seen.has(other)) { seen.add(other); queue.push(other); }
-}
-for (const key of kept.keys()) if (!seen.has(key)) return null;
-const isStop = (key) => kept.has(key) || adjacency.get(key).next.size !== 2;
-const walked = new Set();
-const edge = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
-const polylines = [];
-const walkFrom = (from, first) => {
-const line = [adjacency.get(from).point];
-let previous = from;
-let current = first;
-walked.add(edge(from, first));
-while (true) {
-line.push(adjacency.get(current).point);
-if (isStop(current)) break;
-const next = [...adjacency.get(current).next].find((key) => key !== previous && !walked.has(edge(current, key)));
-if (!next) break;
-walked.add(edge(current, next));
-previous = current;
-current = next;
-}
-polylines.push(straightened(line));
-};
-const keys = [...adjacency.keys()].sort();
-for (const key of keys) {
-if (!isStop(key)) continue;
-for (const other of [...adjacency.get(key).next].sort()) if (!walked.has(edge(key, other))) walkFrom(key, other);
-}
-for (const key of keys) {
-for (const other of [...adjacency.get(key).next].sort()) if (!walked.has(edge(key, other))) walkFrom(key, other);
-}
-return polylines;
-}
-function straightened(line) {
-const out = [line[0]];
-for (let i = 1; i < line.length - 1; i++) {
-const a = out.at(-1);
-const b = line[i];
-const c = line[i + 1];
-if ((b.x - a.x) * (c.y - b.y) === (b.y - a.y) * (c.x - b.x)) continue;
-out.push(b);
-}
-out.push(line.at(-1));
-return out;
-}
-};
-
 __modules["src/core/transfer-function.js"] = function (__require, __exports) {
 __exports.isTransferFunction = isTransferFunction;
 __exports.isCoefficientBlock = isCoefficientBlock;
@@ -49223,452 +48311,6 @@ removeEntry: (name) => files.remove(name),
 }
 };
 
-__modules["src/web/arrange-suggest.js"] = function (__require, __exports) {
-__exports.arrangeSuggestionsOn = arrangeSuggestionsOn;
-__exports.setArrangeSuggestions = setArrangeSuggestions;
-__exports.noteDrawingEdit = noteDrawingEdit;
-__exports.noteDrawingReplaced = noteDrawingReplaced;
-__exports.acceptArrangeSuggestion = acceptArrangeSuggestion;
-__exports.dismissArrangeSuggestion = dismissArrangeSuggestion;
-__exports.arrangeSuggestionHint = arrangeSuggestionHint;
-__exports.mountArrangeSuggestion = mountArrangeSuggestion;
-__exports.syncArrangeSuggestion = syncArrangeSuggestion;
-__exports.installArrangeSuggestions = installArrangeSuggestions;
-__exports.arrangeSuggestionState = arrangeSuggestionState;
-let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
-let applyArrangement, arrangeableRefs, cellDrawing, cellsIn; __bind(() => { ({ applyArrangement, arrangeableRefs, cellDrawing, cellsIn } = __require("src/core/arrange.js")); });
-let cellPatterns; __bind(() => { ({ cellPatterns } = __require("src/core/arrange-builtins.js")); });
-let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
-let componentShapeSvg; __bind(() => { ({ componentShapeSvg } = __require("src/core/render.js")); });
-let workspaceDesigns; __bind(() => { ({ workspaceDesigns } = __require("src/web/arrange-ui.js")); });
-let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
-let arrangeSuggestionsButton; __bind(() => { ({ arrangeSuggestionsButton } = __require("src/web/elements.js")); });
-let markModelChanged, onDocumentShown, recordHistoryEntry, render, setSelection, snapshot; __bind(() => { ({ markModelChanged, onDocumentShown, recordHistoryEntry, render, setSelection, snapshot } = __require("src/web/main.js")); });
-let hintLine, logLine; __bind(() => { ({ hintLine, logLine } = __require("src/web/status-bar-ui.js")); });
-const SETTING_KEY = 'mosfeteer.arrangeSuggestions';
-const SETTLE_MS = 400;
-let on = (() => {
-try { return globalThis.localStorage?.getItem(SETTING_KEY) === '1'; } catch { return false; }
-})();
-let seen = null;
-let dismissed = new Set();
-let timer = 0;
-let looking = 0;
-let suggestion = null;
-let layerEl = null;
-let layerKey = '';
-const cellKey = (cell) => `${cell.name}:${cell.refs.join(',')}`;
-function arrangeSuggestionsOn() {
-return on;
-}
-function setArrangeSuggestions(next) {
-on = !!next;
-try { globalThis.localStorage?.setItem(SETTING_KEY, on ? '1' : ''); } catch { }
-arrangeSuggestionsButton?.setAttribute('aria-checked', String(on));
-hintLine(on ? 'arrange suggestions on' : 'arrange suggestions off');
-if (on) noteTip('arrange-suggestions-on');
-if (!on) clearSuggestion();
-rememberCells();
-}
-function rememberCells() {
-clearTimeout(timer);
-looking += 1;
-const circuit = editor.circuit;
-seen = on && circuit ? new Set(cellsIn(circuit, arrangeableRefs(circuit, [...circuit.components.keys()]), cellPatterns()).map(cellKey)) : null;
-}
-function arrangeSuggestion() {
-if (suggestion && (suggestion.revision !== editor.modelRevision || suggestion.circuit !== editor.circuit)) clearSuggestion({ quiet: true });
-return suggestion;
-}
-function clearSuggestion({ quiet = false } = {}) {
-if (!suggestion) return;
-dismissed.add(suggestion.key);
-suggestion = null;
-if (!quiet) render();
-}
-function noteDrawingEdit() {
-if (!on) return;
-clearSuggestion({ quiet: true });
-clearTimeout(timer);
-timer = setTimeout(() => void look(), SETTLE_MS);
-}
-async function look() {
-const ticket = ++looking;
-const circuit = editor.circuit;
-const revision = editor.modelRevision;
-const cells = cellsIn(circuit, arrangeableRefs(circuit, [...circuit.components.keys()]), cellPatterns());
-const fresh = seen ? cells.filter((cell) => !seen.has(cellKey(cell)) && !dismissed.has(cellKey(cell))) : [];
-seen = new Set(cells.map(cellKey));
-if (!fresh.length) return;
-const sources = [{ circuit, name: 'this design' }, ...await workspaceDesigns()];
-if (ticket !== looking || circuit !== editor.circuit || revision !== editor.modelRevision) return;
-for (const cell of fresh) {
-const best = cellDrawing(circuit, cell, sources, { exact: true });
-if (!best) continue;
-const preview = loadDocument(circuit.toJSON());
-try { applyArrangement(preview, best.refs, best.candidate); } catch { continue; }
-const { candidate } = best;
-const own = new Set(cell.map.values());
-const names = (list) => best.refs.map((ref, i) => [ref, list[i]]).filter(([ref]) => own.has(ref)).map(([, name]) => name).join(', ');
-const like = `like ${names(candidate.parts)} in ${candidate.source.current ? 'this design' : candidate.source.name}`;
-suggestion = {
-key: cellKey(cell),
-circuit,
-revision,
-refs: best.refs,
-candidate,
-preview,
-text: `${names(best.refs)} make a ${cell.name.replace(/^(N|P)MOS /, '')}. Arrange them ${like}`,
-done: `Arranged ${names(best.refs)} ${like}.`,
-};
-render();
-return;
-}
-}
-function noteDrawingReplaced() {
-suggestion = null;
-rememberCells();
-}
-function acceptArrangeSuggestion() {
-const standing = arrangeSuggestion();
-if (!standing) return false;
-suggestion = null;
-const before = snapshot();
-try {
-applyArrangement(editor.circuit, standing.refs, standing.candidate);
-} catch (error) {
-logLine(`Cannot arrange ${standing.refs.join(', ')}: ${error.message}`, 'error');
-render();
-return true;
-}
-recordHistoryEntry(before);
-markModelChanged();
-setSelection(standing.refs);
-logLine(standing.done);
-render();
-return true;
-}
-function dismissArrangeSuggestion() {
-if (!arrangeSuggestion()) return false;
-clearSuggestion();
-return true;
-}
-function arrangeSuggestionHint() {
-const standing = arrangeSuggestion();
-return standing ? `SUGGESTION: ${standing.text} · Tab to arrange · Esc to ignore` : null;
-}
-function mountArrangeSuggestion(svgEl) {
-layerEl = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-layerEl.setAttribute('class', 'arrange-suggestion');
-layerEl.setAttribute('pointer-events', 'none');
-svgEl.appendChild(layerEl);
-layerKey = '';
-}
-function suggestionSvg() {
-const standing = arrangeSuggestion();
-if (!standing) return '';
-const { preview, refs } = standing;
-const wanted = new Set(refs);
-const parts = refs.map((ref) => preview.components.get(ref)).filter(Boolean).map((c) => componentShapeSvg(c)).join('');
-const wires = [...preview.nets.values()]
-.filter((net) => net.terminals.some((t) => wanted.has(t.comp)))
-.flatMap((net) => net.paths())
-.map((path) => `<polyline points="${path.map((p) => `${p.x},${p.y}`).join(' ')}"/>`)
-.join('');
-return `${parts}<g class="arrange-suggestion-wires">${wires}</g>`;
-}
-function syncArrangeSuggestion() {
-if (!layerEl) return;
-const svg = suggestionSvg();
-if (svg === layerKey) return;
-layerKey = svg;
-layerEl.innerHTML = svg;
-}
-function installArrangeSuggestions() {
-arrangeSuggestionsButton?.addEventListener('click', () => setArrangeSuggestions(!on));
-arrangeSuggestionsButton?.setAttribute('aria-checked', String(on));
-onDocumentShown(() => {
-dismissed = new Set();
-suggestion = null;
-rememberCells();
-});
-}
-function arrangeSuggestionState() {
-const standing = arrangeSuggestion();
-return standing ? { refs: [...standing.refs], parts: [...standing.candidate.parts], source: standing.candidate.source.name, text: standing.text } : null;
-}
-};
-
-__modules["src/web/arrange-ui.js"] = function (__require, __exports) {
-__exports.workspaceDesigns = workspaceDesigns;
-__exports.openArrangePicker = openArrangePicker;
-__exports.arrangePickerState = arrangePickerState;
-__exports.noteSelectionForTips = noteSelectionForTips;
-let noteTip, tipWaiting; __bind(() => { ({ noteTip, tipWaiting } = __require("src/web/onboarding.js")); });
-let applyArrangement, arrangeableRefs, arrangementCandidates, cellsIn; __bind(() => { ({ applyArrangement, arrangeableRefs, arrangementCandidates, cellsIn } = __require("src/core/arrange.js")); });
-let builtInDrawings, cellPatterns; __bind(() => { ({ builtInDrawings, cellPatterns } = __require("src/core/arrange-builtins.js")); });
-let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
-let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
-let svgString; __bind(() => { ({ svgString } = __require("src/core/render.js")); });
-let DRAWING_EXPORT_OPTIONS; __bind(() => { ({ DRAWING_EXPORT_OPTIONS } = __require("src/core/selection-drawing.js")); });
-let persistence; __bind(() => { ({ persistence } = __require("src/web/document-session.js")); });
-let loadDesign; __bind(() => { ({ loadDesign } = __require("src/web/example-designs.js")); });
-let applyExportDarkTheme, svgDataUrl, withEmbeddedMathFont; __bind(() => { ({ applyExportDarkTheme, svgDataUrl, withEmbeddedMathFont } = __require("src/web/drawing-export.js")); });
-let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
-let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
-let applyJson, recordHistoryEntry, render, selectedComps, setSelection, snapshot; __bind(() => { ({ applyJson, recordHistoryEntry, render, selectedComps, setSelection, snapshot } = __require("src/web/main.js")); });
-let revisionTime; __bind(() => { ({ revisionTime } = __require("src/web/modified-time.js")); });
-let hintLine, logLine; __bind(() => { ({ hintLine, logLine } = __require("src/web/status-bar-ui.js")); });
-let darkTheme; __bind(() => { ({ darkTheme } = __require("src/web/dom.js")); });
-const designs = new Map();
-let picker = null;
-let opening = false;
-async function workspaceDesigns() {
-let workspace;
-try { workspace = await persistence.workspace(); } catch { return []; }
-const docs = (workspace.documents || []).filter((doc) => doc.kind === 'circuit' && !doc.locked && !doc.missing && doc.path !== editor.currentDocumentPath);
-const out = [];
-for (const doc of docs) {
-let entry = designs.get(doc.path);
-if (!entry || !doc.revision || entry.revision !== doc.revision) {
-try {
-entry = { revision: doc.revision, circuit: loadDocument((await loadDesign(doc)).state) };
-} catch {
-continue;
-}
-if (doc.revision) designs.set(doc.path, entry);
-}
-out.push({ circuit: entry.circuit, name: doc.name, path: doc.path, time: revisionTime(doc.revision) ?? 0 });
-}
-return out.sort((a, b) => b.time - a.time);
-}
-async function candidatePicture(candidate, refs, before) {
-let circuit = candidate.sourceCircuit;
-let shown = new Set(candidate.parts);
-if (candidate.cells) {
-circuit = loadDocument(JSON.parse(before));
-try { applyArrangement(circuit, refs, candidate); } catch { return null; }
-shown = new Set(refs);
-}
-let box = null;
-const grow = (r) => {
-if (!r || !(r.w > 0 || r.h > 0)) return;
-if (!box) { box = { ...r }; return; }
-const x = Math.min(box.x, r.x);
-const y = Math.min(box.y, r.y);
-box = { x, y, w: Math.max(box.x + box.w, r.x + r.w) - x, h: Math.max(box.y + box.h, r.y + r.h) - y };
-};
-for (const ref of shown) grow(circuit.components.get(ref)?.bboxWorld());
-for (const label of circuit.labels.values()) if (shown.has(label.owner)) grow(label.bbox());
-if (!box) return null;
-const viewport = { x: box.x - GRID, y: box.y - GRID, w: box.w + 2 * GRID, h: box.h + 2 * GRID };
-const ghostRefs = [...circuit.components.keys()].filter((ref) => !shown.has(ref));
-const svg = svgString(circuit, { ...DRAWING_EXPORT_OPTIONS, background: false, emptyHint: false, viewport, ghostRefs });
-const [light, darkSvg] = await Promise.all([withEmbeddedMathFont(svg), withEmbeddedMathFont(applyExportDarkTheme(svg))]);
-return { light: svgDataUrl(light), dark: svgDataUrl(darkSvg) };
-}
-function sourceName(candidate) {
-if (candidate.cells) return 'By cells';
-return candidate.source.current ? 'this design' : candidate.source.name;
-}
-function partsText(candidate) {
-if (candidate.cells) return candidate.cells.map((cell) => cell.name.replace(/^(N|P)MOS /, '')).join(', ');
-return candidate.source.builtIn ? 'built-in' : candidate.parts.join(', ');
-}
-function preview(index) {
-if (!picker) return;
-picker.index = index;
-applyJson(picker.before);
-picker.failed = null;
-try {
-applyArrangement(editor.circuit, picker.refs, picker.candidates[index]);
-} catch (error) {
-applyJson(picker.before);
-picker.failed = error.message;
-}
-setSelection(picker.refs);
-render();
-for (const [i, item] of picker.items.entries()) {
-item.classList.toggle('active', i === index);
-item.setAttribute('aria-selected', String(i === index));
-}
-picker.items[index]?.scrollIntoView?.({ block: 'nearest' });
-picker.note.textContent = picker.failed ? `Cannot draw it here: ${picker.failed}` : '';
-picker.note.hidden = !picker.failed;
-}
-function close() {
-if (!picker) return;
-picker.el.remove();
-window.removeEventListener('pointerdown', picker.outside, true);
-picker = null;
-canvasEl.focus({ preventScroll: true });
-}
-function choose(index = picker?.index) {
-if (!picker) return;
-if (index !== picker.index || picker.failed) preview(index);
-if (picker.failed) return;
-const { before, refs, candidates } = picker;
-const chosen = candidates[index];
-close();
-recordHistoryEntry(before);
-setSelection(refs);
-noteTip('arrange');
-logLine(chosen.cells
-? `${refs.join(', ')} arranged by cells: ${chosen.cells.map((cell) => `${cell.refs.join(', ')} like ${cell.like.parts.join(', ')} in ${cell.like.source.current ? 'this design' : cell.like.source.name}`).join('; ')}`
-: `${refs.join(', ')} arranged like ${chosen.parts.join(', ')} in ${sourceName(chosen)}`);
-render();
-}
-function cancel() {
-if (!picker) return;
-const { before, refs } = picker;
-close();
-applyJson(before);
-setSelection(refs);
-render();
-}
-function buildPicker(refs, before, candidates) {
-const el = document.createElement('div');
-el.className = 'arrange-picker glass';
-el.setAttribute('role', 'dialog');
-el.setAttribute('aria-label', 'Arrange like');
-el.tabIndex = -1;
-const heading = document.createElement('p');
-heading.className = 'arrange-picker-heading';
-heading.textContent = 'Arrange like';
-const list = document.createElement('div');
-list.className = 'arrange-picker-list';
-list.setAttribute('role', 'listbox');
-const note = document.createElement('p');
-note.className = 'arrange-picker-note';
-note.hidden = true;
-const items = candidates.map((candidate, index) => {
-const item = document.createElement('div');
-item.className = 'arrange-picker-item';
-item.setAttribute('role', 'option');
-const picture = document.createElement('img');
-picture.className = 'arrange-picker-picture';
-picture.alt = '';
-const caption = document.createElement('span');
-caption.className = 'arrange-picker-caption';
-const where = document.createElement('span');
-where.className = 'arrange-picker-source';
-where.textContent = sourceName(candidate);
-const parts = document.createElement('span');
-parts.className = 'arrange-picker-parts';
-parts.textContent = partsText(candidate);
-caption.append(where, parts);
-if (candidate.count > 1) {
-const count = document.createElement('span');
-count.className = 'arrange-picker-count';
-count.textContent = `×${candidate.count}`;
-caption.append(count);
-}
-const key = document.createElement('kbd');
-key.textContent = index < 9 ? String(index + 1) : '';
-item.append(key, picture, caption);
-item.addEventListener('mousemove', () => { if (picker && picker.index !== index) preview(index); });
-item.addEventListener('mousedown', (ev) => { ev.preventDefault(); choose(index); });
-void candidatePicture(candidate, refs, before).then((urls) => {
-if (!urls) return;
-picture.dataset.light = urls.light;
-picture.dataset.dark = urls.dark;
-picture.src = darkTheme() ? urls.dark : urls.light;
-});
-return item;
-});
-list.append(...items);
-el.append(heading, list, note);
-el.addEventListener('keydown', (ev) => {
-if (!picker) return;
-ev.stopPropagation();
-const n = picker.candidates.length;
-if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-ev.preventDefault();
-preview((picker.index + (ev.key === 'ArrowDown' ? 1 : -1) + n) % n);
-} else if (ev.key === 'Enter') {
-ev.preventDefault();
-choose();
-} else if (ev.key === 'Escape') {
-ev.preventDefault();
-cancel();
-} else if (/^[1-9]$/.test(ev.key) && Number(ev.key) <= n) {
-ev.preventDefault();
-choose(Number(ev.key) - 1);
-}
-});
-document.body.appendChild(el);
-const pane = canvasEl.getBoundingClientRect();
-const rect = el.getBoundingClientRect();
-el.style.left = `${Math.max(8, pane.right - rect.width - 12)}px`;
-el.style.top = `${Math.max(8, pane.top + 12)}px`;
-return { el, items, note };
-}
-async function openArrangePicker() {
-if (picker || opening) return false;
-const refs = arrangeableRefs(editor.circuit, selectedComps().map((c) => c.refdes));
-if (refs.length < 2) {
-hintLine('Shift+Q arranges parts like another drawing of them: select two or more');
-return false;
-}
-opening = true;
-let found;
-try {
-const circuit = editor.circuit;
-const sources = [{ circuit, name: editor.currentCircuitName || 'this design' }, ...await workspaceDesigns(), ...builtInDrawings()];
-if (circuit !== editor.circuit || refs.some((ref) => !circuit.components.has(ref))) return false;
-found = arrangementCandidates(circuit, refs, sources, { patterns: cellPatterns() });
-} finally {
-opening = false;
-}
-const drawable = found.candidates.filter((candidate) => {
-try { applyArrangement(loadDocument(editor.circuit.toJSON()), refs, candidate); return true; } catch { return false; }
-});
-if (!drawable.length && found.candidates.length) {
-hintLine(`${refs.join(', ')} cannot be drawn here like the other drawings of them: no clear place, or a wire is left off`);
-return false;
-}
-found = { ...found, candidates: drawable };
-if (!found.candidates.length) {
-hintLine(found.alike
-? `${refs.join(', ')} are drawn like the other drawings of them already`
-: `No other drawing has ${refs.join(', ')} with the same connections`);
-return false;
-}
-if (found.candidates.some((c) => c.source.builtIn)) noteTip('arrange-built-in');
-const before = snapshot();
-const built = buildPicker(refs, before, found.candidates);
-picker = { refs, before, candidates: found.candidates, index: 0, failed: null, ...built };
-picker.outside = (ev) => { if (picker && !picker.el.contains(ev.target)) cancel(); };
-window.addEventListener('pointerdown', picker.outside, true);
-preview(0);
-picker.el.focus({ preventScroll: true });
-return true;
-}
-function arrangePickerState() {
-if (!picker) return null;
-return {
-refs: [...picker.refs],
-index: picker.index,
-failed: picker.failed,
-candidates: picker.candidates.map((c) => ({ source: sourceName(c), parts: [...c.parts], count: c.count, builtIn: c.source.builtIn, cells: c.cells?.map((cell) => cell.name) || null })),
-};
-}
-let selectionSeen = '';
-function noteSelectionForTips() {
-if (!tipWaiting('arrange-like')) return;
-const refs = [...editor.multi];
-const seen = refs.sort().join(',');
-if (seen === selectionSeen) return;
-selectionSeen = seen;
-if (picker || refs.length < 2 || refs.length > 24) return;
-const circuit = editor.circuit;
-setTimeout(() => {
-if (picker || editor.circuit !== circuit) return;
-if (cellsIn(circuit, refs.filter((ref) => circuit.components.has(ref)), cellPatterns()).length) noteTip('cell-selected');
-});
-}
-};
-
 __modules["src/web/atlas-arrange.js"] = function (__require, __exports) {
 __exports.arrangeAtlas = arrangeAtlas;
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
@@ -52443,20 +51085,17 @@ __exports.openAtlas = openAtlas;
 __exports.leaveAtlasNow = leaveAtlasNow;
 __exports.toggleAtlas = toggleAtlas;
 __exports.toggleSymbolSheet = toggleSymbolSheet;
-__exports.toggleBuiltInDrawings = toggleBuiltInDrawings;
 __exports.onAtlasKey = onAtlasKey;
 __exports.installAtlas = installAtlas;
 let loadDocument, relinkDocumentState; __bind(() => { ({ loadDocument, relinkDocumentState } = __require("src/core/document.js")); });
 let relinkNotes; __bind(() => { ({ relinkNotes } = __require("src/core/notes.js")); });
 let showNotes; __bind(() => { ({ showNotes } = __require("src/web/notes-window.js")); });
-let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 let brokenLinkPlaces, brokenLinks; __bind(() => { ({ brokenLinkPlaces, brokenLinks } = __require("src/core/workspace-check.js")); });
 let editInPlace, el, darkTheme; __bind(() => { ({ editInPlace, element: el, darkTheme } = __require("src/web/dom.js")); });
 let svgString, wireHopsOn; __bind(() => { ({ svgString, wireHopsOn } = __require("src/core/render.js")); });
 let designIndex, parseTags, searchDesign, tagsText; __bind(() => { ({ designIndex, parseTags, searchDesign, tagsText } = __require("src/core/design-index.js")); });
 let DRAWING_EXPORT_OPTIONS; __bind(() => { ({ DRAWING_EXPORT_OPTIONS } = __require("src/core/selection-drawing.js")); });
 let symbolSheet; __bind(() => { ({ symbolSheet } = __require("src/core/symbol-sheet.js")); });
-let builtInDrawings; __bind(() => { ({ builtInDrawings } = __require("src/core/arrange-builtins.js")); });
 let GRID, snap, ceilGrid, floorGrid; __bind(() => { ({ GRID, snap, ceilGrid, floorGrid } = __require("src/core/grid.js")); });
 let applyExportDarkTheme, usesMathFont, withEmbeddedMathFont; __bind(() => { ({ applyExportDarkTheme, usesMathFont, withEmbeddedMathFont } = __require("src/web/drawing-export.js")); });
 let relatednessOf; __bind(() => { ({ relatednessOf } = __require("src/core/design-related.js")); });
@@ -52545,9 +51184,8 @@ let lastQuery = '';
 const HINTS = {
 workspace: 'Drag to move · Double-click to open · / to search · F to see all · Shift+Backspace to go back · ? for all keys',
 symbols: 'All symbols · Drag to move · F to see all · Esc to go back · ? for all keys',
-drawings: 'The built-in drawings that Shift+Q uses · Drag to move · F to see all · Esc to go back',
 };
-const isSheet = (source) => source === 'symbols' || source === 'drawings';
+const isSheet = (source) => source === 'symbols';
 const MAX_VECTOR_TILES = 6;
 const MAX_BITMAPS = { medium: 128 };
 const ZOOM_IN_PX_PER_UNIT = 3;
@@ -52737,27 +51375,17 @@ const index = designIndex(circuit);
 if (key) await Promise.all([cached ? null : cachePut(key, svg), cachePut(indexKey, index)]);
 return { svg, index, revision: documentInfo.revision };
 }
-function loadDrawings() {
-noteTip('built-in-drawings-open');
-const drawings = builtInDrawings();
-return showSheet('Built-in drawings', drawings.map(({ circuit, name }, index) => ({ id: `drawing-${index}`, name, circuit })), `${drawings.length} built-in drawings`);
-}
 function loadSymbols() {
 const circuit = symbolSheet();
-return showSheet('Symbols', [{ id: 'symbols', name: 'Symbols', circuit }], `${circuit.components.size} symbols`,
-([{ id, box }]) => ({ tiles: [{ id, ...box }], bounds: { ...box } }));
-}
-function showSheet(title, drawings, status, place = placeDrawings) {
-titleEl.textContent = title;
+const svg = drawingSvg(circuit);
+const box = viewBoxOf(svg);
+titleEl.textContent = 'Symbols';
 scheduleToolbarFit();
 titleEl.title = '';
-const entries = drawings.map(({ id, name, circuit }) => {
-const svg = drawingSvg(circuit);
-return { id, name, path: null, revision: null, current: false, svg, box: viewBoxOf(svg) };
-});
-state.entries = new Map(entries.map((entry) => [entry.id, entry]));
-({ tiles: state.tiles, bounds: state.bounds } = place(entries));
-restStatus(status);
+state.entries = new Map([['symbols', { id: 'symbols', name: 'Symbols', path: null, revision: null, current: false, svg, box }]]);
+state.tiles = [{ id: 'symbols', ...box }];
+state.bounds = { ...box };
+restStatus(`${circuit.components.size} symbols`);
 return true;
 }
 const LOAD_SLICE_MS = 100;
@@ -54944,7 +53572,7 @@ state.editorAway = slideChrome(document.body, true);
 }
 let ready = false;
 try {
-ready = source === 'symbols' ? loadSymbols() : source === 'drawings' ? loadDrawings() : await loadWorkspace(generation);
+ready = source === 'symbols' ? loadSymbols() : await loadWorkspace(generation);
 } catch (err) {
 logLine(`Cannot show the workspace: ${err.message}`, 'error');
 }
@@ -55098,10 +53726,6 @@ else void openAtlas();
 function toggleSymbolSheet() {
 if (state) void closeAtlas();
 else void openAtlas({ source: 'symbols' });
-}
-function toggleBuiltInDrawings() {
-if (state) void closeAtlas();
-else void openAtlas({ source: 'drawings' });
 }
 async function openTile(tile, { select = null } = {}) {
 clearTimeout(state.arrangeTimer);
@@ -55553,7 +54177,6 @@ stepMatch(1);
 }
 });
 document.getElementById('btn-symbols').addEventListener('click', () => void openAtlas({ source: 'symbols' }));
-document.getElementById('btn-built-in-drawings').addEventListener('click', () => void openAtlas({ source: 'drawings' }));
 new MutationObserver(() => requestDraw()).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 }
 };
@@ -58649,7 +57272,6 @@ let wireHopsOn; __bind(() => { ({ wireHopsOn } = __require("src/core/render.js")
 let toggleTheme, setGrid, setCrosshair, setGuides, setWireHops; __bind(() => { ({ toggleTheme, setGrid, setCrosshair, setGuides, setWireHops } = __require("src/web/toolbar-ui.js")); });
 let netBeamsShown, setNetBeams; __bind(() => { ({ netBeamsShown, setNetBeams } = __require("src/web/net-beams.js")); });
 let picturesFollowTheme, setPicturesFollowTheme; __bind(() => { ({ picturesFollowTheme, setPicturesFollowTheme } = __require("src/web/picture-theme.js")); });
-let arrangeSuggestionsOn, setArrangeSuggestions; __bind(() => { ({ arrangeSuggestionsOn, setArrangeSuggestions } = __require("src/web/arrange-suggest.js")); });
 let setSymmetryAxis, symmetryAxis; __bind(() => { ({ setSymmetryAxis, symmetryAxis } = __require("src/web/symmetry-axis.js")); });
 let setSidePanelVisible, sidePanelVisible; __bind(() => { ({ setSidePanelVisible, sidePanelVisible } = __require("src/web/side-panel.js")); });
 let toggleAnalysisDock; __bind(() => { ({ toggleAnalysisDock } = __require("src/web/analysis-ui.js")); });
@@ -58658,13 +57280,12 @@ let fitView, fitSelection; __bind(() => { ({ fitView, fitSelection } = __require
 let showHelp; __bind(() => { ({ showHelp } = __require("src/web/help.js")); });
 let runCheck; __bind(() => { ({ runCheck } = __require("src/web/design-check-ui.js")); });
 let openFind, openReplace; __bind(() => { ({ openFind, openReplace } = __require("src/web/find-replace-ui.js")); });
-let toggleAtlas, toggleBuiltInDrawings, toggleSymbolSheet; __bind(() => { ({ toggleAtlas, toggleBuiltInDrawings, toggleSymbolSheet } = __require("src/web/atlas.js")); });
+let toggleAtlas, toggleSymbolSheet; __bind(() => { ({ toggleAtlas, toggleSymbolSheet } = __require("src/web/atlas.js")); });
 let activateAlign, activateAnnotation, activateCopy, activateEquation, activateTable, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateShapeAnnotation, activateWire, applyLayoutPlan, deleteSelection, editSelectionText, layoutPlan, redo, render, restackSelected, runLine, selectAll, selectedTransform, stubSelection, openSwap, tidyNow, undo; __bind(() => { ({ activateAlign, activateAnnotation, activateCopy, activateEquation, activateTable, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateShapeAnnotation, activateWire, applyLayoutPlan, deleteSelection, editSelectionText, layoutPlan, redo, render, restackSelected, runLine, selectAll, selectedTransform, stubSelection, openSwap, tidyNow, undo } = __require("src/web/main.js")); });
 let joinSelectedLines, removeAllNetHighlights; __bind(() => { ({ joinSelectedLines, removeAllNetHighlights } = __require("src/web/annotation-tools.js")); });
 let enterLinkedDesign, leaveLinkedDesign, toggleAllLinkBubbles, toggleLinkBubbles; __bind(() => { ({ enterLinkedDesign, leaveLinkedDesign, toggleAllLinkBubbles, toggleLinkBubbles } = __require("src/web/hierarchy.js")); });
 let copyAsImage; __bind(() => { ({ copyAsImage } = __require("src/web/export-ui.js")); });
 let pasteClipboard; __bind(() => { ({ pasteClipboard } = __require("src/web/copy-paste.js")); });
-let openArrangePicker; __bind(() => { ({ openArrangePicker } = __require("src/web/arrange-ui.js")); });
 let referenceWindowsShown, toggleReferenceWindows; __bind(() => { ({ referenceWindowsShown, toggleReferenceWindows } = __require("src/web/reference-window.js")); });
 let calculatorShown, toggleCalculator; __bind(() => { ({ calculatorShown, toggleCalculator } = __require("src/web/calculator-window.js")); });
 let notesShown, toggleNotes; __bind(() => { ({ notesShown, toggleNotes } = __require("src/web/notes-window.js")); });
@@ -58709,14 +57330,12 @@ tips: (state) => toggleTo(state, checked(tipsButton), () => tipsButton?.click())
 'hardware-acceleration': (state) => toggleTo(state, checked(hardwareAccelerationButton), () => hardwareAccelerationButton?.click()),
 'net-beams': (state) => setNetBeams(state ?? !netBeamsShown()),
 'invert-pictures': (state) => setPicturesFollowTheme(state ?? !picturesFollowTheme()),
-'arrange-suggestions': (state) => setArrangeSuggestions(state ?? !arrangeSuggestionsOn()),
 trackpad: (state) => toggleTo(state, checked(scrollSchemeButton), () => scrollSchemeButton?.click()),
 'page-guide': (state) => (state
 ? document.querySelector(`[data-page-guide="${state === 'none' ? '' : state}"]`)?.click()
 : openMenu('btn-settings')),
 atlas: () => toggleAtlas(),
 symbols: () => toggleSymbolSheet(),
-'built-in-drawings': () => toggleBuiltInDrawings(),
 fit: () => fitView({ animate: true }),
 'fit-selection': () => fitSelection({ animate: true }),
 shortcuts: () => showHelp('keys'),
@@ -58771,7 +57390,6 @@ highlight: () => activateHighlight(),
 'clear-highlights': () => removeAllNetHighlights(),
 stubs: () => stubSelection(),
 swap: () => openSwap(),
-'arrange-like': () => void openArrangePicker(),
 'symmetry-axis': (direction) => setSymmetryAxis(/^off/i.test(direction || '') || (!direction && symmetryAxis()) ? null : /^h/i.test(direction || '') ? 'mirrorY' : 'mirrorX'),
 tidy: () => tidyNow(),
 edit: () => editSelectionText(),
@@ -58956,14 +57574,12 @@ const EDITOR_COMMANDS = [
 { name: 'tips', aliases: ['hints'], toggle: true, help: 'turn the corner tips on or off' },
 { name: 'reduce-motion', aliases: ['reduce-animations', 'reduced-motion'], toggle: true, help: 'reduce animations: no zooms, slides, or flashes (Settings)' },
 { name: 'hardware-acceleration', aliases: ['gpu'], toggle: true, help: 'use the graphics processor (GPU), if there is one, for the Atlas and the net beams (Settings)' },
-{ name: 'arrange-suggestions', aliases: ['suggestions', 'suggest'], toggle: true, help: 'when you complete a pair or a cell, offer to arrange it as in your other drawings (Settings)' },
 { name: 'invert-pictures', aliases: ['pictures-follow-theme', 'invert-images', 'dark-pictures'], toggle: true, help: 'in the dark theme, invert pictures on a light background (Settings)' },
 { name: 'net-beams', aliases: ['beams', 'flight-lines', 'net-flight-lines'], toggle: true, help: 'beams from a hovered net to the nets its name connects (Settings)' },
 { name: 'trackpad', aliases: ['scrolling', 'scroll', 'touchpad'], toggle: true, help: 'two-finger scroll pans and pinch zooms; off: the wheel zooms' },
 { name: 'page-guide', aliases: ['pageguide', 'column', 'ieee'], choices: ['none', 'ieee-1col', 'ieee-2col', 'a4', 'custom'], help: 'frame the drawing for a page: none, ieee-1col, ieee-2col, a4, or custom' },
 { name: 'atlas', aliases: ['atlas-view', 'collage', 'overview', 'gallery', 'all-designs'], help: 'all designs in the workspace, at their real size (Shift+Backspace)' },
 { name: 'symbols', aliases: ['symbol-sheet', 'symbol-reference', 'library', 'legend'], help: 'all symbols as the registry draws them (Learn → Symbols)' },
-{ name: 'built-in-drawings', aliases: ['drawings', 'cells', 'built-in-cells'], help: 'the built-in drawings that Shift+Q uses to arrange parts (Learn → Symbols)' },
 { name: 'fit', aliases: ['zoom-fit', 'zoom', 'fit-view'], help: 'fit the view to the drawing (f)' },
 { name: 'fit-selection', aliases: ['zoom-selection', 'zoom-to-selection'], help: 'zoom to the selection (Shift+F)' },
 { name: 'shortcuts', aliases: ['keys', 'keybindings', 'hotkeys', 'cheatsheet', 'keymap'], help: 'show the keyboard shortcuts (?)' },
@@ -59020,7 +57636,6 @@ const EDITOR_COMMANDS = [
 { name: 'stubs', aliases: ['wire-stubs'], canvas: true, help: 'labeled wire stubs on the selected parts\' unconnected pins (Space)' },
 { name: 'swap', aliases: ['change-type', 'replace-part'], canvas: true, help: 'change the type of the selected parts and keep their wiring, or draw a box as a circle (z)' },
 { name: 'symmetry-axis', aliases: ['axis', 'mirror-axis', 'symmetric'], canvas: true, help: 'symmetry-axis [vertical|horizontal|off]: hold an axis through the selection; what is drawn on one side is drawn on the other (k)' },
-{ name: 'arrange-like', aliases: ['arrange-as', 'draw-like', 'redraw-like'], canvas: true, help: 'draw the selected parts as another drawing of them does (Shift+Q)' },
 { name: 'tidy', aliases: ['clean-up', 'cleanup', 'neaten', 'straighten'], canvas: true, help: 're-lay the selection\'s nets and move its crowded labels clear (Shift+T)' },
 { name: 'edit', aliases: ['edit-text', 'rename-selection'], canvas: true, help: 'edit the selected label or part name (t, =, F2)' },
 { name: 'sketch-tool', aliases: ['marker', 'whiteboard', 'scribble', 'draw'], canvas: true, help: 'the Sketch tool: draw over the design with a marker; Esc hides the sketch (j)' },
@@ -59055,7 +57670,6 @@ const DOCUMENT_COMMANDS = [
 { name: 'stubs', aliases: ['stub'], help: 'stubs <refdes> ... (labeled wire stubs)' },
 { name: 'swap', help: 'swap <refdes> [type] (change the type of a part and keep its wiring)' },
 { name: 'synthesize', aliases: ['synthesise', 'synth', 'logic-synthesis'], help: 'synthesize logic A B Y=0110 ... [--style nand] [--gates ...] [--max-inputs 2|3] (gates for a truth table: 0, 1, Z, - per row)' },
-{ name: 'arrange', help: 'arrange <refdes> ... [--list] [--pick N] (draw the parts as another drawing of them does)' },
 { name: 'notes', help: 'notes set|append TEXT, notes clear (the design\'s notes, Markdown)' },
 { name: 'tag', aliases: ['tags', 'label-design'], help: 'tag add|rm|set NAME ... (the design\'s tags; the Atlas search finds them)' },
 { name: 'fix', aliases: ['autofix', 'repair'], help: 'fix (apply the safe Design Check repairs)' },
@@ -59724,7 +58338,6 @@ let appendLinkContextItems, linkBubbleAt, openLinkBubbleMenu; __bind(() => { ({ 
 let appendBeatContextItems, plainMarkup; __bind(() => { ({ appendBeatContextItems, plainMarkup } = __require("src/web/beats-ui.js")); });
 let copyAsImage; __bind(() => { ({ copyAsImage } = __require("src/web/export-ui.js")); });
 let openSwapPicker; __bind(() => { ({ openSwapPicker } = __require("src/web/insert-menu.js")); });
-let openArrangePicker; __bind(() => { ({ openArrangePicker } = __require("src/web/arrange-ui.js")); });
 let shortPlacementLabel; __bind(() => { ({ shortPlacementLabel } = __require("src/web/toolbar.js")); });
 let swapCandidates; __bind(() => { ({ swapCandidates } = __require("src/core/swap.js")); });
 let appendMarkupText; __bind(() => { ({ appendMarkupText } = __require("src/web/dom.js")); });
@@ -60459,9 +59072,6 @@ appendContextItem(group, 'Mirror horizontally', () => selectedTransform('mirror-
 appendContextItem(group, 'Mirror vertically', () => selectedTransform('mirror-y'), { shortcut: 'Ctrl/Cmd+R' });
 if (swapCandidates(comp.type).length) {
 appendContextItem(group, 'Change type…', afterMenu(() => openSwapPicker(selectedComps().length ? selectedComps() : [comp])), { shortcut: 'z' });
-}
-if (selectedComps().length > 1 && selectedComps().includes(comp)) {
-appendContextItem(group, 'Arrange like…', afterMenu(() => void openArrangePicker()), { shortcut: 'Shift+Q' });
 }
 appendLinkContextItems(group, comp);
 appendDrawingOnlyItem(group, comp);
@@ -64491,7 +63101,6 @@ get dark() { return (dark ??= svgDataUrl(embedMathFont(applyExportDarkTheme(svg)
 return { svg, box: { x, y, w, h }, href };
 }
 __exports.usesMathFont = usesMathFont;
-__exports.svgDataUrl = svgDataUrl;
 };
 
 __modules["src/web/e-series.js"] = function (__require, __exports) {
@@ -64816,7 +63425,6 @@ const hardwareAccelerationButton = document.getElementById('btn-hardware-acceler
 const wireHopsButton = document.getElementById('btn-wire-hops');
 const netBeamsButton = document.getElementById('btn-net-beams');
 const invertPicturesButton = document.getElementById('btn-invert-pictures');
-const arrangeSuggestionsButton = document.getElementById('btn-arrange-suggestions');
 const themeBtn = document.getElementById('btn-theme');
 const themeButtons = [themeBtn].filter(Boolean);
 const gridBtn = document.getElementById('btn-grid');
@@ -64922,7 +63530,6 @@ __exports.hardwareAccelerationButton = hardwareAccelerationButton;
 __exports.wireHopsButton = wireHopsButton;
 __exports.netBeamsButton = netBeamsButton;
 __exports.invertPicturesButton = invertPicturesButton;
-__exports.arrangeSuggestionsButton = arrangeSuggestionsButton;
 __exports.themeButtons = themeButtons;
 __exports.gridBtn = gridBtn;
 __exports.crosshairBtn = crosshairBtn;
@@ -68994,7 +67601,6 @@ start,
 return entry;
 }), reportExampleEntry());
 document.getElementById('btn-symbols')?.addEventListener('click', () => helpDialog.close(), true);
-document.getElementById('btn-built-in-drawings')?.addEventListener('click', () => helpDialog.close(), true);
 }
 };
 
@@ -70166,7 +68772,6 @@ rotate: '<path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M20 4v5h-5"/>',
 tools: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
 sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
 graduation: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2 9 2 12 0v-5M22 9v6"/>',
-sparkle: '<path d="M12 3c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.6-2.4-6.4-7-7 4.6-.6 6.4-2.4 7-7z"/><path d="M18.5 15.5c.2 1.6.9 2.3 2.5 2.5-1.6.2-2.3.9-2.5 2.5-.2-1.6-.9-2.3-2.5-2.5 1.6-.2 2.3-.9 2.5-2.5z"/>',
 lightbulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/>',
 trackpad: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 15h17M12 15v4"/>',
 'mirror-x': '<path d="M12 3v18" stroke-dasharray="2 2.4"/><path d="M9 7 4 17h5zM15 7l5 10h-5z"/>',
@@ -72863,13 +71468,11 @@ let toggleSelectedLabelFont, updateStyleControls, installStyleControls; __bind((
 let onInsertKey, rememberInsertType, updateInsertMenu, closeQuickAdd, openShapeSwapPicker, openSwapPicker; __bind(() => { ({ onInsertKey, rememberInsertType, updateInsertMenu, closeQuickAdd, openShapeSwapPicker, openSwapPicker } = __require("src/web/insert-menu.js")); });
 let editValues; __bind(() => { ({ editValues } = __require("src/web/value-edit.js")); });
 let beginPorts, installPortTool; __bind(() => { ({ beginPorts, installPortTool } = __require("src/web/port-tool.js")); });
-let noteSelectionForTips, openArrangePicker; __bind(() => { ({ noteSelectionForTips, openArrangePicker } = __require("src/web/arrange-ui.js")); });
 let toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeRailFlyouts, closeToolbarMenu, closeToolbarMenus; __bind(() => { ({ toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeRailFlyouts, closeToolbarMenu, closeToolbarMenus } = __require("src/web/toolbar-ui.js")); });
 let installNetBeams, mountNetBeams, syncNetBeams; __bind(() => { ({ installNetBeams, mountNetBeams, syncNetBeams } = __require("src/web/net-beams.js")); });
 let installPowerOn; __bind(() => { ({ installPowerOn } = __require("src/web/power-on.js")); });
 let installPictureTheme; __bind(() => { ({ installPictureTheme } = __require("src/web/picture-theme.js")); });
 let axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis, renderWaitsForMirror, syncSymmetryAxis; __bind(() => { ({ axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis, renderWaitsForMirror, syncSymmetryAxis } = __require("src/web/symmetry-axis.js")); });
-let acceptArrangeSuggestion, dismissArrangeSuggestion, installArrangeSuggestions, mountArrangeSuggestion, noteDrawingEdit, noteDrawingReplaced, syncArrangeSuggestion; __bind(() => { ({ acceptArrangeSuggestion, dismissArrangeSuggestion, installArrangeSuggestions, mountArrangeSuggestion, noteDrawingEdit, noteDrawingReplaced, syncArrangeSuggestion } = __require("src/web/arrange-suggest.js")); });
 let shortNetsAtPlacedSolder, askNameForNewNetNameConflict; __bind(() => { ({ shortNetsAtPlacedSolder, askNameForNewNetNameConflict } = __require("src/web/net-names.js")); });
 let installRenumberUi; __bind(() => { ({ installRenumberUi } = __require("src/web/renumber-ui.js")); });
 let installAiDialog, tryAnswer; __bind(() => { ({ installAiDialog, tryAnswer } = __require("src/web/ai-dialog.js")); });
@@ -73141,7 +71744,6 @@ rememberHistory(startSnapshot);
 future.length = 0;
 queueCommitFeedback(startSnapshot, feedback);
 askNameForNewNetNameConflict(startSnapshot);
-noteDrawingEdit();
 mirrorRecordedEdit(startSnapshot);
 }
 let paintedPan = null;
@@ -73255,7 +71857,6 @@ applyJson(target);
 settingsRestored(currentData, target);
 giveBackTool();
 if (keepAlign) keepAlign();
-noteDrawingReplaced();
 render();
 }
 const undo = () => stepHistory(true);
@@ -75008,7 +73609,6 @@ overlayEl = document.createElementNS('http://www.w3.org/2000/svg', 'g');
 overlayEl.setAttribute('class', 'editor-overlay');
 canvasSvgEl.appendChild(overlayEl);
 mountSymmetryAxis(canvasSvgEl);
-mountArrangeSuggestion(canvasSvgEl);
 mountNetBeams(canvasSvgEl);
 editor.snapLayerEl = document.createElementNS('http://www.w3.org/2000/svg', 'g');
 editor.snapLayerEl.setAttribute('class', 'snap-layer');
@@ -75154,9 +73754,7 @@ drawRubber();
 syncLinkBubbles();
 syncSnapPulse();
 syncNetBeams();
-syncArrangeSuggestion();
 syncSymmetryAxis();
-noteSelectionForTips();
 flushPendingCommitFeedback();
 mountCommitFeedback(canvasRebuilt);
 }
@@ -78510,7 +77108,6 @@ z: () => openSwap(),
 j: () => (labelMode === 'sketch' ? activateSelect() : activateSketch()),
 T: () => tidyNow(),
 k: () => cycleSymmetryAxis(),
-Q: () => void openArrangePicker(),
 J: () => joinSelectedLines(),
 o: () => toggleLinkBubbles(),
 O: () => toggleAllLinkBubbles(),
@@ -78630,7 +77227,6 @@ pendingKey = { key: 'd', at: Date.now() };
 }
 return;
 }
-if (key === 'Tab' && acceptArrangeSuggestion()) return;
 if (key === 'Tab') {
 const comps = selectedComps();
 const labels = selectedLabels();
@@ -78668,7 +77264,6 @@ activateDelete();
 }
 return;
 }
-if (key === 'Escape' && dismissArrangeSuggestion()) return;
 if (key === 'Escape' && alignTool) {
 if (alignTool.source) {
 alignTool = { source: null, hover: null };
@@ -78970,7 +77565,6 @@ installToolbarUi();
 installNetBeams();
 installPowerOn();
 installPictureTheme();
-installArrangeSuggestions();
 document.getElementById('empty-state')?.addEventListener('click', (ev) => {
 const recent = ev.target.closest?.('[data-recent-path]')?.dataset.recentPath;
 if (recent) { void openDocumentPath(recent); return; }
@@ -81007,7 +79601,6 @@ __exports.toggleNotes = toggleNotes;
 __modules["src/web/onboarding.js"] = function (__require, __exports) {
 __exports.noteTip = noteTip;
 __exports.tipStates = tipStates;
-__exports.tipWaiting = tipWaiting;
 __exports.tipsOn = tipsOn;
 __exports.tutorialTargetRects = tutorialTargetRects;
 __exports.tutorialRoom = tutorialRoom;
@@ -81018,7 +79611,7 @@ __exports.dropTutorial = dropTutorial;
 __exports.installOnboarding = installOnboarding;
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 let getSymbol; __bind(() => { ({ getSymbol } = __require("src/core/components/index.js")); });
-let TIP_MAX_SHOWS, TIPS, TipBook; __bind(() => { ({ TIP_MAX_SHOWS, TIPS, TipBook } = __require("src/web/tips.js")); });
+let TIPS, TipBook; __bind(() => { ({ TIPS, TipBook } = __require("src/web/tips.js")); });
 let openTutorialTargets, tutorialById, tutorialProgress, tutorialRuns; __bind(() => { ({ openTutorialTargets, tutorialById, tutorialProgress, tutorialRuns } = __require("src/web/tutorial.js")); });
 let transformRect; __bind(() => { ({ transformRect } = __require("src/core/geometry.js")); });
 let canvasEl, circuitNameEl, tipCardEl, tipTextEl, tipsButton, tutorialCardEl, tutorialStepEl, tutorialStepsEl, tutorialCountEl, tutorialBarEl, tutorialSkipEl, tutorialStepsToggleEl; __bind(() => { ({ canvasEl, circuitNameEl, tipCardEl, tipTextEl, tipsButton, tutorialCardEl, tutorialStepEl, tutorialStepsEl, tutorialCountEl, tutorialBarEl, tutorialSkipEl, tutorialStepsToggleEl } = __require("src/web/elements.js")); });
@@ -81066,10 +79659,6 @@ text: tip.text,
 retired: tipBook.state.retired.includes(tip.id),
 shown: tipBook.state.shown[tip.id] || 0,
 }));
-}
-function tipWaiting(id) {
-const state = tipBook.state;
-return !state.off && !state.retired.includes(id) && (state.shown[id] || 0) < TIP_MAX_SHOWS;
 }
 function tipsOn() {
 return !tipBook.state.off;
@@ -85275,7 +83864,6 @@ let openPlotExport; __bind(() => { ({ openPlotExport } = __require("src/web/plot
 let openPictureOptions; __bind(() => { ({ openPictureOptions } = __require("src/web/picture-options.js")); });
 let figureUpdate; __bind(() => { ({ figureUpdate } = __require("src/web/annotate-menu.js")); });
 let updatablePlot, updatePlot; __bind(() => { ({ updatablePlot, updatePlot } = __require("src/web/signal-flow-ui.js")); });
-let openArrangePicker; __bind(() => { ({ openArrangePicker } = __require("src/web/arrange-ui.js")); });
 let editValues; __bind(() => { ({ editValues } = __require("src/web/value-edit.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let keepRadialMenu, openRadialMenu; __bind(() => { ({ keepRadialMenu, openRadialMenu } = __require("src/web/radial-menu.js")); });
@@ -85480,7 +84068,6 @@ isSwitch ? phaseItem(part) : isJunction(part) ? signsItem(part) : valueItem(part
 ...(isSwitch ? [type] : isJunction(part) ? [valueItem(part)] : []),
 { label: 'Wire stubs', icon: 'stub', run: () => stubSelection() },
 { label: 'Align', icon: 'align', run: () => activateAlign() },
-{ label: 'Arrange like', icon: 'sparkle', enabled: () => selectedComps().length > 1, run: () => void openArrangePicker() },
 FRONT, BACK,
 { label: 'Menu…', title: 'Open the menu of the part', icon: 'more', run: ({ startClient }) => openComponentContextMenu({ kind: 'component', value: part }, startClient.x, startClient.y) },
 ] },
@@ -90014,7 +88601,6 @@ __exports.renderStatus = renderStatus;
 __exports.installStatusBar = installStatusBar;
 let printPxPerUnit; __bind(() => { ({ printPxPerUnit } = __require("src/core/page-guide.js")); });
 let contextKeyHints, labelSummary, logDrawerTransition, statusFields, zoomPercent; __bind(() => { ({ contextKeyHints, labelSummary, logDrawerTransition, statusFields, zoomPercent } = __require("src/web/status-bar.js")); });
-let arrangeSuggestionHint; __bind(() => { ({ arrangeSuggestionHint } = __require("src/web/arrange-suggest.js")); });
 let symmetryAxisHint; __bind(() => { ({ symmetryAxisHint } = __require("src/web/symmetry-axis.js")); });
 let statusEl, statusKeysEl, accessibilityAnnouncementEl, logEl, cmdInput, consoleEl, statusModeEl, statusSelectionEl, statusCursorEl, statusZoomEl, statusMessageEl, logDrawerEl, logPinEl, logClearEl; __bind(() => { ({ statusEl, statusKeysEl, accessibilityAnnouncementEl, logEl, cmdInput, consoleEl, statusModeEl, statusSelectionEl, statusCursorEl, statusZoomEl, statusMessageEl, logDrawerEl, logPinEl, logClearEl } = __require("src/web/elements.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
@@ -90152,8 +88738,6 @@ if (touch && editor.drag?.mode === 'copyghost') parts.push(`drag the copy, then 
 else if (touch && editor.drag?.mode === 'move' && editor.drag.modal) parts.push(`drag it, then let go · ${GHOST_FINGERS}`);
 const axisHint = symmetryAxisHint();
 if (axisHint) parts.push(axisHint);
-const suggestion = arrangeSuggestionHint();
-if (suggestion) parts.push(suggestion);
 if (editor.netWarnings.length) parts.push('⚠ wire overlap with another net (highlighted)');
 if (editor.unroutedPins.length) parts.push(`⚠ ${editor.unroutedPins.map(({ ref }) => ref).join(', ')}: no room for the wire (circled) · move a part, then reroute`);
 if (editor.circuit.netNameWarnings?.length) parts.push('⚠ joined nets had different names · run Design Check (x)');
@@ -90324,7 +88908,6 @@ return hints;
 }
 if (parts.length > 1) {
 add('m', 'move');
-add('Shift+Q', 'arrange like');
 add('Shift+T', 'tidy');
 return hints;
 }
@@ -92771,32 +91354,11 @@ retiredBy: 'symmetry-axis',
 text: 'Press k to set a symmetry axis. Items that you draw on one side are also drawn on the other side.',
 },
 {
-id: 'arrange-like',
-trigger: 'cell-selected',
-after: 1,
-retiredBy: 'arrange',
-text: 'Press Shift+Q to arrange the selected parts as in your other drawings of the same parts.',
-},
-{
-id: 'arrange-suggestions',
-trigger: 'arrange',
-after: 1,
-retiredBy: 'arrange-suggestions-on',
-text: 'Switch on Settings → Arrange suggestions. Then, when you complete a pair, press Tab to arrange it as before.',
-},
-{
 id: 'paste-style',
 trigger: 'style-set',
 after: 3,
 retiredBy: 'style-paste',
 text: 'To copy the color and width of a part, press Ctrl+C on it. Then press Ctrl+Shift+V on the other parts.',
-},
-{
-id: 'built-in-drawings',
-trigger: 'arrange-built-in',
-after: 1,
-retiredBy: 'built-in-drawings-open',
-text: 'Learn → Symbols → Built-in drawings shows the cells that Shift+Q uses when your designs have none.',
 },
 ]);
 const TIP_COOLDOWN_MS = 60 * 60 * 1000;
@@ -93871,7 +92433,6 @@ const EDITOR_KEYMAP = Object.freeze([
 ['g / v (on a pin)', 'Connect a ground or a supply to the pin at the cursor.'],
 ['j', 'Draw on the design with a marker. Shift-drag erases. Press Esc to hide the sketch.'],
 ['k', 'Set a vertical symmetry axis through the selection or the cursor. Press k again for a horizontal axis, and again to remove it. Items drawn on one side are also drawn on the other side.'],
-['Shift+Q', 'Arrange the selected parts like a different drawing of the same parts. That drawing can be in this design, in the workspace, or built in.'],
 ['Shift+T', 'Tidy the selection. The editor draws its nets again and moves crowded labels apart. This is one undo step.'],
 ['o', 'Show or hide the linked design of the selected part next to the drawing.'],
 ['Shift+O', 'Show or hide the linked designs of all parts next to the drawing.'],

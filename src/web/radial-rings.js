@@ -45,7 +45,6 @@ import { openPlotExport } from './plot-export-ui.js';
 import { openPictureOptions } from './picture-options.js';
 import { figureUpdate } from './annotate-menu.js';
 import { updatablePlot, updatePlot } from './signal-flow-ui.js';
-import { openArrangePicker } from './arrange-ui.js';
 import { editValues } from './value-edit.js';
 import { logLine } from './status-bar-ui.js';
 import { keepRadialMenu, openRadialMenu } from './radial-menu.js';
@@ -316,7 +315,6 @@ function partRing(radial) {
       ...(isSwitch ? [type] : isJunction(part) ? [valueItem(part)] : []),
       { label: 'Wire stubs', icon: 'stub', run: () => stubSelection() },
       { label: 'Align', icon: 'align', run: () => activateAlign() },
-      { label: 'Arrange like', icon: 'sparkle', enabled: () => selectedComps().length > 1, run: () => void openArrangePicker() },
       FRONT, BACK,
       { label: 'Menu…', title: 'Open the menu of the part', icon: 'more', run: ({ startClient }) => openComponentContextMenu({ kind: 'component', value: part }, startClient.x, startClient.y) },
     ] },

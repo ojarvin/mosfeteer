@@ -128,7 +128,6 @@ export function contextKeyHints({ tool = null, selection = {}, hover = {}, empty
   }
   if (parts.length > 1) {
     add('m', 'move');
-    add('Shift+Q', 'arrange like');
     add('Shift+T', 'tidy');
     return hints;
   }

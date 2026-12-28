@@ -466,19 +466,6 @@ appTest('history commands read and change the file\'s history, and a restore wri
   assert.match(missing.results[0].error, /no history entry/);
 });
 
-appTest('arrange over HTTP searches the workspace\'s other designs', async (app) => {
-  // An upright mirror in another design: drawn unlike the built-in one.
-  await command(app, 'bias', ['add nmos M1 --at 0 0', 'add nmos M2 --at 0 400', 'connect M1.g M2.g', 'connect M1.d M1.g'].join('\n'));
-  await command(app, 'amp', ['add nmos MA --at 0 0', 'add nmos MB --at 480 -160', 'connect MA.g MB.g', 'connect MA.d MA.g'].join('\n'));
-  const listed = await command(app, 'amp', 'arrange MA MB --list');
-  assert.deepEqual(listed.results[0].json.map((c) => c.source), ['bias', 'NMOS current mirror']);
-  const done = await command(app, 'amp', 'arrange MA MB');
-  assert.equal(done.mutated, true);
-  const parts = new Map(done.state.components.map((c) => [c.refdes, c]));
-  assert.equal(parts.get('MB').transform.x - parts.get('MA').transform.x, 0);
-  assert.equal(parts.get('MB').transform.y - parts.get('MA').transform.y, 400);
-});
-
 appTest('report over HTTP includes the workspace designs its notes embed as sections', async (app) => {
   await command(app, 'ota', ['add resistor R1 --at 0 0', 'notes set "# OTA"', 'notes append ""', 'notes append The amplifier.'].join('\n'));
   await command(app, 'system', ['add resistor R9 --at 0 0', 'notes set "# System"', 'notes append ![[circuit]]', 'notes append ""', 'notes append ![[ota]]'].join('\n'));

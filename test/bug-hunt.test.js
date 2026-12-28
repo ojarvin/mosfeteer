@@ -197,12 +197,6 @@ test('a move or a turn that is not a number is refused, and a part has only righ
   assert.deepEqual(['R3', 'R4'].map((ref) => circuit.components.get(ref).transform.rotation), [90, 270]);
 });
 
-test('arrange takes rail symbols alone', () => {
-  const circuit = new Circuit();
-  run(circuit, 'add supply SUPPLY1 --at 400 160', 'rail SUPPLY1.p supply');
-  assert.match(run(circuit, 'arrange SUPPLY2 SUPPLY1').text, /^arranged/);
-});
-
 test('replace does not change a text that the program makes from a value', () => {
   const circuit = new Circuit();
   run(circuit, 'add tone TONE1 --at 0 0 --value "0.01 0.37"', 'add gain K1 --at 400 0 --value a_1');

@@ -102,7 +102,6 @@ export const hardwareAccelerationButton = document.getElementById('btn-hardware-
 export const wireHopsButton = document.getElementById('btn-wire-hops');
 export const netBeamsButton = document.getElementById('btn-net-beams');
 export const invertPicturesButton = document.getElementById('btn-invert-pictures');
-export const arrangeSuggestionsButton = document.getElementById('btn-arrange-suggestions');
 const themeBtn = document.getElementById('btn-theme');
 /** The theme toggles: Settings → Dark theme (in either top bar). */
 export const themeButtons = [themeBtn].filter(Boolean);

@@ -3,9 +3,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BUTT, DISC, INK, INK_FLOATS, JOINT, RING, ROUND, SEGMENT, SQUARE, TRIANGLE, WIRE, createTags, flattenPath, mergeRuns, parseColor, parseTransform, svgInk, triangulate } from '../src/web/atlas-ink.js';
-import { svgString } from '../src/core/render.js';
-import { DRAWING_EXPORT_OPTIONS } from '../src/core/selection-drawing.js';
-import { builtInDrawings } from '../src/core/arrange-builtins.js';
 
 const drawing = (body) => `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="-10 -20 200 100">${body}</svg>`;
 const shapes = (ink) => Array.from({ length: ink.count }, (_, i) => Array.from(ink.data.subarray(i * INK_FLOATS, (i + 1) * INK_FLOATS)));
@@ -106,16 +103,6 @@ test('the text drawing keeps text, math, and pictures, and only them', () => {
   assert.match(ink.textSvg, /<g transform="translate\(1 2\)">/);
   assert.doesNotMatch(ink.textSvg, /<path|<title/);
   assert.equal(svgInk(drawing('<path d="M 0 0 L 9 0" stroke="#111"/>')).textSvg, null);
-});
-
-test('every built-in drawing reads: its wires and parts as ink, its names as text', () => {
-  for (const { circuit, name } of builtInDrawings()) {
-    const ink = svgInk(svgString(circuit, { ...DRAWING_EXPORT_OPTIONS, background: false, emptyHint: false }));
-    assert.ok(ink.count > 10, name);
-    assert.ok(ink.data.every(Number.isFinite), name);
-    assert.match(ink.textSvg, /<text/, name);
-    assert.doesNotMatch(ink.textSvg, /<(path|circle|polygon|rect|line)\b/, name);
-  }
 });
 
 test('each shape is tagged with what it belongs to, and each wire run with its net', () => {

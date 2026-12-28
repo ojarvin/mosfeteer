@@ -106,13 +106,11 @@ import { toggleSelectedLabelFont, updateStyleControls, installStyleControls } fr
 import { onInsertKey, rememberInsertType, updateInsertMenu, closeQuickAdd, openShapeSwapPicker, openSwapPicker } from './insert-menu.js';
 import { editValues } from './value-edit.js';
 import { beginPorts, installPortTool } from './port-tool.js';
-import { noteSelectionForTips, openArrangePicker } from './arrange-ui.js';
 import { toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeRailFlyouts, closeToolbarMenu, closeToolbarMenus } from './toolbar-ui.js';
 import { installNetBeams, mountNetBeams, syncNetBeams } from './net-beams.js';
 import { installPowerOn } from './power-on.js';
 import { installPictureTheme } from './picture-theme.js';
 import { axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis, renderWaitsForMirror, syncSymmetryAxis } from './symmetry-axis.js';
-import { acceptArrangeSuggestion, dismissArrangeSuggestion, installArrangeSuggestions, mountArrangeSuggestion, noteDrawingEdit, noteDrawingReplaced, syncArrangeSuggestion } from './arrange-suggest.js';
 import { shortNetsAtPlacedSolder, askNameForNewNetNameConflict } from './net-names.js';
 import { installRenumberUi } from './renumber-ui.js';
 import { installAiDialog, tryAnswer } from './ai-dialog.js';
@@ -494,7 +492,6 @@ export function recordHistoryEntry(startSnapshot, feedback = 'now') {
   future.length = 0;
   queueCommitFeedback(startSnapshot, feedback);
   askNameForNewNetNameConflict(startSnapshot);
-  noteDrawingEdit();
   mirrorRecordedEdit(startSnapshot);
 }
 
@@ -654,7 +651,6 @@ function stepHistory(back) {
   settingsRestored(currentData, target);
   giveBackTool();
   if (keepAlign) keepAlign();
-  noteDrawingReplaced();
   render();
 }
 export const undo = () => stepHistory(true);
@@ -2943,7 +2939,6 @@ export function renderCanvas(modelKey) {
     overlayEl.setAttribute('class', 'editor-overlay');
     canvasSvgEl.appendChild(overlayEl);
     mountSymmetryAxis(canvasSvgEl);
-    mountArrangeSuggestion(canvasSvgEl);
     mountNetBeams(canvasSvgEl);
     // The snap pulse lives outside the per-frame overlay so its animation
     // plays one time per new target instead of restarting on each repaint.
@@ -3107,9 +3102,7 @@ export function renderCanvas(modelKey) {
   syncLinkBubbles();
   syncSnapPulse();
   syncNetBeams();
-  syncArrangeSuggestion();
   syncSymmetryAxis();
-  noteSelectionForTips();
   flushPendingCommitFeedback();
   mountCommitFeedback(canvasRebuilt);
 }
@@ -7218,9 +7211,6 @@ const NORMAL_KEYS = {
   // k: hold a vertical symmetry axis, turn it horizontal, release it: edits
   // are mirrored about it.
   k: () => cycleSymmetryAxis(),
-  // Shift+Q: arrange the selection like another drawing of it (z changes a
-  // part's type; Shift+Q changes how a group is drawn).
-  Q: () => void openArrangePicker(),
   J: () => joinSelectedLines(),
   o: () => toggleLinkBubbles(),
   O: () => toggleAllLinkBubbles(),
@@ -7351,7 +7341,6 @@ function onNormalKey(key, shiftKey = false) {
     return;
   }
 
-  if (key === 'Tab' && acceptArrangeSuggestion()) return;
   if (key === 'Tab') {
     const comps = selectedComps();
     const labels = selectedLabels();
@@ -7393,9 +7382,6 @@ function onNormalKey(key, shiftKey = false) {
     }
     return;
   }
-
-  // Escape lets a standing arrange suggestion go before anything else.
-  if (key === 'Escape' && dismissArrangeSuggestion()) return;
 
   // Escape in Align to drops a picked source first, then leaves the tool with
   // the selection intact.
@@ -7800,7 +7786,6 @@ installToolbarUi();
 installNetBeams();
 installPowerOn();
 installPictureTheme();
-installArrangeSuggestions();
 
 // ----- side panel ----------------------------------------------------------------
 

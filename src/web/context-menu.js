@@ -32,7 +32,6 @@ import { appendLinkContextItems, linkBubbleAt, openLinkBubbleMenu } from './hier
 import { appendBeatContextItems, plainMarkup } from './beats-ui.js';
 import { copyAsImage } from './export-ui.js';
 import { openSwapPicker } from './insert-menu.js';
-import { openArrangePicker } from './arrange-ui.js';
 import { shortPlacementLabel } from './toolbar.js';
 import { swapCandidates } from '../core/swap.js';
 import { appendMarkupText } from './dom.js';
@@ -913,9 +912,6 @@ function appendContextActions(menu, target) {
     appendContextItem(group, 'Mirror vertically', () => selectedTransform('mirror-y'), { shortcut: 'Ctrl/Cmd+R' });
     if (swapCandidates(comp.type).length) {
       appendContextItem(group, 'Change type…', afterMenu(() => openSwapPicker(selectedComps().length ? selectedComps() : [comp])), { shortcut: 'z' });
-    }
-    if (selectedComps().length > 1 && selectedComps().includes(comp)) {
-      appendContextItem(group, 'Arrange like…', afterMenu(() => void openArrangePicker()), { shortcut: 'Shift+Q' });
     }
     appendLinkContextItems(group, comp);
     appendDrawingOnlyItem(group, comp);

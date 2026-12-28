@@ -513,8 +513,8 @@ export async function startApp({
     return writeExport(dir, paths, contents);
   }
 
-  /** The workspace's other designs, newest first, for `arrange` to search
-   *  and a report to include (only read when a command needs them). A file
+  /** The workspace's other designs, newest first, for a report to
+   *  include (only read when a command needs them). A file
    *  that does not load as a design is passed over. */
   async function otherDesigns(path) {
     const designs = [];
@@ -523,7 +523,7 @@ export async function startApp({
       try {
         const { document: circuit } = await loadDocumentFile(document.path);
         designs.push({ circuit, name: document.name, path: document.path, time: (await stat(document.path)).mtimeMs });
-      } catch { /* unreadable: not searched */ }
+      } catch { /* unreadable: left out */ }
     }
     return designs.sort((a, b) => b.time - a.time);
   }
@@ -546,8 +546,8 @@ export async function startApp({
       }
       const results = [];
       let mutated = false;
-      // Read only for a command that needs them: arrange searches them, a report includes them, the notes link to them.
-      const io = lines.some((line) => /^\s*(arrange|report|notes?\s+check)\b/i.test(line)) ? { designs: await otherDesigns(path), name } : {};
+      // Read only for a command that needs them: a report includes them, the notes link to them.
+      const io = lines.some((line) => /^\s*(report|notes?\s+check)\b/i.test(line)) ? { designs: await otherDesigns(path), name } : {};
       // A data plot's file comes with the command (the CLI reads it): the
       // server never reads a path it is given.
       const files = body.files && typeof body.files === 'object' ? body.files : {};

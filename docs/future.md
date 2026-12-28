@@ -8,7 +8,7 @@ Ideas kept for later. Nothing here is planned or promised.
 - The groups must stay visible: a list of groups and what each contains,
   and a way to see a group on the drawing.
 - Ungrouping must be one step (`Ctrl+Shift+G`, and from the list).
-- Open question: how groups interact with beats, arrange, and copy/paste.
+- Open question: how groups interact with beats and copy/paste.
 
 ## Agent window
 
