@@ -85,7 +85,7 @@ const raisedOrder = [];
 /** In the touch layout one sheet shows: the window at the front, else the
  *  last one raised that is still open. The root's `--compact-sheet` holds its
  *  height, and the selection bar sits above it. */
-function syncSheets() {
+export function syncSheets() {
   const root = document.documentElement;
   const windows = [...document.querySelectorAll('.canvas-pane > .floating-window')];
   const open = windows.filter((el) => !el.hidden);
@@ -139,7 +139,8 @@ export function broughtFromBehind(el) {
 const windowName = (el) => el.querySelector('.floating-window-title')?.textContent.trim() || el.getAttribute('aria-label') || 'Window';
 
 /** Scroll the row sideways as far as `tab` needs to show in full. */
-function showTab(row, tab) {
+export function showInRow(row, tab) {
+  if (!tab) return;
   const view = row.getBoundingClientRect();
   const box = tab.getBoundingClientRect();
   row.scrollLeft += Math.min(0, box.left - view.left) + Math.max(0, box.right - view.right);
@@ -189,7 +190,7 @@ function syncSheetTabs(open, front) {
   const shown = `${front.id} ${row.clientWidth}`;
   if (row.dataset.shown !== shown) {
     row.dataset.shown = shown;
-    showTab(row, wanted[open.indexOf(front)]);
+    showInRow(row, wanted[open.indexOf(front)]);
   }
   return row;
 }

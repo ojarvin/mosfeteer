@@ -489,7 +489,6 @@ function monomial(value) {
 const result = new Map();
 for (const factor of value.kind === 'multiply' ? value.factors : [value]) {
 if (factor.kind === 'number') {
-if (factor.numerator !== factor.denominator) return null;
 continue;
 }
 const base = factor.kind === 'power' ? factor.base : factor;
@@ -3894,6 +3893,7 @@ const report = buildNoiseReport(queries.noise, transfer, request, {
 ops,
 dcLimit,
 compact,
+cancel: cancelParameterFactors,
 approximate: (value) => {
 const { selected, assumptions } = applyApproximations(value, options);
 return { selected, assumptions };
@@ -5859,8 +5859,15 @@ const swaps = ports.reduce((sum, a) => sum + inputs.slice(inputs.indexOf(a.refde
 return 4 * (bends + crossings) + length / 4 + 50 * names + 2 * swaps;
 }
 function clearestLayouts(circuit, result) {
-const modes = loneInverters(result.nodes).size ? ['rails', 'inline'] : ['rails'];
-return modes.flatMap((mode) => ['ordered', 'nearest', false].map((beside) => {
+const lone = loneInverters(result.nodes);
+const inputs = result.nodes.filter((node) => node.kind === 'input').length;
+const layouts = (lone.size ? ['rails', 'inline'] : ['rails']).flatMap((mode) => {
+const inverted = result.nodes.filter((node) => inputComplement(node) && !(mode === 'inline' && lone.has(node))).length;
+const free = inputs - inverted;
+return (free > 1 ? ['ordered', 'nearest', false] : free ? ['ordered', false] : ['ordered']).map((beside) => ({ mode, beside }));
+});
+if (layouts.length === 1) return layouts;
+return layouts.map(({ mode, beside }) => {
 const trial = new circuit.constructor();
 try {
 layOut(trial, result, { x: 0, y: 0 }, mode, [], beside);
@@ -5868,7 +5875,7 @@ return { mode, beside, cost: wireCost(trial, result.inputs) };
 } catch {
 return { mode, beside, cost: Infinity };
 }
-})).sort((a, b) => a.cost - b.cost);
+}).sort((a, b) => a.cost - b.cost);
 }
 function drawSynthesis(circuit, result, { at = null, wired = null, modes = null } = {}) {
 if (!result?.ok) throw new Error(result?.error || 'nothing synthesized');
@@ -8735,7 +8742,7 @@ function referralsOf(request) {
 return request.output === false ? ['input'] : ['input', 'output'];
 }
 function buildNoiseReport(queries, transfer, request, helpers) {
-const { ops, dcLimit, approximate, compact } = helpers;
+const { ops, dcLimit, approximate, compact, cancel } = helpers;
 const columns = queries || [];
 const gain = dcLimit(transfer);
 const assumptions = [];
@@ -8761,7 +8768,7 @@ continue;
 const approximation = approximate(exact);
 assumptions.push(...approximation.assumptions);
 const squared = (value) => compact(ops.mul(value, value));
-perReferral[referral].push({ source, exact: squared(exact), selected: squared(approximation.selected) });
+perReferral[referral].push({ source, exact: squared(exact), selected: squared(cancel(approximation.selected)) });
 }
 }
 const rows = [];
@@ -15184,6 +15191,21 @@ function numericRoots(list) {
 const dense = list?.length ? denseFrom(list) : null;
 return dense ? polynomialRoots(dense) : null;
 }
+const SAMPLED_ROUNDOFF = 1e-11;
+function zerosInZ(list) {
+let rest = list?.length ? denseFrom(list) : null;
+if (!rest) return null;
+const ones = [];
+const size = Math.max(...rest.map(Math.abs));
+for (;;) {
+let sum = 0;
+const sums = rest.map((_, i) => (sum += rest[rest.length - 1 - i])).reverse();
+if (rest.length < 2 || Math.abs(sums[0]) > SAMPLED_ROUNDOFF * size) break;
+ones.push({ re: 1, im: 0 });
+rest = sums.slice(1);
+}
+return [...ones, ...polynomialRoots(rest)];
+}
 function complexText(root) {
 const fmt = (x) => numberText(Math.abs(x) < 1e-12 ? 0 : x);
 if (Math.abs(root.im) < 1e-12 || Math.abs(root.im) < 1e-6 * Math.abs(root.re)) return fmt(root.re);
@@ -15722,7 +15744,7 @@ const variable = value.variable;
 if (hasDelays(value)) return { zeros: null, poles: null, delayed: true };
 return {
 delayed: false,
-zeros: numericRoots(coefficientList(value.numerator, variable)),
+zeros: variable === 'z' ? zerosInZ(coefficientList(value.numerator, variable)) : numericRoots(coefficientList(value.numerator, variable)),
 poles: numericRoots(coefficientList(value.denominator, variable)),
 };
 }
@@ -69337,7 +69359,9 @@ return Math.min(max, Math.max(min, paneSpan / 2));
 __modules["src/web/floating-window.js"] = function (__require, __exports) {
 __exports.floatingWindowPosition = floatingWindowPosition;
 __exports.clearOfOthers = clearOfOthers;
+__exports.syncSheets = syncSheets;
 __exports.broughtFromBehind = broughtFromBehind;
+__exports.showInRow = showInRow;
 __exports.floatingWindow = floatingWindow;
 __exports.takeKeyboard = takeKeyboard;
 __exports.windowToggle = windowToggle;
@@ -69420,7 +69444,8 @@ bringToFront(el);
 return true;
 }
 const windowName = (el) => el.querySelector('.floating-window-title')?.textContent.trim() || el.getAttribute('aria-label') || 'Window';
-function showTab(row, tab) {
+function showInRow(row, tab) {
+if (!tab) return;
 const view = row.getBoundingClientRect();
 const box = tab.getBoundingClientRect();
 row.scrollLeft += Math.min(0, box.left - view.left) + Math.max(0, box.right - view.right);
@@ -69463,7 +69488,7 @@ if (wanted.some((tab, i) => row.children[i] !== tab) || row.children.length !== 
 const shown = `${front.id} ${row.clientWidth}`;
 if (row.dataset.shown !== shown) {
 row.dataset.shown = shown;
-showTab(row, wanted[open.indexOf(front)]);
+showInRow(row, wanted[open.indexOf(front)]);
 }
 return row;
 }
@@ -91352,6 +91377,7 @@ __exports.matchPlotTraces = matchPlotTraces;
 __exports.updatablePlot = updatablePlot;
 __exports.updatePlot = updatePlot;
 __exports.installSignalFlowUi = installSignalFlowUi;
+let showInRow, syncSheets; __bind(() => { ({ showInRow, syncSheets } = __require("src/web/floating-window.js")); });
 let dbfs, powerDb; __bind(() => { ({ dbfs, powerDb } = __require("src/core/analysis/frequency.js")); });
 let poleGrows; __bind(() => { ({ poleGrows } = __require("src/core/analysis/tolerance.js")); });
 let MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceMarkup, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, noiseGain, rootPairs, sampledEquation, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceMarkup, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, noiseGain, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
@@ -91496,6 +91522,7 @@ const own = new Set([modeBar, section, ...extraModes.map((spec) => spec.section)
 return [...scroll.children].filter((child) => !own.has(child));
 }
 function setMode(next, { user = false } = {}) {
+if (mode && mode !== next) analysisDialog.querySelector('.analysis-scroll').scrollTop = 0;
 mode = next;
 if (user) chosenThisSession = true;
 const flow = mode === 'signal-flow';
@@ -91510,8 +91537,10 @@ spec.section.hidden = spec !== extra;
 for (const button of spec.actions) button.classList.toggle('analysis-mode-hidden', spec !== extra);
 }
 for (const button of modeBar.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+showInRow(modeBar, modeBar.querySelector('[aria-pressed="true"]'));
 const title = document.getElementById('analysis-dialog-title');
 if (title) title.textContent = extra ? extra.title : flow ? 'Signal-flow analysis' : 'Small-signal analysis';
+syncSheets();
 setPlotsMode(extra ? extra.mode : flow ? 'signal-flow' : 'circuit');
 if (flow) {
 fillForm();
@@ -96015,7 +96044,7 @@ el('button', { type: 'button', class: 'sc-calc-read', text: 'From sizing', title
 el('button', { type: 'button', class: 'sc-calc-write', text: 'To sizing', title: 'Write the capacitances to the sizing table', onclick: writeSizing }),
 ]),
 el('div', { class: 'sc-calc-result', 'aria-live': 'polite' }),
-el('p', { class: 'field-hint', text: 'The input-referred RMS noise in the band up to f_s/2, and its white-noise density.' }),
+el('p', { class: 'field-hint' }, ['The input-referred RMS noise in the band up to ', math('f_s/2'), ', and its white-noise density.']),
 ]),
 el('fieldset', { class: 'analysis-approximations signal-flow-coefficients sc-values', hidden: true }, [
 el('legend', { text: 'Values' }),

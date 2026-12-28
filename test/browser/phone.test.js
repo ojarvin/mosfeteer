@@ -1407,6 +1407,21 @@ test('on a phone the mode bar of the analysis window shows the chosen mode in fu
       await h.settle();
       assert.ok(await cut() < 1, `${mode}: ${await cut()} px cut off`);
     }
+    // Each analysis starts at its top, and its cards have one width.
+    const mode = (name) => h.evaluate(`document.querySelector('.analysis-mode [data-mode="${name}"]').click()`);
+    await h.evaluate(`document.querySelector('.analysis-scroll').scrollTop = 200`);
+    await mode('switched-cap');
+    await h.settle();
+    assert.equal(await h.evaluate(`document.querySelector('.analysis-scroll').scrollTop`), 0);
+    const widths = await h.evaluate(`[...document.querySelectorAll('.analysis-scroll fieldset')].filter((card) => card.offsetWidth && !card.parentElement.closest('fieldset')).map((card) => card.offsetWidth)`);
+    assert.ok(widths.length > 1 && new Set(widths).size === 1, `widths ${widths}`);
+    // The tab of the window has the name of the analysis.
+    await h.evaluate(`document.getElementById('btn-window-notes').click()`);
+    await h.settle();
+    await h.evaluate(`document.querySelector('#sheet-tabs [data-window="analysis-dialog"]').click()`);
+    await mode('synthesis');
+    await h.settle();
+    assert.equal(await h.evaluate(`document.querySelector('#sheet-tabs [data-window="analysis-dialog"]').textContent`), await h.evaluate(`document.getElementById('analysis-dialog-title').textContent`));
     assert.deepEqual(h.exceptions(), []);
   } finally {
     await h.stop();

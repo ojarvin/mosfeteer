@@ -17,6 +17,7 @@
  * coefficients the coefficients' numbers as a table.
  */
 
+import { showInRow, syncSheets } from './floating-window.js';
 import { dbfs, powerDb } from '../core/analysis/frequency.js';
 import { poleGrows } from '../core/analysis/tolerance.js';
 import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceMarkup, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, noiseGain, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
@@ -218,15 +219,9 @@ function circuitChildren() {
   return [...scroll.children].filter((child) => !own.has(child));
 }
 
-/** Scroll the mode bar as far as the chosen mode needs to show in full. On a
- *  phone, the bar is one row that is wider than the window. */
-function showMode() {
-  const view = modeBar.getBoundingClientRect();
-  const box = modeBar.querySelector('[aria-pressed="true"]')?.getBoundingClientRect();
-  if (box) modeBar.scrollLeft += Math.min(0, box.left - view.left) + Math.max(0, box.right - view.right);
-}
-
 function setMode(next, { user = false } = {}) {
+  // A different analysis starts at its top.
+  if (mode && mode !== next) analysisDialog.querySelector('.analysis-scroll').scrollTop = 0;
   mode = next;
   if (user) chosenThisSession = true;
   const flow = mode === 'signal-flow';
@@ -243,9 +238,11 @@ function setMode(next, { user = false } = {}) {
     for (const button of spec.actions) button.classList.toggle('analysis-mode-hidden', spec !== extra);
   }
   for (const button of modeBar.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
-  showMode();
+  // On a phone, the bar is one row that is wider than the window.
+  showInRow(modeBar, modeBar.querySelector('[aria-pressed="true"]'));
   const title = document.getElementById('analysis-dialog-title');
   if (title) title.textContent = extra ? extra.title : flow ? 'Signal-flow analysis' : 'Small-signal analysis';
+  syncSheets(); // the tab of the window has its title
   setPlotsMode(extra ? extra.mode : flow ? 'signal-flow' : 'circuit');
   if (flow) {
     fillForm();

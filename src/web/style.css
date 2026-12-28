@@ -3168,6 +3168,8 @@ html.dark.invert-pictures .light-picture {
 
 :is(.analysis-dock, .plots-window) fieldset {
   display: grid;
+  /* A fieldset does not become narrower than its content by itself. */
+  min-width: 0;
   gap: var(--space-4);
   margin: 0;
   border: 1px solid var(--border);
