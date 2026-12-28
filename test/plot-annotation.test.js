@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Circuit, normalizePlot } from '../src/core/model.js';
+import { Circuit, normalizePlot, plotLegendCurves } from '../src/core/model.js';
 import { svgString } from '../src/core/render.js';
 import { loadDocument } from '../src/core/document.js';
 import { bodeSketch } from '../src/core/analysis/bode.js';
@@ -260,8 +260,7 @@ test('an analysis plot keeps traces added from files and draws them over its own
   const locus = normalizePlot({ kind: 'locus', label: 'H', parameter: 'k', points: [{ re: -1, im: 0, t: 0 }, { re: -1, im: 1, t: 1 }], extra: [{ label: 'm', points: [[-1, 0], [-1, 0.5]] }] });
   assert.ok(plotFigure(locus).items.some((item) => item.type === 'path' && item.trace === 1));
   // In black each added curve takes the next dash, and the legend counts it.
-  const { plotCurveCount } = await import('../src/core/model.js');
-  assert.equal(plotCurveCount(response), 2);
+  assert.equal(plotLegendCurves(response).length, 2);
   const circuit = new Circuit();
   circuit.addAnnotation('box', { x: 0, y: 0, end: { x: 720, y: 440 }, plot: response, style: { lineStyle: 'solid', blackTraces: true } });
   const dashed = [...svgString(circuit).matchAll(/<path d="[^"]*"[^>]*stroke-dasharray="([^"]+)"/g)].map((m) => m[1]);
@@ -284,7 +283,6 @@ test('an analysis plot fits its added traces too: past its own range, on the dra
 });
 
 test('a simulated spectrum behind a response has a legend entry after the curves, its sample gray', async () => {
-  const { plotLegendCurves, plotCurveCount } = await import('../src/core/model.js');
   const plot = normalizePlot({
     kind: 'response', axis: 'normalized', range: { low: -3, high: Math.log10(0.5) }, units: 'dBFS',
     traces: [
@@ -294,7 +292,6 @@ test('a simulated spectrum behind a response has a legend entry after the curves
     extra: [{ label: 'sim', points: [[0.001, -70], [0.5, 0]] }],
   });
   assert.deepEqual(plotLegendCurves(plot), [{ trace: 1, rank: 0 }, { trace: 0, spectrum: true }, { trace: 2, rank: 1 }]);
-  assert.equal(plotCurveCount(plot), 3);
   const circuit = new Circuit();
   const box = circuit.addAnnotation('box', { x: 0, y: 0, end: { x: 720, y: 440 }, plot, style: { lineStyle: 'solid', blackTraces: true } });
   for (const [i, text] of ['$NTF$', '$\\text{simulated output}$', 'sim'].entries()) circuit.addLabel({ text, math: text.startsWith('$'), parent: box.id, role: 'plot-legend', align: 'left', x: 880, y: 40 + 80 * i });

@@ -257,7 +257,7 @@ function legOf(circuit, net, pin) {
   const own = branches.filter((path) => pointOnPath(pin, path));
   const from = own.length === 1 && [own[0], [...own[0]].reverse()].find((path) => samePoint(path[0], pin));
   if (!from) return null;
-  const stops = [...net.junctions, ...net.terminalWorlds().filter((p) => p && !samePoint(p, pin))];
+  const stops = [...net.junctions, ...net.terminalWorlds().filter((p) => !samePoint(p, pin))];
   for (let i = 1; i < from.length; i++) {
     const [a, b] = [from[i - 1], from[i]];
     const [stop] = stops.filter((p) => pointOnPath(p, [a, b])).sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y));

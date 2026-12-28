@@ -29,7 +29,7 @@ function beamLanding(net, from) {
     if (path.length === 1) consider(path[0]);
     for (let i = 1; i < path.length; i++) consider(nearestOnSegment(from, path[i - 1], path[i]));
   }
-  if (!best) for (const q of net.terminalWorlds()) if (q) consider(q);
+  if (!best) for (const q of net.terminalWorlds()) consider(q);
   return best;
 }
 

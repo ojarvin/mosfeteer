@@ -404,11 +404,8 @@ export function applyArrangement(circuit, refs, candidate) {
     // A net as it was. It is routed after the parts, as a move routes it; laid out
     // afresh when that leaves a pin off its wires.
     const followMove = (net) => {
-      const original = topology.nets.find((n) => n.id === net.id);
-      net.allowDiagonal = original.allowDiagonal;
-      net.route = original.route ? original.route.map((p) => ({ ...p })) : null;
-      net.branches = original.branches ? original.branches.map((b) => b.map((p) => ({ ...p }))) : null;
-      net.junctions = original.junctions.map((p) => ({ ...p }));
+      const { allowDiagonal, route, branches, junctions } = structuredClone(topology.nets.find((saved) => saved.net === net).state);
+      Object.assign(net, { allowDiagonal, route, branches, junctions });
       const followed = circuit.rerouteNet(net, moves);
       if (followed === false) keepPlaces();
       if (followed === false || (net.terminals.length > 1 && !circuit._pathsConnectedToTerminals(net))) reroutedFresh(net);

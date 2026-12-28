@@ -120,7 +120,7 @@ function partLines(circuit) {
 function netLines(circuit) {
   return [...circuit.nets.values()].filter((net) => net.terminals.length || net.route?.length).map((net) => {
     const pins = net.terminals.map(({ comp, term }) => `${comp}.${term}`).join(' ');
-    const runs = (net.branches?.length ? net.branches : net.route ? [net.route] : []).filter((run) => run.length > 1);
+    const runs = net.drawn().filter((run) => run.length > 1);
     const wires = runs.map((run) => run.map(point).join('-')).join(', ');
     const arrows = net.terminals.filter((pin) => hasPinArrowhead(circuit, pin)).map(({ comp, term }) => `${comp}.${term}`).join(' ');
     return `- ${net.id}${net.name ? ` "${net.name}"` : ''}: pins ${pins || 'none'}${wires ? `; wires ${wires}` : ''}${arrows ? `; arrowheads into ${arrows}` : ''}`;
