@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { start, sleep, stillDesk, browserSkip } from './harness.js';
 import { twoResistors } from './fixtures.js';
 
-const DESIGNS = ['switched', 'program', 'renamed', 'tagged', 'pinned', 'drafted', 'clean', 'system', 'part', 'slow', 'next', 'twice', 'typed', 'gone'];
+const DESIGNS = ['switched', 'program', 'renamed', 'tagged', 'pinned', 'drafted', 'clean', 'system', 'part', 'slow', 'next', 'twice', 'typed', 'gone', 'ended'];
 
 describe('a file newer than its window', { skip: browserSkip() }, () => {
   let h;
@@ -295,6 +295,22 @@ describe('a file newer than its window', { skip: browserSkip() }, () => {
     outside('clean');
     await again();
     await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.notes === 'Written outside')`);
+  });
+
+  test('an app that a phone ended opens again at once with its unsaved changes', async () => {
+    await edited('ended');
+    await session('m.flushDraft();');
+    // An ended app says nothing: its status reads as an open window. The app
+    // that starts then is a new window.
+    await h.evaluate(`(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) { if (!/"closed":true/.test(value)) set.call(this, key, value); };
+      sessionStorage.clear();
+    })()`);
+    await (await reload())();
+    assert.equal(await design(`editor.currentCircuitName`), 'ended');
+    assert.equal(await design(`editor.circuit.components.has('R9')`), true);
+    assert.equal(await h.evaluate(`document.getElementById('dirty-dot').hidden`), false);
   });
 
   test('Ctrl+S saves with the focus in a field too', async () => {

@@ -20,6 +20,9 @@ const WINDOW_ID_KEY = 'mosfeteer:window-id';
 // Background tabs run timers about one time a minute, so a window that has not
 // checked in for this long without saying it closed has crashed or been killed.
 export const WINDOW_STALE_MS = 3 * 60_000;
+// Each open window holds a browser lock of this name and its id. The browser
+// releases it when the page ends, also a page that a phone ends without a word.
+const LOCK_PREFIX = STATUS_PREFIX;
 // A closed window's draft is dropped at startup after nobody has touched it for
 // this long, or immediately when it holds no unsaved changes (`clean`).
 export const ORPHAN_DRAFT_MS = 30 * 24 * 60 * 60_000;
@@ -75,10 +78,10 @@ function parse(text) {
  * Claim this window's identity and pick the draft it must restore.
  *
  * `local`/`session` are Storage-like objects (either can be missing or
- * throw). Returns the session; `session.draft` is the draft text to restore,
- * or null.
+ * throw), and `locks` the browser's LockManager, if it has one. Returns the
+ * session; `session.draft` is the draft text to restore, or null.
  */
-export function createWindowSession({ local, session, now = () => Date.now(), randomId = defaultRandomId } = {}) {
+export function createWindowSession({ local, session, locks = null, now = () => Date.now(), randomId = defaultRandomId } = {}) {
   const statusOf = (id) => parse(read(local, STATUS_PREFIX + id));
   const alive = (status, at = now()) => !!status && !status.closed && at - (status.seenAt || 0) < WINDOW_STALE_MS;
 
@@ -100,13 +103,24 @@ export function createWindowSession({ local, session, now = () => Date.now(), ra
     draft = read(local, DRAFT_PREFIX + copyFrom);
     if (draft !== null) write(local, draftKey, draft);
   }
-  if (draft === null) draft = adoptOrphanDraft();
+  const ownDraft = draft !== null;
+  if (!ownDraft) draft = adoptOrphanDraft();
   pruneOrphans();
 
-  const status = { path: null, seenAt: 0, focusedAt: now(), hidden: false, closed: false };
+  const status = { path: null, seenAt: 0, focusedAt: now(), hidden: false, closed: false, locked: false };
   publish();
+  // Held until the page ends. The status tells the other windows to look for it.
+  const lockName = (owner) => LOCK_PREFIX + owner;
+  Promise.resolve(locks?.request(lockName(id), () => {
+    status.locked = true;
+    if (!status.closed) publish();
+    return new Promise(() => {});
+  })).catch(() => {});
 
-  /** Take over the newest draft whose window is gone (a new window or a restarted browser). */
+  /** Take over a draft whose window is gone (a new window or a restarted
+   *  browser): the newest with unsaved changes, else the newest. A window
+   *  without a lock can have left a copy of a draft that was saved after
+   *  that, so its changes do not come first. */
   function adoptOrphanDraft() {
     const at = now();
     let best = null;
@@ -119,8 +133,9 @@ export function createWindowSession({ local, session, now = () => Date.now(), ra
       if (owner && alive(statusOf(owner), at)) continue;
       const text = read(local, key);
       if (text === null) continue;
-      const savedAt = parse(text)?.savedAt || 0;
-      if (!best || savedAt > best.savedAt) best = { key, owner, text, savedAt };
+      const { savedAt = 0, clean = false } = parse(text) || {};
+      const unsaved = !clean && !!owner && !!statusOf(owner)?.locked;
+      if (!best || (best.unsaved === unsaved ? savedAt > best.savedAt : unsaved)) best = { key, owner, text, savedAt, unsaved };
     }
     if (!best) return null;
     if (!write(local, draftKey, best.text)) return best.text;
@@ -180,6 +195,34 @@ export function createWindowSession({ local, session, now = () => Date.now(), ra
   return {
     id,
     draft,
+    /**
+     * A phone can end an app without a word, and its status then reads as an
+     * open window for WINDOW_STALE_MS. The browser's locks tell immediately
+     * that the window is gone. Resolves the unsaved draft of such a window,
+     * now this window's, or null; a window with a draft of its own keeps it.
+     */
+    async adoptEnded() {
+      if (!locks) return null;
+      const { held } = await locks.query();
+      const open = new Set(held.map((lock) => lock.name));
+      if (copyFrom && statusOf(copyFrom)?.locked && !open.has(lockName(copyFrom))) {
+        // No duplicated tab, but this same one, which the browser ended and
+        // opened again: the draft copied here is the only one.
+        remove(local, DRAFT_PREFIX + copyFrom);
+        remove(local, STATUS_PREFIX + copyFrom);
+      }
+      if (ownDraft || (draft !== null && !parse(draft)?.clean)) return null;
+      let ended = false;
+      for (const key of keys(local)) {
+        if (!key.startsWith(DRAFT_PREFIX) || key === draftKey) continue;
+        const owner = key.slice(DRAFT_PREFIX.length);
+        const other = statusOf(owner);
+        if (!other?.locked || !alive(other) || open.has(lockName(owner)) || parse(read(local, key))?.clean) continue;
+        write(local, STATUS_PREFIX + owner, JSON.stringify({ ...other, closed: true }));
+        ended = true;
+      }
+      return ended ? adoptOrphanDraft() : null;
+    },
     readDraft: () => read(local, draftKey),
     /**
      * Store this window's draft; `state` gains a `savedAt` so orphans can be

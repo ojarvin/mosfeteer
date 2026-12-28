@@ -81,6 +81,69 @@ test('a crashed window counts as closed once it goes stale', () => {
   assert.equal(JSON.parse(h.open().window.draft).name, 'amp');
 });
 
+/** A stand-in for the browser's LockManager; `end(id)` ends a window's page. */
+function browserLocks() {
+  const held = new Set();
+  return {
+    request: async (name, action) => { held.add(name); return action(); },
+    query: async () => ({ held: [...held].map((name) => ({ name })) }),
+    end: (id) => { for (const name of held) if (name.endsWith(id)) held.delete(name); },
+  };
+}
+
+test('the unsaved draft of a window that a phone ended comes back at once', async () => {
+  const locks = browserLocks();
+  const h = harness();
+  const open = (id) => createWindowSession({ local: h.local, session: new MemoryStorage(), locks, now: h.now, randomId: () => id });
+  const phone = open('phone');
+  phone.writeDraft({ name: 'amp' });
+  const other = open('other');
+  other.writeDraft({ name: 'mixer', clean: true });
+  h.advance(5000);
+  // Both windows are open: a new window starts blank.
+  assert.equal(await open('second').adoptEnded(), null);
+  locks.end('phone');
+  locks.end('other');
+  const fresh = open('fresh');
+  assert.equal(fresh.draft, null);
+  assert.equal(JSON.parse(await fresh.adoptEnded()).name, 'amp');
+  assert.equal(JSON.parse(fresh.readDraft()).name, 'amp');
+  assert.equal(await open('third').adoptEnded(), null, 'one window takes it');
+});
+
+test('a new window adopts unsaved changes before a newer draft without any', async () => {
+  const locks = browserLocks();
+  const h = harness();
+  const open = (id) => createWindowSession({ local: h.local, session: new MemoryStorage(), locks, now: h.now, randomId: () => id });
+  const [a, b] = [open('a'), open('b')];
+  a.writeDraft({ name: 'unsaved' });
+  h.advance(10);
+  b.writeDraft({ name: 'saved', clean: true });
+  a.close();
+  b.close();
+  assert.equal(JSON.parse(open('c').draft).name, 'unsaved');
+});
+
+test('a tab that the browser ended and opened again leaves no second draft behind', async () => {
+  const locks = browserLocks();
+  const h = harness();
+  const session = new MemoryStorage();
+  let next = 0;
+  const open = () => createWindowSession({ local: h.local, session, locks, now: h.now, randomId: () => `w${next += 1}` });
+  const first = open();
+  first.writeDraft({ name: 'amp' });
+  // A tab duplicated from an open one: both keep a draft.
+  const copy = open();
+  assert.equal(await copy.adoptEnded(), null);
+  assert.equal(JSON.parse(first.readDraft()).name, 'amp');
+  locks.end(copy.id);
+  const again = open();
+  assert.equal(JSON.parse(again.draft).name, 'amp');
+  await again.adoptEnded();
+  assert.equal(copy.readDraft(), null);
+  assert.equal(JSON.parse(again.readDraft()).name, 'amp');
+});
+
 test('the single legacy draft migrates into the first window', () => {
   const h = harness();
   h.local.setItem(LEGACY_DRAFT_KEY, JSON.stringify({ name: 'legacy' }));

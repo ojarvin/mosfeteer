@@ -76,7 +76,7 @@ const windowSession = (() => {
   let session = null;
   try { local = window.localStorage; } catch { /* storage unavailable */ }
   try { session = window.sessionStorage; } catch { /* storage unavailable */ }
-  return createWindowSession({ local, session });
+  return createWindowSession({ local, session, locks: window.navigator.locks });
 })();
 
 // When the last change asked for a draft.
@@ -129,9 +129,9 @@ export function flushDraft() {
   }
 }
 
-export function restoreDraft() {
+export function restoreDraft(text = windowSession.draft) {
   try {
-    const draft = JSON.parse(windowSession.draft || 'null');
+    const draft = JSON.parse(text || 'null');
     if (!draft || !draft.state) {
       editor.lastSavedSnapshot = documentText();
       return;
@@ -329,7 +329,20 @@ export async function allowFolderAccess() {
   logLine(`Opened folder “${name}”.`);
 }
 
+/** Restore the unsaved changes of a window that ended without a word: a
+ *  phone ends the app when it is swiped away. */
+async function restoreEndedWindow() {
+  const text = await windowSession.adoptEnded().catch(() => null);
+  if (!text) return;
+  // A sync that started before this answers for the blank design.
+  editor.syncGeneration += 1;
+  restoreDraft(text);
+  fitView();
+  render();
+}
+
 export async function restoreStartup() {
+  await restoreEndedWindow();
   const listPromise = refreshCircuitList();
   const params = new URLSearchParams(window.location.search);
   const openPath = params.get('open');
