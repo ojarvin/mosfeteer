@@ -194,3 +194,27 @@ test('a capacitor changes no noise density: the input referral is the ratio of t
   // C_C feeds the input through to the output: the gain has a zero, and the referral divides by it only at s = 0.
   assert.deepEqual(rows(build(false)), rows(build(true)));
 });
+
+test('a five-transistor OTA refers its noise to the input as in a textbook: no r_o, no common factor', () => {
+  const circuit = new Circuit();
+  const nets = {
+    VIN: ['VIN.p', 'M1.g'], VB: ['VB.p', 'M2.g'], VT: ['VT.p', 'M5.g'], T: ['M1.s', 'M2.s', 'M5.d'], X: ['M1.d', 'M3.d', 'M3.g', 'M4.g'],
+    VOUT: ['VOUT.p', 'M2.d', 'M4.d', 'CL.a'], VSS: ['GND.gnd', 'M5.s', 'CL.b'], VDD: ['VDD.p', 'M3.s', 'M4.s'],
+  };
+  [['input', 'VIN'], ['output', 'VOUT'], ['ground', 'GND'], ['supply', 'VDD'], ['supply', 'VB'], ['supply', 'VT'], ['nmos', 'M1'], ['nmos', 'M2'],
+    ['pmos', 'M3'], ['pmos', 'M4'], ['nmos', 'M5'], ['capacitor', 'CL']]
+    .forEach(([type, refdes], i) => circuit.addComponent(type, { refdes, x: i * 800, y: 0 }));
+  for (const [name, refs] of Object.entries(nets)) circuit._createNet(name).terminals = refs.map((ref) => circuit.resolveTerm(ref));
+  const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true, gmroLarge: true, noise: { flicker: false, output: false } });
+  assert.ok(report.ok && report.noise.ok);
+  const shared = 'g_{m1}^{2} \\, g_{m2}^{2} \\, \\left(g_{m3} + g_{m4}\\right)^{2}';
+  const pair = '\\left(g_{m1} + g_{m2}\\right)^{2}';
+  assert.deepEqual(terms(report, 'input-thermal'), {
+    M1: '\\frac{\\gamma}{g_{m1}}',
+    M2: '\\frac{\\gamma}{g_{m2}}',
+    M3: `\\frac{g_{m4}^{2} \\, \\gamma \\, g_{m3} \\, ${pair}}{${shared}}`,
+    M4: `\\frac{g_{m3}^{2} \\, \\gamma \\, g_{m4} \\, ${pair}}{${shared}}`,
+    // The tail's noise is common to the two sides: a matched pair and mirror cancel it.
+    M5: `\\frac{\\gamma \\, g_{m5} \\, \\left(-g_{m2} \\, g_{m3} + g_{m1} \\, g_{m4}\\right)^{2}}{${shared}}`,
+  });
+});

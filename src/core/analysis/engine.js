@@ -786,6 +786,7 @@ function analyzeNoise(queries, transfer, request, approximationOptions, rawOptio
       ops,
       dcLimit,
       compact,
+      cancel: cancelParameterFactors,
       approximate: (value) => {
         const { selected, assumptions } = applyApproximations(value, options);
         return { selected, assumptions };
