@@ -866,6 +866,7 @@ const AROUND_ROOM = 12;
  * Null for no safe way.
  */
 export function wireAround(from, to, env) {
+  env = envNear(env, rectFromPoints([from, to]), Math.max(AROUND_ROOM, AROUND_PIN) * GRID);
   let best = null;
   let bestScore = null;
   const axes = [['x', 'y'], ['y', 'x']];
@@ -1266,10 +1267,10 @@ const MAX_EXACT_WORK = 120e6;
 // latter alone can admit a low-work, high-memory DP at the graph limit.
 const MAX_EXACT_STATE_CELLS = 2_000_000;
 
-/** `env` with only the bodies, labels, and wires that can have an effect in
- *  `box`: edgeWeight reads nothing more than two cells from its edge. */
-function envNear(env, box) {
-  const reach = 2 * STEP;
+/** `env` with only the bodies, labels, and wires that can have an effect up to
+ *  `margin` around `box`: nothing reads more than two cells from a wire. */
+function envNear(env, box, margin = 0) {
+  const reach = margin + 2 * STEP;
   const near = (r) => r.x <= box.x + box.w + reach && r.x + r.w >= box.x - reach &&
     r.y <= box.y + box.h + reach && r.y + r.h >= box.y - reach;
   return {
@@ -1869,9 +1870,10 @@ export function smartRoute(from, to, env = { rects: [], pins: new Map(), wires: 
       for (const c of routeCandidates(f2 || f, t2 || t)) cands.push(wrap(c, f2, t2));
     }
   }
-  const viable = cands.filter((candidate) => hardSafe(candidate, env));
-  if (!viable.length) return null;
-  const pool = viable;
+  // No candidate goes farther out than its channels and its pin escapes.
+  env = envNear(env, rectFromPoints([f, t]), (CHANNELS_OUTSIDE + 2) * STEP);
+  const pool = cands.filter((candidate) => hardSafe(candidate, env));
+  if (!pool.length) return null;
   let best = pool[0];
   let bestScore = scoreCandidate(best, env);
   for (let i = 1; i < pool.length; i++) {

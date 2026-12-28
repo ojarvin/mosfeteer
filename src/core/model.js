@@ -5295,22 +5295,6 @@ export class Circuit {
     return env;
   }
 
-  /** Routing environment that also treats each existing wire as an obstacle
-   *  (collinear overlap is forbidden, crossing is allowed). Used when routing a
-   *  new branch so it never runs along an existing wire. */
-  _routingEnv(excludeNetId = null) {
-    const env = this._netEnv(excludeNetId);
-    const excluded = excludeNetId instanceof Set
-      ? excludeNetId
-      : excludeNetId == null ? new Set() : new Set([excludeNetId]);
-    const wires = [];
-    for (const n of this.nets.values()) {
-      if (excluded.has(n.id)) continue;
-      wires.push(...this._explicitBranches(n));
-    }
-    return { ...env, wires, foreign: foreignPoints(wires) };
-  }
-
   /** Re-route a net, preserving hand-drawn wire shapes. `moved` (optional) is a
    *  Map of refdes -> {dx,dy} for components that just moved. Transform-aware
    *  callers can also supply `terminals: Map<name, {before,after}>` for a
@@ -7063,9 +7047,10 @@ export class Circuit {
    * is not a mirrored pair.
    */
   _inferCrossCoupling(touched = null) {
-    const nets = [...this.nets.values()];
+    // Only a plain wire between two parts can be half of an X.
+    const nets = [...this.nets.values()].filter((net) => !net.allowDiagonal && !net.junctions.length &&
+      net.terminals.length === 2 && net.terminals[0].comp !== net.terminals[1].comp);
     const candidates = [];
-    const samePoint = (a, b) => a && b && a.x === b.x && a.y === b.y;
     const reflectedTransforms = (left, right) => {
       if (left.type !== right.type) return null;
       const la = left.bboxWorld();
@@ -7113,13 +7098,8 @@ export class Circuit {
       return axes;
     };
     const candidateFor = (a, b) => {
-      if (a.allowDiagonal || b.allowDiagonal) return null;
-      if (a.terminals.length !== 2 || b.terminals.length !== 2) return null;
-      if (a.junctions.length || b.junctions.length) return null;
       const refsA = a.terminals.map((t) => t.comp);
-      const refsB = b.terminals.map((t) => t.comp);
-      if (new Set(refsA).size !== 2 || new Set(refsB).size !== 2 ||
-          refsA.some((ref) => !refsB.includes(ref))) return null;
+      if (refsA.some((ref) => !b.terminals.some((t) => t.comp === ref))) return null;
       const left = this.components.get(refsA[0]);
       const right = this.components.get(refsA[1]);
       if (!left || !right) return null;
@@ -7295,7 +7275,7 @@ export class Circuit {
     const mergingExisting = srcNet && targetNet && srcNet !== targetNet;
     let env = mergingExisting
       ? this._netEnv(new Set([srcNet.id, targetNet.id]))
-      : this._routingEnv(srcNet?.id || null);
+      : this._netEnv(srcNet?.id || null);
     let routed = allowDiagonal ? null : waypoints.length ? null : centredRoute(srcPos, P, env);
     if (!routed && targetNet && !mergingExisting && !waypoints.length && !allowDiagonal) {
       // Prefer a branch that clears each committed wire. If no safe corridor
@@ -7505,10 +7485,10 @@ export class Circuit {
     // valid route.  A straight fallback here can cross a component body.
     const waypoints = points.map((p) => ({ x: snap(p.x), y: snap(p.y) }));
     const newPath = allowDiagonal
-      ? diagonalDraftPath(this, [P0, ...waypoints, P], this._routingEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))))
+      ? diagonalDraftPath(this, [P0, ...waypoints, P], this._netEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))))
       : waypoints.length
       ? clonePath([P0, ...waypoints, P])
-      : smartRoute(P0, P, this._routingEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))));
+      : smartRoute(P0, P, this._netEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))));
     if (!newPath) throw new Error('there is no clear route for the wire. Move a part to make room.');
 
     const net = originNet || targetNet || this._createNet();

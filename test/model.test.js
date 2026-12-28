@@ -1150,9 +1150,9 @@ test('failed branch routing rolls back connect and wireTo membership', () => {
   const net = c.connect('R1.b', 'R2.a');
   const before = net.terminals.map((t) => `${t.comp}.${t.term}`);
   const route = net.paths();
-  const baseEnv = c._routingEnv();
-  const originalRoutingEnv = c._routingEnv;
-  c._routingEnv = () => ({
+  const baseEnv = c._netEnv();
+  const originalRoutingEnv = c._netEnv;
+  c._netEnv = () => ({
     ...baseEnv,
     rects: [{ x: -10000, y: -10000, w: 20000, h: 20000 }],
   });
@@ -1167,7 +1167,7 @@ test('failed branch routing rolls back connect and wireTo membership', () => {
     assert.deepEqual(net.paths(), route);
     assert.equal(c.netOfTerminal('R3.a'), null);
   } finally {
-    c._routingEnv = originalRoutingEnv;
+    c._netEnv = originalRoutingEnv;
   }
 });
 
@@ -1230,8 +1230,8 @@ test('failed automatic routing does not commit a body-drilling straight fallback
 
   // Make the router report this channel as completely enclosed while keeping
   // the real blocker in the model. The old [from,to] fallback would drill R2.
-  const baseEnv = c._routingEnv();
-  c._routingEnv = () => ({
+  const baseEnv = c._netEnv();
+  c._netEnv = () => ({
     ...baseEnv,
     rects: [...baseEnv.rects, { x: 120, y: -2000, w: 240, h: 4000 }],
   });

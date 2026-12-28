@@ -281,7 +281,7 @@ function clearOffset(circuit, refs, drawing, far = []) {
 /** The wire from one set of points to another that a net needs to join
  *  them, shortest first among the nearest pairs; null when none routes. */
 function joiningLeg(circuit, net, from, to) {
-  const env = circuit._routingEnv(net.id);
+  const env = circuit._netEnv(net.id);
   const pairs = [];
   for (const a of from) for (const b of to) pairs.push({ a, b, d: Math.abs(a.x - b.x) + Math.abs(a.y - b.y) });
   pairs.sort((u, v) => u.d - v.d);
